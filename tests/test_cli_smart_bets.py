@@ -1,6 +1,8 @@
 """The smart-bets command, run against a stand-in for The Odds API with made-up prices."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -8,9 +10,11 @@ import httpx
 import pytest
 
 from sports_tools import cli
+from sports_tools.bets.log import write_log
 from sports_tools.cli import main
 from sports_tools.config import Settings
 from sports_tools.odds.consensus import CONSENSUS_BOOKS
+from tests.bets.builders import bet, settled
 from tests.odds.fakes import (
     API_KEY,
     ODDS_PATH,
@@ -29,6 +33,10 @@ EASTERN = ZoneInfo("America/New_York")
 NOW = datetime(2026, 12, 10, 21, 0, tzinfo=UTC).astimezone(EASTERN)
 
 OTHER_BOOKS = ("betmgm", "betrivers", "pinnacle", "lowvig")
+
+# Made-up bankroll rules, and the Sunday before, when a made-up bet was settled.
+RULES = "budget = 2000\nmax_stake = 40\nloss_limit = 500\n"
+LAST_SUNDAY = datetime(2026, 12, 6, 16, 0, tzinfo=EASTERN)
 
 
 def game_json(*owner_books: dict[str, Any], **overrides: Any) -> dict[str, Any]:
@@ -65,8 +73,23 @@ def odds_api() -> FakeOddsApi:
 
 
 @pytest.fixture
-def settings(tmp_path: Any) -> Settings:
-    return Settings(sleeper_username=None, cache_dir=tmp_path / "cache", odds_api_key=API_KEY)
+def settings(tmp_path: Path) -> Settings:
+    # The bet log and the bankroll rules are looked for in the test's own folder, never
+    # in the repository, where the owner's real ones are.
+    return Settings(
+        sleeper_username=None,
+        cache_dir=tmp_path / "cache",
+        odds_api_key=API_KEY,
+        bets_file=tmp_path / "bets.csv",
+        bankroll_file=tmp_path / "bankroll.toml",
+    )
+
+
+def lost(stake: float) -> Any:
+    """A made-up bet that lost last Sunday."""
+    return settled(
+        "lost", stake=stake, placed=LAST_SUNDAY, kickoff=LAST_SUNDAY, settled=LAST_SUNDAY
+    )
 
 
 def query(request: str) -> dict[str, str]:
@@ -204,8 +227,115 @@ def test_smart_bets_needs_a_bankroll_for_a_maximum_stake(
 
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == "error: --max-stake needs --bankroll, which a stake is a share of.\n"
+    assert captured.err == (
+        "error: --max-stake needs --bankroll, which a stake is a share of, or your bankroll "
+        "rules in bankroll.toml.\n"
+    )
     assert odds_api.requests == []
+
+
+def test_smart_bets_takes_its_stakes_from_the_bankroll_rules(
+    odds_api: FakeOddsApi, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings.bankroll_file.write_text(RULES, encoding="utf-8")
+
+    assert main(["smart-bets"], settings=settings, odds=odds_api.client()) == 0
+
+    out = capsys.readouterr().out
+    assert (
+        "Stakes are 25% of the Kelly amount on a bankroll of $2,000.00, with at most $40.00 "
+        "on one game and $500.00 in all, which is what is left before your loss limit. "
+        "Together they come to $2.93."
+    ) in out
+    assert "     Stake: $2.93, which is 25% of the Kelly amount." in out
+    assert "The stakes are held to your bankroll rules as they stand now" in out
+    assert "No bankroll was given" not in out
+
+
+def test_smart_bets_counts_the_bet_log_into_the_rules(
+    odds_api: FakeOddsApi, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings.bankroll_file.write_text(RULES, encoding="utf-8")
+    # $480 lost this month and $18 on an open bet leave $2 before the loss limit.
+    write_log(settings.bets_file, [lost(480), bet(id=2, stake=18)])
+
+    assert main(["smart-bets"], settings=settings, odds=odds_api.client()) == 0
+
+    out = capsys.readouterr().out
+    assert (
+        "on a bankroll of $1,502.00, with at most $40.00 on one game and $2.00 in all, "
+        "which is what is left before your loss limit. Together they come to $2.00."
+    ) in out
+    assert (
+        "     Stake: $2.00, which is what is left before your loss limit. "
+        "25% of the Kelly amount would be $2.20."
+    ) in out
+
+
+def test_smart_bets_figures_for_one_run_can_only_lower_the_rules(
+    odds_api: FakeOddsApi, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings.bankroll_file.write_text(RULES, encoding="utf-8")
+    lower = ["smart-bets", "--bankroll", "1000", "--max-stake", "1"]
+    higher = ["smart-bets", "--bankroll", "9000", "--max-stake", "900"]
+
+    assert main(lower, settings=settings, odds=odds_api.client()) == 0
+    assert "on a bankroll of $1,000.00, with at most $1.00 on one game" in capsys.readouterr().out
+
+    assert main(higher, settings=settings, odds=odds_api.client()) == 0
+    assert "on a bankroll of $2,000.00, with at most $40.00 on one game" in capsys.readouterr().out
+
+
+def test_smart_bets_with_rules_takes_a_maximum_stake_without_a_bankroll(
+    odds_api: FakeOddsApi, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings.bankroll_file.write_text(RULES, encoding="utf-8")
+
+    assert main(["smart-bets", "--max-stake", "2"], settings=settings, odds=odds_api.client()) == 0
+
+    out = capsys.readouterr().out
+    assert "     Stake: $2.00, held to your maximum stake." in out
+
+
+def test_smart_bets_sets_no_stake_once_the_loss_limit_is_reached(
+    odds_api: FakeOddsApi, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings.bankroll_file.write_text(RULES, encoding="utf-8")
+    write_log(settings.bets_file, [lost(500)])
+
+    assert main(["smart-bets", "--bankroll", "900"], settings=settings, odds=odds_api.client()) == 0
+
+    out = capsys.readouterr().out
+    assert (
+        "Your bankroll rules allow no new stake now, because your loss limit is reached. "
+        "The prices are listed without stakes."
+    ) in out
+    assert "     Stake: nothing, under your bankroll rules." in out
+    assert "$" not in "".join(line for line in out.splitlines() if "Stake" in line)
+
+
+@pytest.mark.parametrize(("rules", "log"), [("budget = 2000\n", None), (RULES, "not,a,bet,log\n")])
+def test_smart_bets_stops_at_rules_or_a_log_it_cannot_read(
+    odds_api: FakeOddsApi, settings: Settings, rules: str, log: str | None
+) -> None:
+    settings.bankroll_file.write_text(rules, encoding="utf-8")
+    if log is not None:
+        settings.bets_file.write_text(log, encoding="utf-8")
+
+    assert main(["smart-bets"], settings=settings, odds=odds_api.client()) == 1
+    assert odds_api.requests == []
+
+
+def test_smart_bets_says_what_is_wrong_with_the_rules(
+    odds_api: FakeOddsApi, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings.bankroll_file.write_text("budget = 2000\n", encoding="utf-8")
+
+    assert main(["smart-bets"], settings=settings, odds=odds_api.client()) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("error: the bankroll file has problems:\n  max_stake: ")
 
 
 @pytest.mark.parametrize(
@@ -235,7 +365,7 @@ def test_smart_bets_rejects_a_figure_that_makes_no_sense(
 def test_smart_bets_without_a_key_says_how_to_set_one(
     settings: Settings, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    keyless = Settings(None, settings.cache_dir)
+    keyless = replace(settings, odds_api_key=None)
 
     assert main(["smart-bets"], settings=keyless) == 1
 

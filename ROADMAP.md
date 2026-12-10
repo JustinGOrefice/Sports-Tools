@@ -409,15 +409,20 @@ show it:
 - Each outcome is listed once, at whichever of FanDuel and DraftKings pays more, when its
   edge is 1% or more. The list is largest edge first, every price shows its age, and an
   edge of 5% or more carries a warning, because it usually means a price is out of date.
-- A stake is a quarter of the Kelly amount. It is held to a `StakeLimits` of two plain
-  figures, a budget and a maximum stake, which the command takes from `--bankroll` and
-  `--max-stake` until the bankroll rules of the bet log supply them. Bets on one game
-  share one maximum stake, and the stakes of a list never pass the budget.
+- A stake is a quarter of the Kelly amount. It is held to a `StakeLimits` of plain
+  figures: a budget, a maximum stake and, when there is a loss limit, the room left
+  before it. `smart_bets/rules.py` takes them from the bankroll rules and the bet log
+  when the owner has a rules file, and `--bankroll` and `--max-stake` can then only lower
+  them. Without a rules file the command takes the two flags alone. Bets on one game
+  share one maximum stake, and the stakes of a list never pass the budget or the room
+  before the loss limit. When the rules allow no stake, the prices are listed without one.
 - The output says that the edges are small estimates and names 1-800-GAMBLER.
 
-Left out so far: player props and other markets that are read one game at a time, the
-chance of a push on a whole-number line, and the loss limit, which needs the bet log. The
-command has only been run against synthetic prices.
+Left out so far: player props and other markets that are read one game at a time, and
+the chance of a push on a whole-number line. An open bet in the log lowers the bankroll
+and the room before the loss limit, but not the maximum stake on its own game, so the
+list can suggest a full stake on a game the owner has already bet. The stakes from the
+bankroll rules have only been run against synthetic prices and made-up bets.
 
 The bet log was built on 2026-12-10 in `src/sports_tools/bets/`, with `sports-tools bets`
 to keep it:
@@ -446,10 +451,8 @@ winnings from every source, lets the cost of wagers be deducted from winnings of
 year, and asks for detailed records of those costs. The log holds each of those fields.
 None of this is tax advice, and the books' own statements remain the supporting proof.
 
-Left out so far: the smart bets command does not read the bankroll rules yet, so its
-stakes are not held to the loss limit; closing prices are read only when the owner runs
-the command; and props, parlays and bets logged in the owner's own words get no closing
-price. The commands have only been run against synthetic prices and made-up bets.
+Left out so far: closing prices are read only when the owner runs the command, and
+props, parlays and bets logged in the owner's own words get no closing price. The commands have only been run against synthetic prices and made-up bets.
 
 ### Phase 7: Model quality
 

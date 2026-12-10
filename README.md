@@ -220,6 +220,9 @@ uv run sports-tools smart-bets --bankroll 500                   # stakes in doll
 uv run sports-tools smart-bets --bankroll 500 --max-stake 5     # with your own maximum stake
 ```
 
+Once you have set your [bankroll rules](#bankroll-rules), plain `sports-tools smart-bets`
+shows stakes in dollars that stay inside them, and the two flags can only lower a figure.
+
 With made-up prices and `--bankroll 2000`:
 
 ```
@@ -245,6 +248,13 @@ Stakes are 25% of the Kelly amount on a budget of $2,000.00, with at most $40.00
   more than the maximum stake, which is 2% of the bankroll unless `--max-stake` sets it.
   Bets on one game share one maximum stake, and the stakes of a list never add up to more
   than the bankroll.
+- **With bankroll rules**, the bankroll is what the rules and your bet log leave now: the
+  budget, plus or minus your settled bets, less your own money on open bets. The maximum
+  stake is the one in the rules. The stakes of a list also never add up to more than what
+  is left before your loss limit, so the limit holds even if every bet on the list loses.
+  When the budget is spent or the loss limit is reached, the prices are still listed, with
+  no stake and the reason. `--bankroll` and `--max-stake` can lower a figure for one run
+  and never raise it. A rules file or a bet log that cannot be read stops the command.
 - `--min-edge 2` lists only edges of 2% or more. `--markets h2h` reads only moneylines:
   each market read costs one credit, and prices are reused for ten minutes unless you
   pass `--refresh`. `--sport` reads another sport by its key at The Odds API.
@@ -326,8 +336,9 @@ The bankroll moves with the log: settled bets add to it or take from it, and you
 money on open bets is held back. The same open stakes count against the loss limit until
 they settle. `bets bankroll` shows the most the rules allow on a new bet, which is zero
 once the budget is spent or the loss limit is reached, and `bets add` says so when a stake
-you logged was over the rules. The tool never suggests a stake beyond them. If gambling is
-a problem for you or someone you know, call 1-800-GAMBLER (1-800-426-2537).
+you logged was over the rules. `sports-tools smart-bets` takes its stakes from the same
+rules, so the tool never suggests a stake beyond them. If gambling is a problem for you or
+someone you know, call 1-800-GAMBLER (1-800-426-2537).
 
 ## Odds
 
