@@ -61,12 +61,15 @@ def test_backtest_replays_the_latest_season_and_the_one_before(
     captured = capsys.readouterr()
     assert captured.err == ""
     lines = captured.out.splitlines()
+    leagues = (
+        "Made-up leagues: 5 a week, each of 2 teams starting QB, RB, RB, WR, WR, TE, FLEX, K "
+        "with a bench of 6 (seed 1)."
+    )
     assert lines[:4] == [
         "Backtest of the projections and the start/sit confidence",
         "Seasons 2025 and 2026: 12 finished weeks replayed, 336 projections graded.",
         "Scoring: standard, with 0.5 points for each reception.",
-        "Made-up leagues: 5 a week, each of 2 teams starting QB, RB, RB, WR, WR, TE, FLEX, K "
-        "with a bench of 6 (seed 1).",
+        leagues,
     ]
     assert lines[5].startswith("Start/sit calls: ")
     assert lines[5].endswith(" graded")
