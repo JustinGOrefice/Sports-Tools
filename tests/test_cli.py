@@ -784,12 +784,15 @@ def test_waivers_for_another_week(settings: Settings, capsys: pytest.CaptureFixt
 
     lines = capsys.readouterr().out.splitlines()
     assert code == 0
+    # Wire Wonder's team has a bye in week 16, so he only adds points in week 17.
+    first_target = (
+        "    1. Add Wire Wonder (WR, DET), drop Tad Ender (TE, DET): +7.5 points, >99% to "
+        "add points"
+    )
     assert lines[:3] == [
         "Synthetic League (2026), week 16: Synthetic Squad",
         "  Waiver targets for weeks 16 to 17",
-        # Wire Wonder's team has a bye in week 16, so he only adds points in week 17.
-        "    1. Add Wire Wonder (WR, DET), drop Tad Ender (TE, DET): +7.5 points, >99% to "
-        "add points",
+        first_target,
     ]
     assert not any("past game" in line for line in lines)
 
