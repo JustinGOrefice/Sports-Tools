@@ -55,6 +55,26 @@ The tool will not:
 - change anything in Sleeper;
 - store sportsbook credentials. The only secrets are data-provider API keys in `.env`.
 
+## Legal and compliance
+
+Following the law is a requirement for every phase, and this repository is public. The rules
+below apply to all work here. They are not legal advice. They rest on regulator and tax-agency
+pages and on search results read on 2026-12-10, and
+[#11](https://github.com/JustinGOrefice/Sports-Tools/issues/11) confirms each one against its
+primary source before the phase that depends on it.
+
+| Rule | Reason |
+|------|--------|
+| Every bet is placed by the owner, by hand, in their own account, while in Pennsylvania | Pennsylvania prohibits betting on behalf of another person and letting anyone else use an account (58 Pa. Code §§ 1401a.7 and 1408a.4) |
+| The tool covers one person's own accounts. It has no features for other people's bets or for a second account at a book | The same regulations |
+| No automated access to a sportsbook and no stored sportsbook credentials | The sportsbooks' terms of use |
+| Each promotion is used within its own terms, which are entered with it. Hedge suggestions stay off until both books' terms have been read | Hedging appears to be legal in regulated states, but a book's terms may restrict it |
+| Data comes from documented sources, within their terms and licences, with attribution where asked. Undocumented endpoints are used only if the provider's terms allow it | Sleeper's terms of use, the odds provider's terms and the CC BY 4.0 licence on nflverse data |
+| No real data is committed: no league or league-mate names, no bet records and no provider responses. Test fixtures are synthetic | The repository is public, league-mates' data is theirs, and providers restrict redistribution |
+| No team, league or sportsbook logos, and nothing that implies affiliation | Trademarks |
+| No public picks, affiliate links or promotion of sportsbooks | Gambling advertising and affiliate rules, which a personal tool stays outside of |
+| The bet log records every bet in full. The tool reports totals and does not calculate tax owed | Winnings are taxable federally and in Pennsylvania, and losses offset winnings only when they can be substantiated |
+
 ## How the confidence percentage works
 
 Every start/sit call carries a percentage, so it needs a definition that can be tested.
@@ -94,7 +114,10 @@ whenever betting is more useful than fantasy work.
 - Confirm the facts that could not be checked: Sleeper's rate limit (reported as 1,000 calls a
   minute) and its attribution request for trending data, each odds provider's coverage of
   FanDuel, DraftKings and NFL player props, its free quota, and Google Play's policy.
-- Choose a free projection source after comparing coverage, licence terms and stability.
+- Start the legal checks in [#11](https://github.com/JustinGOrefice/Sports-Tools/issues/11)
+  that gate Phase 1.
+- Choose a free, documented projection source after comparing coverage, licence terms and
+  stability.
 - Choose an odds provider whose free tier covers FanDuel, DraftKings and enough other books
   to form a consensus price.
 - Allow the data hosts in any restricted development or CI environment. `api.sleeper.app` was
@@ -106,8 +129,9 @@ whenever betting is more useful than fantasy work.
   trending players, with caching, retries and a rate limiter. The player list is large and is
   refreshed once a day.
 - Models for each league's scoring settings and roster slots, since both differ by league.
-- Tests run against recorded responses. Live calls sit behind the `integration` marker that
-  `pyproject.toml` already defines.
+- Tests run against synthetic responses in Sleeper's format, so no real league data is
+  committed. Live calls sit behind the `integration` marker that `pyproject.toml` already
+  defines.
 
 ### Phase 2: Start/sit engine
 
@@ -164,7 +188,8 @@ whenever betting is more useful than fantasy work.
 | Parlay boosts and insurance | Estimated margin on the parlay against the size of the boost; often not worth using |
 
 Having accounts at both books is what makes hedging possible. Sportsbooks can limit accounts
-that only ever play promotions, so the tool shows the unhedged option as well.
+that only ever play promotions, so the tool shows the unhedged option as well. Hedge
+suggestions stay off until both books' terms have been read, as the legal rules require.
 
 ### Phase 6: Smart bets and tracking
 
@@ -176,7 +201,8 @@ that only ever play promotions, so the tool shows the unhedged option as well.
   record means anything.
 - Bankroll rules are set once: a budget, a maximum stake and a loss limit. The tool does not
   suggest stakes beyond them, and it links to 1-800-GAMBLER.
-- A year-end summary of winnings and losses supports federal and Pennsylvania tax records.
+- A year-end summary of winnings and losses supports federal and Pennsylvania tax records. It
+  reports totals from a complete bet log and does not calculate tax owed.
 
 Most posted lines have a negative expected value, and the edges this phase finds are small
 estimates. Promotions are the more reliable source of value, which is why Phase 5 comes first.
@@ -222,7 +248,7 @@ rough order of value for the effort:
    generated with the Claude API.
 8. **Daily fantasy lineup optimizer.** FanDuel and DraftKings are understood to offer salary
    downloads and lineup uploads as CSV files, which would be a sanctioned way to exchange data
-   with them. Confirm before building.
+   with them. Confirm that, and Pennsylvania's fantasy contest rules, before building.
 9. **More platforms and sports.** ESPN and Yahoo leagues. The betting side already works for
    any sport the odds provider carries.
 
@@ -264,7 +290,7 @@ Still open:
 | Decision | Recommendation |
 |----------|----------------|
 | Web app or native apps | PWA first; wrap it for the stores later if needed |
-| Projection source | Compare the free options in Phase 0: the nflverse rankings data, and Sleeper's undocumented projections endpoint, which could change without notice |
+| Projection source | Compare free, documented options in Phase 0, starting with the nflverse rankings data. Sleeper's undocumented projections endpoint is an option only if Sleeper's terms allow it |
 | Odds provider | Compare free tiers in Phase 0. The Odds API's is reported as 500 credits a month |
 | Hosting | Choose in Phase 4 |
 
@@ -280,7 +306,8 @@ When to move a service off its free tier:
 
 | Risk | Mitigation |
 |------|------------|
-| A data source changes or disappears, especially an undocumented one | Adapters, recorded fixtures and a second source identified in Phase 0 |
+| A law, a tax rule or a provider's terms change | Re-read them every year before the season, as [#11](https://github.com/JustinGOrefice/Sports-Tools/issues/11) tracks |
+| A data source changes or disappears | Adapters, synthetic fixtures and a second source identified in Phase 0 |
 | A free odds quota is too small for a feature's refresh rate | Fetch on demand, cache, show each price's age, and upgrade at the points listed under "Decisions" |
 | Confidence figures look precise but are miscalibrated | Label them as unchecked until Phase 7, then publish the calibration results |
 | Sportsbooks limit accounts that mostly play promotions | Show unhedged options and leave the choice to the owner |
@@ -290,6 +317,11 @@ When to move a service off its free tier:
 ## Sources
 
 - [Sleeper API documentation](https://docs.sleeper.com/)
+- [Sleeper General Terms of Use](https://support.sleeper.com/en/articles/5486620-general-terms-of-use)
+- [Pennsylvania Gaming Control Board guidance on proxy wagering](https://gamingcontrolboard.pa.gov/sites/default/files/2026-09/PGCB%20Ltr%20to%20iGaming%20and%20Sports%20Wagering%20Holders-Operators%20RE%20Guidance%20on%20Monitoring%20Accounts%20for%20Proxy%20Wagering%20-%2010.3.2023.pdf)
+- [58 Pa. Code § 1408a.4](https://regulations.justia.com/states/pennsylvania/title-58/part-vii/subpart-q/chapter-1408a/section-1408a-4)
+- [Pennsylvania Department of Revenue on gambling and lottery winnings](https://www.pa.gov/agencies/revenue/forms-and-publications/pa-personal-income-tax-guide/gambling-and-lottery-winnings)
+- [Kiplinger on the federal limit on gambling loss deductions](https://www.kiplinger.com/taxes/new-gambling-loss-deduction-limit)
 - [DraftKings Sportsbook terms of use](https://sportsbook.draftkings.com/legal/us-terms-of-use)
 - [FanDuel terms of use](https://fanduel.com/terms)
 - [Apple App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/)
