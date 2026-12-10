@@ -1,11 +1,11 @@
-"""The data the projections are built from, and the projections themselves.
+"""The data the projections are built from: past games and the schedule.
 
 Statistics are keyed by Sleeper's stat names (`pass_yd`, `rec`, `rush_td`), the same names a
 league's scoring settings use, so a stat line can be scored under any league's rules.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 
 # The positions the projections cover. Team defences and individual defenders are not yet.
@@ -74,18 +74,3 @@ class Dataset:
     schedule: Schedule
     # Players with statistics that could not be matched to a Sleeper id.
     unmatched: int = 0
-
-
-@dataclass(frozen=True)
-class Projection:
-    """A player's expected stat line for one game."""
-
-    player_id: str
-    position: str
-    stats: Mapping[str, float]
-    # How many past games the projection rests on.
-    games: int
-    opponent: str | None = None
-    # The multiplier applied for the points the betting lines expect from the team.
-    matchup: float = 1.0
-    notes: tuple[str, ...] = field(default=())
