@@ -2,10 +2,10 @@
 
 A personal fantasy football and sports betting assistant: start/sit and waiver calls for Sleeper leagues, and the best use of sportsbook promotions.
 
-So far it reads your Sleeper leagues, shows your current lineup in each and projects each
-of your players' points under that league's scoring. The start/sit calls, waiver targets
-and betting tools are still to come. [ROADMAP.md](ROADMAP.md) has the plan, the phases and
-the legal and compliance rules that all work here follows.
+So far it reads your Sleeper leagues, projects each of your players' points under each
+league's scoring and recommends who to start, with a confidence for each call. The waiver
+targets and betting tools are still to come. [ROADMAP.md](ROADMAP.md) has the plan, the
+phases and the legal and compliance rules that all work here follows.
 
 This is a personal project. It is not affiliated with Sleeper, FanDuel, DraftKings, the NFL
 or nflverse, and nothing in it is betting advice. Sports betting is for people aged 21 and over. If
@@ -19,11 +19,12 @@ cp .env.example .env          # then set SLEEPER_USERNAME in .env
 uv run sports-tools leagues   # your leagues, with each one's starting slots and scoring
 uv run sports-tools lineup    # your current lineup and bench in every league
 uv run sports-tools projections   # projected points this week for each of your players
+uv run sports-tools start-sit     # who to start in each league, and what to change
 ```
 
 `--league <id or part of the name>` shows one league, `--season 2025` looks at another
-season, and `--username` overrides the setting. `projections --week 15` projects another
-week. `uv run sports-tools --help` lists everything.
+season, and `--username` overrides the setting. `projections --week 15` and
+`start-sit --week 15` look at another week. `uv run sports-tools --help` lists everything.
 
 ## Sleeper
 
@@ -72,6 +73,52 @@ nflverse players to Sleeper's comes from
 [DynastyProcess](https://github.com/dynastyprocess/data). The downloads are kept for up to
 a day in your user cache directory, outside the repository, so the first run of a day is
 slower than the rest.
+
+## Start/sit
+
+`sports-tools start-sit` picks the lineup with the most expected points in each league,
+filling every starting slot, flex and superflex included. It lists the changes from your
+current lineup first, then each call. With made-up players, and some rows left out:
+
+```
+Synthetic League (2026), week 15: Synthetic Squad
+  Projected points: 55.3 now, 66.2 with these changes (+10.9).
+  Changes from your current lineup
+    Start Flex Option (WR, GB) [Questionable] at FLEX, which is empty now (+10.9)
+  Recommended lineup
+    Slot        Start                                       Opp   Points   +/-  Confidence
+    QB          Quinn Backer (QB, KC)                       DAL     18.2   6.4  84%
+                  - Projected for 18.2 points, 8.0 more than Tad Ender, who would come into the lineup in his place.
+    FLEX        Flex Option (WR, GB) [Questionable]         @DET    10.9   5.1  54% coin flip  NEW
+                  - Fills a slot that is empty now.
+                  - Projected for 10.9 points, 0.7 more than Tad Ender, who would come into the lineup in his place.
+                  - That gap is small next to how far these projections usually miss (about 5.1 and 5.0 points), so this is close to a coin flip.
+                  - Listed Questionable: check that he is active before kickoff. If he is not, start Tad Ender.
+  Bench
+    BN          Tad Ender (TE, DET)                         GB      10.2   5.0  46% to outscore Flex Option, a coin flip
+                  - Projected for 10.2 points, 0.7 fewer than Flex Option at FLEX.
+```
+
+`start-sit --html reports/week15.html` also writes the report as one HTML page. The page
+loads nothing from the internet, so you can send the file to your phone and open it there.
+It holds your real league data: `reports/` is ignored by git, and the page should not be
+committed or posted anywhere.
+
+- **Confidence** is the probability that the starter outscores the best alternative, which
+  is the player who would come into the lineup if the starter sat. It treats the two
+  scores as independent, each spread around its projection by the +/- figure. A call
+  within 5 percentage points of 50% is a coin flip, and the report says so. These figures
+  have not been checked against results yet.
+- Under each call are the main reasons for it: the gap to the alternative, who a new
+  starter replaces and why, and anything to check, such as an injury status or a
+  projection that rests on only a few games.
+- A player whose game has kicked off is locked where he is. A player on a bye, or listed
+  as out, doubtful, on injured reserve or suspended, is not started. A questionable
+  player stays in the running at his full projection, with a warning.
+- A starter with no projection, such as a team defence, is left where you have him.
+  Players on your reserve and taxi lists are not considered.
+
+The tool only recommends. Sleeper's API is read-only, so you make the changes in Sleeper.
 
 ## Odds
 
@@ -130,6 +177,7 @@ file, because the action runs only the copy on `main`.
 src/sports_tools/   the package
   sleeper/          the Sleeper client, its models and the lineup view
   projections/      past results from nflverse, the baseline projection and its spread
+  lineup/           the lineup optimizer, the confidence in each call and the report
   odds/             odds maths, and the client for The Odds API
 tests/              pytest tests
 scripts/            maintenance scripts
