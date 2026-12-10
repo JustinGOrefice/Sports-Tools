@@ -1,7 +1,7 @@
 import pytest
 
-from template_app import __version__
-from template_app.cli import greet, main
+from sports_tools import __version__
+from sports_tools.cli import greet, main
 
 
 def test_greet() -> None:
@@ -22,4 +22,4 @@ def test_version(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["--version"])
     assert exc.value.code == 0
-    assert capsys.readouterr().out.strip() == f"template-app {__version__}"
+    assert capsys.readouterr().out.strip() == f"sports-tools {__version__}"

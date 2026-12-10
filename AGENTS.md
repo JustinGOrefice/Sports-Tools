@@ -19,12 +19,29 @@ of them fail.
 
 ## Conventions
 
-- Code lives in `src/template_app/`, tests in `tests/`, mirroring module names.
+- Code lives in `src/sports_tools/`, tests in `tests/`, mirroring module names.
 - Add or update tests with every behaviour change. Keep coverage at or above 80%.
 - Type everything; mypy runs in strict mode. Prefer fixing a type error to `# type: ignore`.
 - Don't silence a ruff rule inline without a short reason; add per-file ignores in
   `pyproject.toml` only when a whole file needs it.
 - Update README.md when setup, commands or behaviour that users see change.
+
+## Legal and compliance
+
+The owner requires this project to follow the law, and the repository is public. `ROADMAP.md`
+has the full rules and the reason for each. In short:
+
+- Never write code that logs in to, scrapes or places bets on a sportsbook, or that stores
+  sportsbook credentials.
+- The tool is for the owner's own accounts. Don't add features for betting on behalf of anyone
+  else or for running more than one account at a book.
+- Use only documented data sources, within their terms and licences. Read the terms before
+  adding a source, and don't call undocumented endpoints unless the terms allow it.
+- Never commit real data: league or league-mate names, bet records or responses from a data
+  provider. Test fixtures are synthetic.
+- Don't add team, league or sportsbook logos, affiliate links or public betting picks.
+- If a task seems to conflict with these rules, with a law or with a provider's terms, stop
+  and ask the owner.
 
 ## Git and GitHub
 

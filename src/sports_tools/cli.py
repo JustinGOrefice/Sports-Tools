@@ -3,11 +3,11 @@
 import argparse
 from collections.abc import Sequence
 
-from template_app import __version__
+from sports_tools import __version__
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="template-app", description="Template App")
+    parser = argparse.ArgumentParser(prog="sports-tools", description="Sports Tools")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("name", nargs="?", default="world", help="who to greet")
     return parser

@@ -5,7 +5,7 @@
 Please **do not open a public issue** for security problems.
 
 Report them privately through GitHub instead:
-[**Report a vulnerability**](https://github.com/JustinGOrefice/project-template/security/advisories/new)
+[**Report a vulnerability**](https://github.com/JustinGOrefice/Sports-Tools/security/advisories/new)
 (Security tab → Advisories → Report a vulnerability).
 
 Include what you found, how to reproduce it, and what an attacker could do with it.
