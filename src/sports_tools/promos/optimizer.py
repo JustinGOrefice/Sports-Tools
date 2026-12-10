@@ -14,7 +14,7 @@ import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from itertools import combinations, product
+from itertools import combinations, permutations, product
 
 from sports_tools.odds.consensus import FairChance, Selection, fair_chances, opposite, selection
 from sports_tools.odds.maths import Hedge, MarginMethod
@@ -270,21 +270,55 @@ def _search(
 ) -> Option | None:
     """A good parlay, found without trying them all.
 
-    It starts from the leg of each game that gives the least away to the book, and takes
-    the best parlay of those. Then it swaps one leg at a time for any other leg, for as
-    long as a swap raises the expected value: a large boost is often worth more on
-    longer legs.
+    A climb starts from one leg of each game, takes the best parlay of those, and swaps
+    one leg for any other for as long as a swap helps. When no single swap helps it
+    tries a pair: one leg for any other, and a second leg for another in its own game.
+    The starting parlay can be outside the promotion's odds limits, so a swap helps
+    first by bringing the price closer to the limits and only then by raising the
+    expected value. A climb that ends outside the limits finds nothing.
+
+    One climb can stop short of the best parlay, so there are three, and the best
+    result wins. They start from the legs that give the least away to the book, which
+    is where a small boost belongs, from the longest legs and from the shortest. This
+    is still a search: it usually finds the best parlay, and can miss it.
     """
-    starts = [max(options, key=lambda leg: leg.fair_return) for options in by_game.values()]
-    pool = sorted(starts, key=lambda leg: -leg.fair_return)[:PARLAY_POOL]
-    best = _best_of(promotion, combinations(pool, promotion.legs))
     allowed = [leg for options in by_game.values() for leg in options]
-    while best is not None:
-        better = _better_by_one_swap(promotion, best, allowed)
+    found = [
+        _climb(promotion, [max(options, key=start) for options in by_game.values()], allowed)
+        for start in (_least_given_away, _longest, _shortest)
+    ]
+    inside = [candidate.option for candidate in found if candidate.outside == 0.0]
+    return max(inside, key=lambda option: option.expected_value, default=None)
+
+
+def _least_given_away(leg: Leg) -> float:
+    return leg.fair_return
+
+
+def _longest(leg: Leg) -> float:
+    return leg.price
+
+
+def _shortest(leg: Leg) -> float:
+    return -leg.price
+
+
+def _climb(
+    promotion: ParlayBoost | ParlayInsurance, starts: Sequence[Leg], allowed: Sequence[Leg]
+) -> _Candidate:
+    """The parlay a climb from these legs, one from each game, ends on."""
+    pool = sorted(starts, key=lambda leg: -leg.fair_return)[: max(PARLAY_POOL, promotion.legs)]
+    best = max(
+        (_candidate(promotion, legs) for legs in combinations(pool, promotion.legs)),
+        key=_rank,
+    )
+    while True:
+        better = _better_by_one_swap(promotion, best, allowed) or _better_by_two_swaps(
+            promotion, best, allowed
+        )
         if better is None:
-            break
+            return best
         best = better
-    return best
 
 
 def _best_of(
@@ -298,30 +332,83 @@ def _best_of(
     return best
 
 
+@dataclass(frozen=True)
+class _Candidate:
+    """A parlay the search is looking at, which may be outside the promotion's odds limits."""
+
+    option: Option
+    # How far the parlay's price is outside the limits, as a ratio in logs. Zero is inside.
+    outside: float
+
+
+def _rank(candidate: _Candidate) -> tuple[float, float]:
+    """Closer to the odds limits is better, and then a higher expected value."""
+    return (-candidate.outside, candidate.option.expected_value)
+
+
 def _better_by_one_swap(
-    promotion: ParlayBoost | ParlayInsurance, current: Option, allowed: Sequence[Leg]
-) -> Option | None:
+    promotion: ParlayBoost | ParlayInsurance, current: _Candidate, allowed: Sequence[Leg]
+) -> _Candidate | None:
     """The best parlay that differs from `current` in one leg, if any beats it."""
-    best: Option | None = None
-    for index in range(len(current.legs)):
-        others = current.legs[:index] + current.legs[index + 1 :]
+    best: _Candidate | None = None
+    legs = current.option.legs
+    for index in range(len(legs)):
+        others = legs[:index] + legs[index + 1 :]
         taken = {leg.event.event_id for leg in others}
         for leg in allowed:
             if leg.event.event_id in taken:
                 continue
-            option = _parlay(promotion, (*others, leg))
-            if option is not None and option.expected_value > (best or current).expected_value:
-                best = option
+            candidate = _candidate(promotion, (*others, leg))
+            if _rank(candidate) > _rank(best or current):
+                best = candidate
     return best
+
+
+def _better_by_two_swaps(
+    promotion: ParlayBoost | ParlayInsurance, current: _Candidate, allowed: Sequence[Leg]
+) -> _Candidate | None:
+    """The best parlay that swaps one leg for any other and a second within its own game.
+
+    At the edge of the odds limits, a longer leg is only allowed if another gets shorter,
+    which no single swap can do.
+    """
+    best: _Candidate | None = None
+    legs = current.option.legs
+    for first, second in permutations(range(len(legs)), 2):
+        others = tuple(leg for index, leg in enumerate(legs) if index not in (first, second))
+        taken = {leg.event.event_id for leg in others}
+        same_game = [leg for leg in allowed if leg.event.event_id == legs[second].event.event_id]
+        taken.add(legs[second].event.event_id)
+        for leg in allowed:
+            if leg.event.event_id in taken:
+                continue
+            for other in same_game:
+                candidate = _candidate(promotion, (*others, leg, other))
+                if _rank(candidate) > _rank(best or current):
+                    best = candidate
+    return best
+
+
+def _candidate(promotion: ParlayBoost | ParlayInsurance, legs: Sequence[Leg]) -> _Candidate:
+    prices = [leg.price for leg in legs]
+    stake, value = _parlay_value(promotion, prices, [leg.probability for leg in legs])
+    option = Option(tuple(sorted(legs, key=_order)), stake, value)
+    return _Candidate(option, _outside(promotion, valuation.parlay_price(prices)))
+
+
+def _outside(promotion: ParlayBoost | ParlayInsurance, price: float) -> float:
+    low, high = promotion.min_price, promotion.max_price
+    if low is not None and price < low:
+        return math.log(low / price)
+    if high is not None and price > high:
+        return math.log(price / high)
+    return 0.0
 
 
 def _parlay(promotion: ParlayBoost | ParlayInsurance, legs: Sequence[Leg]) -> Option | None:
     """The parlay of these legs, unless its price is outside the promotion's odds limits."""
-    prices = [leg.price for leg in legs]
-    if not promotion.accepts(valuation.parlay_price(prices)):
-        return None
-    stake, value = _parlay_value(promotion, prices, [leg.probability for leg in legs])
-    return Option(tuple(sorted(legs, key=_order)), stake, value)
+    candidate = _candidate(promotion, legs)
+    return candidate.option if candidate.outside == 0.0 else None
 
 
 def _parlay_value(

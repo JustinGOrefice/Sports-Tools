@@ -492,6 +492,85 @@ def test_a_search_keeps_the_parlay_s_limits(monkeypatch: pytest.MonkeyPatch) -> 
     assert impossible.unhedged is None
 
 
+def test_a_search_moves_off_a_start_that_is_shorter_than_the_limits_allow(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Every game's best start is the favourite, and two favourites together are about
+    # -178, far short of the +300 the promotion asks for.
+    games = [
+        event(book("fanduel", moneyline(-400, 300)), event_id=f"game-{index}") for index in range(4)
+    ]
+    entry = promotion("parlay_boost", boost=25, legs=2, max_stake=25, min_odds=300)
+    every = one(entry, games).unhedged
+    monkeypatch.setattr(optimizer, "MAX_PARLAYS_TRIED", 0)
+
+    searched = one(entry, games).unhedged
+
+    assert every is not None
+    assert searched is not None
+    assert valuation.parlay_price([leg.price for leg in searched.legs]) >= price(300)
+    assert searched.expected_value == pytest.approx(every.expected_value)
+
+
+def test_a_search_trades_a_longer_leg_for_a_shorter_one_at_the_edge_of_the_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lines = [(-250, 200), (-300, 240), (-500, 375), (-150, 125)]
+    games = [
+        event(book("fanduel", moneyline(home, away)), event_id=f"game-{index}")
+        for index, (home, away) in enumerate(lines)
+    ]
+    entry = promotion("parlay_insurance", legs=3, max_stake=25, min_odds=400, max_odds=1500)
+    every = one(entry, games).unhedged
+    monkeypatch.setattr(optimizer, "MAX_PARLAYS_TRIED", 0)
+
+    searched = one(entry, games).unhedged
+    monkeypatch.setattr(optimizer, "_better_by_two_swaps", lambda *_: None)
+    one_leg_at_a_time = one(entry, games).unhedged
+
+    assert every is not None
+    assert searched is not None
+    assert one_leg_at_a_time is not None
+    assert searched.legs == every.legs
+    assert [(leg.event.event_id, leg.outcome.name) for leg in searched.legs] == [
+        ("game-0", "Home Team"),
+        ("game-1", "Away Team"),
+        ("game-2", "Home Team"),
+    ]
+    # No single swap gets there: the longer leg fits only once another leg is shorter.
+    assert one_leg_at_a_time.expected_value < searched.expected_value - 0.5
+
+
+def test_a_search_returns_nothing_when_no_swap_reaches_the_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(optimizer, "MAX_PARLAYS_TRIED", 0)
+    games = [
+        event(book("fanduel", moneyline(-400, 300)), event_id=f"game-{index}") for index in range(4)
+    ]
+
+    too_long = one(promotion("parlay_boost", boost=25, legs=2, max_stake=25, min_odds=5000), games)
+    too_short = one(promotion("parlay_boost", boost=25, legs=2, max_stake=25, max_odds=-300), games)
+
+    assert too_long.unhedged is None
+    assert too_short.unhedged is None
+
+
+def test_a_search_handles_more_legs_than_its_pool_of_games(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(optimizer, "MAX_PARLAYS_TRIED", 0)
+    monkeypatch.setattr(optimizer, "PARLAY_POOL", 1)
+
+    unhedged = one(promotion("parlay_boost", boost=50, legs=3, max_stake=25)).unhedged
+
+    assert unhedged is not None
+    assert len({leg.event.event_id for leg in unhedged.legs}) == 3
+    assert unhedged.expected_value == pytest.approx(
+        best_boost_by_brute_force(slate(), "fanduel", 3, 0.5)
+    )
+
+
 def test_parlay_limits_are_kept() -> None:
     short_legs = one(promotion("parlay_boost", boost=25, legs=2, max_stake=25, min_leg_odds=250))
     combined = one(
