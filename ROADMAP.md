@@ -5,12 +5,12 @@ Sleeper leagues and recommends who to start, who to sit and who to pick up, each
 confidence figure. It also works out the best use of FanDuel and DraftKings promotions and
 finds bets priced better than the market. It runs as one web app that installs on a phone.
 
-**Status:** Phase 0 is under way. The scope and the owner's first decisions were written on
-2026-12-10. The same day the template was initialized as `sports-tools`, and the facts the
-first draft could not check were read from the providers' own pages. The owner then chose
-the projection source and the odds provider, accepted the reading of Sleeper's terms and read
-the sportsbooks' Pennsylvania terms. Phase 1, the Sleeper connection, is built. Phase 2 is
-next.
+**Status:** Phases 0 and 1 are done, and Phase 2, the start/sit engine, is next. On
+2026-12-10 the template was initialized as `sports-tools`, and the facts the first draft
+could not check were read from the providers' own pages. The owner chose the projection
+source and the odds provider, accepted the reading of Sleeper's terms and read the
+sportsbooks' Pennsylvania terms. The repository's settings and rulesets were applied, and the
+Sleeper connection was merged.
 
 ## What the research changed
 
@@ -99,17 +99,17 @@ Every start/sit call carries a percentage, so it needs a definition that can be 
 
 Sizes are rough, for part-time work: S is a few days, M is one to two weeks, L is several weeks.
 
-| # | Phase | Size | Done when | Issue |
-|---|-------|------|-----------|-------|
-| 0 | Foundations and decisions | S | Template initialized, projection source and odds provider chosen, unchecked facts confirmed | [#2](https://github.com/JustinGOrefice/Sports-Tools/issues/2) |
-| 1 | Sleeper connection | S | One command lists every league and current lineup for a username | [#3](https://github.com/JustinGOrefice/Sports-Tools/issues/3) |
-| 2 | Start/sit engine | M | A weekly report per league gives the recommended lineup with a confidence for each call | [#4](https://github.com/JustinGOrefice/Sports-Tools/issues/4) |
-| 3 | Waiver wire | S | Each league gets ranked pickups with a drop for each, or "no move this week" | [#5](https://github.com/JustinGOrefice/Sports-Tools/issues/5) |
-| 4 | Web app | L | The same reports are usable from a phone browser and install to the home screen | [#6](https://github.com/JustinGOrefice/Sports-Tools/issues/6) |
-| 5 | Odds and promotion maximizer | M | Each active promotion gets a recommended play and its expected value in dollars | [#7](https://github.com/JustinGOrefice/Sports-Tools/issues/7) |
-| 6 | Smart bets and tracking | M | A list of bets priced better than fair value, with stakes, and a log that scores past bets | [#8](https://github.com/JustinGOrefice/Sports-Tools/issues/8) |
-| 7 | Model quality | L | Confidence figures are calibrated against past seasons and the results are published in the app | [#9](https://github.com/JustinGOrefice/Sports-Tools/issues/9) |
-| 8 | Extras | — | See "Other features worth building" | [#10](https://github.com/JustinGOrefice/Sports-Tools/issues/10) |
+| # | Phase | Size | Done when | Issue | Status |
+|---|-------|------|-----------|-------|--------|
+| 0 | Foundations and decisions | S | Template initialized, projection source and odds provider chosen, unchecked facts confirmed | [#2](https://github.com/JustinGOrefice/Sports-Tools/issues/2) | Done |
+| 1 | Sleeper connection | S | One command lists every league and current lineup for a username | [#3](https://github.com/JustinGOrefice/Sports-Tools/issues/3) | Done |
+| 2 | Start/sit engine | M | A weekly report per league gives the recommended lineup with a confidence for each call | [#4](https://github.com/JustinGOrefice/Sports-Tools/issues/4) | Next |
+| 3 | Waiver wire | S | Each league gets ranked pickups with a drop for each, or "no move this week" | [#5](https://github.com/JustinGOrefice/Sports-Tools/issues/5) | |
+| 4 | Web app | L | The same reports are usable from a phone browser and install to the home screen | [#6](https://github.com/JustinGOrefice/Sports-Tools/issues/6) | |
+| 5 | Odds and promotion maximizer | M | Each active promotion gets a recommended play and its expected value in dollars | [#7](https://github.com/JustinGOrefice/Sports-Tools/issues/7) | |
+| 6 | Smart bets and tracking | M | A list of bets priced better than fair value, with stakes, and a log that scores past bets | [#8](https://github.com/JustinGOrefice/Sports-Tools/issues/8) | |
+| 7 | Model quality | L | Confidence figures are calibrated against past seasons and the results are published in the app | [#9](https://github.com/JustinGOrefice/Sports-Tools/issues/9) | |
+| 8 | Extras | — | See "Other features worth building" | [#10](https://github.com/JustinGOrefice/Sports-Tools/issues/10) | |
 
 Phases 1 to 3 build on each other. Phases 5 and 6 depend only on Phase 0, so they can start
 whenever betting is more useful than fantasy work.
@@ -128,16 +128,15 @@ Done on 2026-12-10, with the results under "Phase 0 findings":
 - The owner read the FanDuel and DraftKings terms for Pennsylvania.
 - The owner settled the projection source, the odds provider and the reading of Sleeper's
   terms, as "Decisions" records.
+- The owner installed the Claude GitHub App and stored the review token, and
+  `scripts/github-setup.sh` applied the repository settings and the rulesets in
+  `.github/rulesets/`. Claude now reviews every pull request, and `main` requires its
+  approval and every check.
 
-Still to do:
-
-- The owner installs the [Claude GitHub App](https://github.com/apps/claude), stores a token
-  from `claude setup-token` with `gh secret set CLAUDE_CODE_OAUTH_TOKEN`, and runs
-  `scripts/github-setup.sh` after the first push. The script applies the repository settings
-  and the rulesets in `.github/rulesets/`. Both steps need the GitHub CLI, signed in.
-- Allow the data hosts in any restricted development or CI environment: `api.sleeper.app`,
-  `api.the-odds-api.com`, the hosts `nflreadpy` downloads from, and `releases.astral.sh`,
-  which uv downloads Python 3.15 from. Nothing is blocked on the owner's machine.
+One point applies to any new environment. A restricted development or CI environment has to
+allow the data hosts: `api.sleeper.app`, `api.the-odds-api.com`, the hosts `nflreadpy`
+downloads from, and `releases.astral.sh`, which uv downloads Python 3.15 from. Nothing is
+blocked on the owner's machine.
 
 ### Phase 1: Sleeper connection
 
