@@ -4,12 +4,17 @@ The file cache lives outside the repository, in the user's cache directory, beca
 responses hold real league data that must never be committed.
 """
 
+import contextlib
 import hashlib
 import json
+import logging
+import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
+
+logger = logging.getLogger(__name__)
 
 
 class Cache(Protocol):
@@ -39,7 +44,11 @@ class MemoryCache:
 
 
 class FileCache:
-    """A cache of one JSON file per key, shared between runs."""
+    """A cache of one JSON file per key, shared between runs.
+
+    The cache is optional. A file that cannot be read is a miss, and a value that cannot be
+    written is skipped with a warning, so a broken cache never fails the caller.
+    """
 
     def __init__(self, directory: Path, *, clock: Callable[[], float] = time.time) -> None:
         self._directory = directory
@@ -59,13 +68,25 @@ class FileCache:
         return value
 
     def set(self, key: str, value: object) -> None:
-        self._directory.mkdir(parents=True, exist_ok=True)
-        path = self._path(key)
         entry = {"key": key, "stored_at": self._clock(), "value": value}
-        # Write beside the target and rename, so a reader never sees half a file.
-        partial = path.with_suffix(".tmp")
-        partial.write_text(json.dumps(entry), encoding="utf-8")
-        partial.replace(path)
+        partial: Path | None = None
+        try:
+            self._directory.mkdir(parents=True, exist_ok=True)
+            # Write beside the target and rename, so a reader never sees half a file. The
+            # name is unique, so two runs storing the same key never share a file.
+            with tempfile.NamedTemporaryFile(
+                "w", encoding="utf-8", dir=self._directory, suffix=".tmp", delete=False
+            ) as file:
+                partial = Path(file.name)
+                json.dump(entry, file)
+            partial.replace(self._path(key))
+        except OSError as error:
+            logger.warning(
+                "Could not write to the cache in %s (%s)", self._directory, type(error).__name__
+            )
+            if partial is not None:
+                with contextlib.suppress(OSError):
+                    partial.unlink(missing_ok=True)
 
     def _path(self, key: str) -> Path:
         return self._directory / f"{hashlib.sha256(key.encode()).hexdigest()[:32]}.json"

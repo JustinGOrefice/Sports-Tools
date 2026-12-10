@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 
 import pytest
@@ -75,3 +76,44 @@ def test_file_cache_treats_a_damaged_file_as_a_miss(
     stored.write_text(content, encoding="utf-8")
 
     assert cache.get("/state/nfl", max_age=60) is None
+
+
+def test_file_cache_leaves_no_temporary_files(tmp_path: Path, clock: FakeClock) -> None:
+    cache = FileCache(tmp_path, clock=clock)
+
+    cache.set("/state/nfl", {"week": 14})
+    cache.set("/state/nfl", {"week": 15})
+
+    assert [path.suffix for path in tmp_path.iterdir()] == [".json"]
+
+
+def test_file_cache_that_cannot_be_written_is_skipped(
+    tmp_path: Path, clock: FakeClock, caplog: pytest.LogCaptureFixture
+) -> None:
+    # A file where the cache directory should be, so the directory cannot be made.
+    blocked = tmp_path / "cache"
+    blocked.write_text("not a directory", encoding="utf-8")
+    cache = FileCache(blocked, clock=clock)
+
+    with caplog.at_level(logging.WARNING):
+        cache.set("/state/nfl", {"week": 15})
+
+    assert cache.get("/state/nfl", max_age=60) is None
+    assert "Could not write to the cache" in caplog.text
+    assert blocked.read_text(encoding="utf-8") == "not a directory"
+
+
+def test_file_cache_removes_its_temporary_file_when_the_rename_fails(
+    tmp_path: Path, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(self: Path, target: Path) -> Path:
+        raise PermissionError("the target is in use")
+
+    cache = FileCache(tmp_path, clock=clock)
+    cache.set("/state/nfl", {"week": 14})
+    monkeypatch.setattr(Path, "replace", refuse)
+
+    cache.set("/state/nfl", {"week": 15})
+
+    assert [path.suffix for path in tmp_path.iterdir()] == [".json"]
+    assert cache.get("/state/nfl", max_age=60) == {"week": 14}

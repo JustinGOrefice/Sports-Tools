@@ -1,9 +1,10 @@
 import logging
+from pathlib import Path
 
 import httpx
 import pytest
 
-from sports_tools.sleeper.cache import MemoryCache
+from sports_tools.sleeper.cache import FileCache, MemoryCache
 from sports_tools.sleeper.client import (
     MAX_RETRY_AFTER,
     SleeperClient,
@@ -250,6 +251,18 @@ def test_a_failed_response_is_not_cached(sleeper: FakeSleeper) -> None:
         client.state()
 
     assert client.state().week == 15
+
+
+def test_a_cache_that_cannot_be_written_does_not_fail_the_call(
+    sleeper: FakeSleeper, tmp_path: Path
+) -> None:
+    blocked = tmp_path / "cache"
+    blocked.write_text("not a directory", encoding="utf-8")
+    client = sleeper.client(cache=FileCache(blocked))
+
+    assert client.state().week == 15
+    assert client.state().week == 15
+    assert sleeper.requests == ["/state/nfl", "/state/nfl"]
 
 
 def test_every_attempt_goes_through_the_rate_limiter(sleeper: FakeSleeper) -> None:
