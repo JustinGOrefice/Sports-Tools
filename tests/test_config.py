@@ -1,0 +1,88 @@
+from pathlib import Path
+
+import pytest
+
+from sports_tools.config import default_cache_dir, load_settings, read_env_file
+
+
+def test_read_env_file(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "\n".join(
+            [
+                "# a comment",
+                "",
+                "SLEEPER_USERNAME=test_manager",
+                'QUOTED="two words"',
+                "SINGLE='single quoted'",
+                "export EXPORTED = spaced ",
+                "EMPTY=",
+                "# COMMENTED=out",
+                "not a setting",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    assert read_env_file(env_file) == {
+        "SLEEPER_USERNAME": "test_manager",
+        "QUOTED": "two words",
+        "SINGLE": "single quoted",
+        "EXPORTED": "spaced",
+        "EMPTY": "",
+    }
+
+
+def test_a_missing_env_file_gives_no_settings(tmp_path: Path) -> None:
+    assert read_env_file(tmp_path / "absent.env") == {}
+
+
+def test_settings_come_from_the_env_file(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        f"SLEEPER_USERNAME=from_file\nSPORTS_TOOLS_CACHE_DIR={tmp_path / 'cache'}\n",
+        encoding="utf-8",
+    )
+
+    settings = load_settings({}, env_file)
+
+    assert settings.sleeper_username == "from_file"
+    assert settings.cache_dir == tmp_path / "cache"
+
+
+def test_the_environment_takes_precedence_over_the_env_file(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("SLEEPER_USERNAME=from_file\n", encoding="utf-8")
+
+    settings = load_settings({"SLEEPER_USERNAME": "from_environment"}, env_file)
+
+    assert settings.sleeper_username == "from_environment"
+
+
+def test_an_empty_username_counts_as_unset(tmp_path: Path) -> None:
+    assert load_settings({"SLEEPER_USERNAME": ""}, tmp_path / "absent.env").sleeper_username is None
+
+
+def test_settings_default_to_the_process_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SLEEPER_USERNAME", "from_process")
+    monkeypatch.setenv("SPORTS_TOOLS_CACHE_DIR", str(tmp_path / "cache"))
+
+    settings = load_settings()
+
+    assert settings.sleeper_username == "from_process"
+    assert settings.cache_dir == tmp_path / "cache"
+
+
+def test_default_cache_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+
+    assert default_cache_dir({"LOCALAPPDATA": str(tmp_path / "local")}) == (
+        tmp_path / "local" / "sports-tools" / "cache"
+    )
+    assert default_cache_dir({"XDG_CACHE_HOME": str(tmp_path / "xdg")}) == (
+        tmp_path / "xdg" / "sports-tools"
+    )
+    assert default_cache_dir({}) == tmp_path / "home" / ".cache" / "sports-tools"

@@ -1,0 +1,251 @@
+"""Typed models for the responses of Sleeper's documented API.
+
+Every model ignores fields it does not name, so a field Sleeper adds does not break
+parsing. Fields Sleeper sends as null, or leaves out, have defaults.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Annotated
+
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+
+# Sleeper marks an empty starting slot with this player id.
+EMPTY_SLOT = "0"
+
+BENCH_SLOT = "BN"
+
+# The value of a league's waiver_type when claims are paid for from a budget.
+BUDGET_WAIVER_TYPE = 2
+
+# The positions each starting slot accepts. A slot that is not listed accepts only the
+# position of the same name.
+SLOT_ELIGIBILITY: Mapping[str, frozenset[str]] = {
+    "FLEX": frozenset({"RB", "WR", "TE"}),
+    "SUPER_FLEX": frozenset({"QB", "RB", "WR", "TE"}),
+    "WRRB_FLEX": frozenset({"RB", "WR"}),
+    "REC_FLEX": frozenset({"WR", "TE"}),
+    "IDP_FLEX": frozenset({"DL", "LB", "DB"}),
+}
+
+
+def _none_to_empty_list(value: object) -> object:
+    return [] if value is None else value
+
+
+def _none_to_empty_dict(value: object) -> object:
+    return {} if value is None else value
+
+
+# Sleeper sends null where a list or an object would be empty.
+StrList = Annotated[list[str], BeforeValidator(_none_to_empty_list)]
+FloatList = Annotated[list[float], BeforeValidator(_none_to_empty_list)]
+FloatMap = Annotated[dict[str, float], BeforeValidator(_none_to_empty_dict)]
+
+
+class SleeperModel(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True, coerce_numbers_to_str=True)
+
+
+class User(SleeperModel):
+    user_id: str
+    username: str | None = None
+    display_name: str | None = None
+    avatar: str | None = None
+
+    @property
+    def name(self) -> str:
+        return self.display_name or self.username or self.user_id
+
+
+class LeagueUser(SleeperModel):
+    """A member of a league."""
+
+    user_id: str
+    display_name: str | None = None
+    is_owner: bool | None = None
+    metadata: Annotated[dict[str, object], BeforeValidator(_none_to_empty_dict)] = Field(
+        default_factory=dict
+    )
+
+    @property
+    def team_name(self) -> str | None:
+        name = self.metadata.get("team_name")
+        return name if isinstance(name, str) and name else None
+
+
+@dataclass(frozen=True)
+class ScoringSettings:
+    """A league's points for each unit of each statistic, keyed by Sleeper's stat names."""
+
+    weights: Mapping[str, float]
+
+    def points(self, stats: Mapping[str, float]) -> float:
+        """Fantasy points for a stat line. A statistic the league does not score counts 0."""
+        return sum(amount * self.weights.get(stat, 0.0) for stat, amount in stats.items())
+
+    @property
+    def points_per_reception(self) -> float:
+        return self.weights.get("rec", 0.0)
+
+
+@dataclass(frozen=True)
+class RosterSlots:
+    """A league's lineup shape: the starting slots, in Sleeper's order, and the bench size."""
+
+    starting: tuple[str, ...]
+    bench: int
+
+    @classmethod
+    def from_positions(cls, positions: list[str]) -> RosterSlots:
+        starting = tuple(slot for slot in positions if slot != BENCH_SLOT)
+        return cls(starting=starting, bench=len(positions) - len(starting))
+
+    @staticmethod
+    def eligible_positions(slot: str) -> frozenset[str]:
+        return SLOT_ELIGIBILITY.get(slot, frozenset({slot}))
+
+
+class LeagueSettings(SleeperModel):
+    """The league settings later phases read. Sleeper sends many more."""
+
+    type: int | None = None
+    best_ball: int | None = None
+    playoff_week_start: int | None = None
+    reserve_slots: int | None = None
+    taxi_slots: int | None = None
+    waiver_type: int | None = None
+    waiver_budget: int | None = None
+
+    @property
+    def uses_waiver_budget(self) -> bool:
+        return self.waiver_type == BUDGET_WAIVER_TYPE
+
+
+class League(SleeperModel):
+    league_id: str
+    name: str
+    season: str
+    sport: str = "nfl"
+    status: str | None = None
+    season_type: str | None = None
+    total_rosters: int | None = None
+    draft_id: str | None = None
+    previous_league_id: str | None = None
+    settings: LeagueSettings = Field(default_factory=LeagueSettings)
+    scoring_settings: FloatMap = Field(default_factory=dict)
+    roster_positions: StrList = Field(default_factory=list)
+
+    @property
+    def scoring(self) -> ScoringSettings:
+        return ScoringSettings(self.scoring_settings)
+
+    @property
+    def roster_slots(self) -> RosterSlots:
+        return RosterSlots.from_positions(self.roster_positions)
+
+
+class RosterSettings(SleeperModel):
+    wins: int = 0
+    losses: int = 0
+    ties: int = 0
+    fpts: int = 0
+    fpts_decimal: int = 0
+    fpts_against: int = 0
+    fpts_against_decimal: int = 0
+    waiver_position: int | None = None
+    waiver_budget_used: int = 0
+    total_moves: int = 0
+
+    @property
+    def points_for(self) -> float:
+        return self.fpts + self.fpts_decimal / 100
+
+    @property
+    def points_against(self) -> float:
+        return self.fpts_against + self.fpts_against_decimal / 100
+
+
+class Roster(SleeperModel):
+    roster_id: int
+    league_id: str | None = None
+    owner_id: str | None = None
+    co_owners: StrList = Field(default_factory=list)
+    starters: StrList = Field(default_factory=list)
+    players: StrList = Field(default_factory=list)
+    reserve: StrList = Field(default_factory=list)
+    taxi: StrList = Field(default_factory=list)
+    settings: RosterSettings = Field(default_factory=RosterSettings)
+
+    def is_managed_by(self, user_id: str) -> bool:
+        return user_id == self.owner_id or user_id in self.co_owners
+
+    @property
+    def bench(self) -> list[str]:
+        """Players who are not starting and are not on the reserve or taxi lists."""
+        elsewhere = {*self.starters, *self.reserve, *self.taxi}
+        return [player for player in self.players if player not in elsewhere]
+
+
+class Matchup(SleeperModel):
+    """One roster's side of a week. Two rosters with the same matchup_id play each other."""
+
+    roster_id: int
+    matchup_id: int | None = None
+    points: float | None = None
+    custom_points: float | None = None
+    starters: StrList = Field(default_factory=list)
+    players: StrList = Field(default_factory=list)
+    starters_points: FloatList = Field(default_factory=list)
+    players_points: FloatMap = Field(default_factory=dict)
+
+
+class NflState(SleeperModel):
+    """Where the NFL calendar stands."""
+
+    season: str
+    season_type: str
+    week: int
+    leg: int | None = None
+    display_week: int | None = None
+    league_season: str | None = None
+    league_create_season: str | None = None
+    previous_season: str | None = None
+    season_start_date: str | None = None
+
+    @property
+    def current_league_season(self) -> str:
+        """The season whose leagues are active, which runs ahead of `season` in the offseason."""
+        return self.league_season or self.season
+
+
+class Player(SleeperModel):
+    player_id: str
+    first_name: str | None = None
+    last_name: str | None = None
+    full_name: str | None = None
+    position: str | None = None
+    fantasy_positions: StrList = Field(default_factory=list)
+    team: str | None = None
+    status: str | None = None
+    active: bool | None = None
+    injury_status: str | None = None
+    age: int | None = None
+    years_exp: int | None = None
+    depth_chart_position: str | None = None
+    depth_chart_order: int | None = None
+    search_rank: int | None = None
+
+    @property
+    def name(self) -> str:
+        if self.full_name:
+            return self.full_name
+        parts = [part for part in (self.first_name, self.last_name) if part]
+        return " ".join(parts) or self.player_id
+
+
+class TrendingPlayer(SleeperModel):
+    """How many times a player was added or dropped across Sleeper in the lookback window."""
+
+    player_id: str
+    count: int
