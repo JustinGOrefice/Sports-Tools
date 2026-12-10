@@ -19,6 +19,7 @@ from tests.odds.fakes import (
     ODDS_PATH,
     OTHER_EVENT_ID,
     FakeOddsApi,
+    event_json,
     standard_odds_api,
 )
 
@@ -27,6 +28,9 @@ THURSDAY = datetime(2026, 12, 10, 16, 0, tzinfo=PENNSYLVANIA)
 SUNDAY = datetime(2026, 12, 13, 12, 30, tzinfo=PENNSYLVANIA)
 
 RULES = "budget = 100\nmax_stake = 15\nloss_limit = 50\n"
+
+# A made-up game a week after the fake ones.
+NEXT_EVENT_ID = "00112233445566778899aabbccddeeff"
 
 MONEYLINE = ("--book", "fanduel", "--game", "chiefs", "--market", "h2h", "--pick", "cowboys")
 SPREAD = ("--book", "draftkings", "--game", "kansas", "--market", "spreads", "--pick", "chiefs")
@@ -175,7 +179,7 @@ def test_a_total_is_logged_as_over_or_under(bets: Bets, settings: Settings) -> N
         ),
         (
             ("--game", "eagles", "--pick", "x", "--odds", "150"),
-            "error: no upcoming game has a team called eagles. Check the name, or log the "
+            "error: no listed game has a team called eagles. Check the name, or log the "
             "bet with --event instead.",
         ),
         (
@@ -208,13 +212,48 @@ def test_a_bet_that_cannot_be_logged_says_why_and_is_not_saved(
     assert not settings.bets_file.exists()
 
 
-def test_a_game_that_has_kicked_off_is_not_offered(
-    bets: Bets, capsys: pytest.CaptureFixture[str]
-) -> None:
+def in_play_then_next_week(bets: Bets) -> None:
+    """The provider lists the Chiefs game in play, and their game a week later."""
+    bets.odds_api.routes[EVENTS_PATH] = [
+        event_json(),
+        event_json(
+            NEXT_EVENT_ID,
+            commence_time="2026-12-20T18:00:00Z",
+            home_team="Las Vegas Raiders",
+            away_team="Kansas City Chiefs",
+        ),
+    ]
     bets.at(SUNDAY.replace(hour=13, minute=5))
 
+
+def test_a_bet_placed_after_kickoff_is_not_matched_to_the_teams_next_game(
+    bets: Bets, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    in_play_then_next_week(bets)
+
     assert bets("add", *MONEYLINE, "--odds", "+180", "--stake", "10") == 1
-    assert "no upcoming game has a team called chiefs" in capsys.readouterr().err
+    assert capsys.readouterr().err.strip() == (
+        "error: Dallas Cowboys at Kansas City Chiefs had kicked off when the bet was placed, "
+        "so it is not matched to a game. Log it with --event instead, or give the time it "
+        "was placed with --placed."
+    )
+    assert not settings.bets_file.exists()
+
+
+def test_a_bet_logged_after_kickoff_is_on_the_game_it_was_placed_on(
+    bets: Bets, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    in_play_then_next_week(bets)
+
+    code = bets("add", *MONEYLINE, "--odds", "+180", "--stake", "10", "--placed", "2026-12-10")
+
+    assert code == 0
+    assert capsys.readouterr().out.splitlines()[1:] == [
+        "    Dallas Cowboys at Kansas City Chiefs, Sun Dec 13, 1:00 PM EST",
+        "It will not get a closing price: the game has kicked off.",
+    ]
+    (bet,) = read_log(settings.bets_file)
+    assert (bet.event_id, bet.kickoff) == (EVENT_ID, SUNDAY.replace(hour=13, minute=0))
 
 
 def test_a_stake_over_the_bankroll_rules_is_logged_with_a_warning(

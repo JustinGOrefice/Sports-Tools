@@ -278,7 +278,9 @@ changes the default. A bet imported twice is added once. Git ignores only `bets.
 `bankroll.toml`, so keep any other file of real bets outside the repository.
 
 - **Adding a bet.** `--game` takes part of a team's name and looks the game up at The Odds
-  API, which is free, so the bet can be given a closing price later. `--event "Cowboys at
+  API, which is free, so the bet can be given a closing price later. It finds the team's
+  first listed game, which may already be in play: pass `--placed` when you log a bet
+  after kickoff, and log a bet placed in play with `--event`. `--event "Cowboys at
   Chiefs"` logs the game in your own words without a lookup or a key. `--market` is `h2h`
   for a moneyline, `spreads`, `totals`, or any other name, such as `parlay`. A spread or
   a total on a looked-up game needs its line in `--point`. Odds are American, and

@@ -183,18 +183,23 @@ def _show(args: argparse.Namespace, path: Path, settings: Settings, now: datetim
     return render_report(bets, now)
 
 
-def find_game(events: Sequence[Event], team: str, now: datetime) -> Event:
-    """The one upcoming game with a team whose name holds `team`."""
+def find_game(events: Sequence[Event], team: str, placed: datetime) -> Event:
+    """The game a bet placed at `placed` is on: the first listed game of the one team
+    whose name holds `team`.
+
+    The provider lists games in play as well as upcoming ones, so a team's first game may
+    have kicked off. It is still the game the bet is on, unless it had kicked off when
+    the bet was placed: a bet in play has no closing price, and is logged with --event.
+    """
     wanted = team.casefold()
     matches = [
         event
         for event in events
-        if not event.started(now)
-        and any(wanted in (name or "").casefold() for name in (event.home_team, event.away_team))
+        if any(wanted in (name or "").casefold() for name in (event.home_team, event.away_team))
     ]
     if not matches:
         raise BetLogError(
-            f"no upcoming game has a team called {team}. Check the name, or log the bet "
+            f"no listed game has a team called {team}. Check the name, or log the bet "
             "with --event instead."
         )
     teams = sorted(
@@ -207,8 +212,14 @@ def find_game(events: Sequence[Event], team: str, now: datetime) -> Event:
     )
     if len(teams) > 1:
         raise BetLogError(f"{team} fits more than one team: {', '.join(teams)}. Say which.")
-    # A team's next game is the one a bet placed now is on.
-    return min(matches, key=lambda event: event.kickoff)
+    game = min(matches, key=lambda event: event.kickoff)
+    if game.started(placed):
+        raise BetLogError(
+            f"{_game_text(game)} had kicked off when the bet was placed, so it is not "
+            "matched to a game. Log it with --event instead, or give the time it was "
+            "placed with --placed."
+        )
+    return game
 
 
 def _game_text(event: Event) -> str:
@@ -277,6 +288,7 @@ def _add(
     bets = read_log(path, missing_ok=True)
     event: Event | None = None
     kickoff = _moment(args.kickoff, "--kickoff") if args.kickoff else None
+    placed = _moment(args.placed, "--placed") if args.placed else now.replace(microsecond=0)
     if args.game:
         if args.market in (SPREADS, TOTALS) and args.point is None:
             # Without the line, the closing price could be for another line altogether.
@@ -284,8 +296,7 @@ def _add(
                 "a spread or a total on a game needs its line. Add --point, such as --point -6.5."
             )
         with odds() as source:
-            event = find_game(source.events(args.sport), args.game, now)
-    placed = _moment(args.placed, "--placed") if args.placed else now.replace(microsecond=0)
+            event = find_game(source.events(args.sport), args.game, placed)
     bet = _new_bet(
         {
             "id": next_id(bets),
@@ -307,11 +318,16 @@ def _add(
     warning = _over_the_rules(bet, bets, settings, now)
     write_log(path, [*bets, bet])
     game = bet.event if bet.kickoff is None else f"{bet.event}, {when(bet.kickoff, now.tzinfo)}"
-    closing = (
-        "Run `sports-tools bets close` within an hour of kickoff to read its closing price."
-        if capturable(bet)
-        else "It will not get a closing price: that needs --game and a moneyline, spread or total."
-    )
+    if event is not None and event.started(now):
+        closing = "It will not get a closing price: the game has kicked off."
+    elif capturable(bet):
+        closing = (
+            "Run `sports-tools bets close` within an hour of kickoff to read its closing price."
+        )
+    else:
+        closing = (
+            "It will not get a closing price: that needs --game and a moneyline, spread or total."
+        )
     return f"Logged bet #{bet.id}: {pick(bet)}\n    {game}\n{closing}{warning}"
 
 
