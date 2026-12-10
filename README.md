@@ -24,6 +24,7 @@ uv run sports-tools projections   # projected points this week for each of your 
 uv run sports-tools start-sit     # who to start in each league, and what to change
 uv run sports-tools waivers       # the free agents worth picking up, and who to drop
 uv run sports-tools promos        # the best play for each sportsbook promotion you have
+uv run sports-tools smart-bets    # the prices at your books that beat the fair price
 ```
 
 `--league <id or part of the name>` shows one league, `--season 2025` looks at another
@@ -206,6 +207,50 @@ Sunday bonus bet: FanDuel bonus bet of $25.00
 The tool only reports. You place every bet yourself, and prices move, so check the price
 at the book first. Every time is shown in Eastern time.
 
+## Smart bets
+
+`sports-tools smart-bets` lists the FanDuel and DraftKings prices that pay more than the
+fair price, largest edge first, with a stake for each:
+
+```bash
+uv run sports-tools smart-bets                                  # stakes as a share of a bankroll
+uv run sports-tools smart-bets --bankroll 500                   # stakes in dollars
+uv run sports-tools smart-bets --bankroll 500 --max-stake 5     # with your own maximum stake
+```
+
+With made-up prices and `--bankroll 2000`:
+
+```
+Smart bets at Thu Dec 10, 4:00 PM EST
+1 price at FanDuel and DraftKings beats the fair price by 1% or more, in 1 upcoming game.
+Stakes are 25% of the Kelly amount on a budget of $2,000.00, with at most $40.00 on one game. Together they come to $2.93.
+
+1. Dallas Cowboys moneyline +195 at FanDuel
+     Dallas Cowboys at Kansas City Chiefs, Sun Dec 13, 1:00 PM EST
+     Fair chance 34.3% from 6 books, which is a fair price of +192. Price seen 6 h 0 min ago.
+     Estimated edge: 1.1%, or $1.14 for each $100 staked.
+     Stake: $2.93, which is 25% of the Kelly amount.
+     DraftKings has the same bet at +180.
+```
+
+- **Fair chance** is the same consensus the promotions use: the average, across the books
+  that show the same line, of each book's prices with its margin removed. Your own two
+  books are part of that average. A line counts only when at least four books price it.
+- **Edge** is the expected profit for each dollar staked if the fair chance is right. It is
+  a small estimate. Most posted prices lose money on average, so a list with nothing on it
+  is the usual result, and an edge of 5% or more comes with a warning to check the price.
+- **Stake** is a quarter of the Kelly amount unless `--kelly` says otherwise. It is never
+  more than the maximum stake, which is 2% of the bankroll unless `--max-stake` sets it.
+  Bets on one game share one maximum stake, and the stakes of a list never add up to more
+  than the bankroll.
+- `--min-edge 2` lists only edges of 2% or more. `--markets h2h` reads only moneylines:
+  each market read costs one credit, and prices are reused for ten minutes unless you
+  pass `--refresh`. `--sport` reads another sport by its key at The Odds API.
+
+The tool only reports. You place every bet yourself, and prices move, so check the price
+at the book first. Bet only what you can afford to lose: 1-800-GAMBLER is free and
+confidential.
+
 ## Odds
 
 `src/sports_tools/odds/` holds the two pieces the promotions command stands on:
@@ -266,6 +311,7 @@ src/sports_tools/   the package
   waivers/          the free-agent pool, the ranked targets with drops and bids
   odds/             odds maths, the client for The Odds API and the consensus fair chance
   promos/           promotion types, their valuation, the best-play search and the report
+  smart_bets/       the prices that beat the fair price, their stakes and the list
 tests/              pytest tests
 scripts/            maintenance scripts
 .github/            CI workflows, Dependabot, issue and PR templates, rulesets
