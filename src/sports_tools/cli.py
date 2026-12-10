@@ -6,6 +6,9 @@ from collections.abc import Sequence
 
 from sports_tools import __version__
 from sports_tools.config import Settings, load_settings
+from sports_tools.projections.models import Dataset
+from sports_tools.projections.nflverse import ATTRIBUTION, NflverseError, load_dataset
+from sports_tools.projections.outlook import PlayerOutlook, Projector
 from sports_tools.sleeper import SleeperClient, SleeperError
 from sports_tools.sleeper.cache import FileCache
 from sports_tools.sleeper.lineup import (
@@ -15,9 +18,16 @@ from sports_tools.sleeper.lineup import (
     fetch_lineups,
     select_leagues,
 )
-from sports_tools.sleeper.models import League
+from sports_tools.sleeper.models import League, User
 
 SLOT_WIDTH = 12
+NAME_WIDTH = 44
+
+PROJECTION_NOTES = (
+    "Points are the expected score under each league's own rules, if the player plays.\n"
+    "+/- is how far projections of that size have typically missed (one standard deviation).\n"
+    "These figures have not been checked for calibration yet."
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -39,11 +49,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="fetch again from Sleeper, except the player list, which is kept for a day",
     )
 
-    commands.add_parser("leagues", parents=[shared], help="list your Sleeper leagues")
-    lineup = commands.add_parser(
-        "lineup", parents=[shared], help="show your current lineup and bench in each league"
+    one_league = argparse.ArgumentParser(add_help=False)
+    one_league.add_argument(
+        "--league", help="only the league with this id, or with this in its name"
     )
-    lineup.add_argument("--league", help="only the league with this id, or with this in its name")
+
+    commands.add_parser("leagues", parents=[shared], help="list your Sleeper leagues")
+    commands.add_parser(
+        "lineup",
+        parents=[shared, one_league],
+        help="show your current lineup and bench in each league",
+    )
+    projections = commands.add_parser(
+        "projections",
+        parents=[shared, one_league],
+        help="show projected points for your players under each league's scoring",
+    )
+    projections.add_argument("--week", type=int, help="week to project (default: the current one)")
     return parser
 
 
@@ -87,7 +109,83 @@ def format_lineup(entry: LeagueLineup) -> str:
     return "\n".join(lines)
 
 
-def run(args: argparse.Namespace, client: SleeperClient, settings: Settings) -> int:
+def places(entry: LeagueLineup) -> dict[str, str]:
+    """Where each of a team's players sits now: a starting slot, the bench, reserve or taxi."""
+    lineup = entry.lineup
+    if lineup is None:
+        return {}
+    spots = {item.player.player_id: item.slot for item in lineup.starters if item.player}
+    for label, group in (("BN", lineup.bench), ("IR", lineup.reserve), ("TAXI", lineup.taxi)):
+        spots.update({player.player_id: label for player in group})
+    return spots
+
+
+def format_outlook(place: str, outlook: PlayerOutlook) -> str:
+    player = LineupPlayer(
+        outlook.player_id, outlook.name, outlook.position, outlook.team, outlook.injury_status
+    )
+    start = f"  {place:<{SLOT_WIDTH}}{format_player(player):<{NAME_WIDTH}}"
+    if outlook.points is None or outlook.spread is None:
+        return start + ("bye" if outlook.bye else "no projection")
+    opponent = f"{'' if outlook.home else '@'}{outlook.opponent}"
+    return f"{start}{opponent:<6}{outlook.points:>6.1f}{outlook.spread:>6.1f}{outlook.games:>7}"
+
+
+def format_outlooks(entry: LeagueLineup, outlooks: Sequence[PlayerOutlook], week: int) -> str:
+    league, lineup = entry.league, entry.lineup
+    if lineup is None:
+        return f"{league.name} ({league.season})\n  You have no team in this league."
+    title = f"{league.name} ({league.season}), week {week}: {lineup.team_name}"
+    if not outlooks:
+        return f"{title}\n  This team has no players."
+    spots = places(entry)
+    # Highest projection first, then the players without one.
+    ranked = sorted(
+        outlooks, key=lambda outlook: (outlook.points is None, -(outlook.points or 0.0))
+    )
+    header = (
+        f"  {'Now':<{SLOT_WIDTH}}{'Player':<{NAME_WIDTH}}"
+        f"{'Opp':<6}{'Points':>6}{'+/-':>6}{'Games':>7}"
+    )
+    lines = [title, header]
+    lines += [format_outlook(spots[outlook.player_id], outlook) for outlook in ranked]
+    return "\n".join(lines)
+
+
+def show_projections(
+    client: SleeperClient,
+    lineups: Sequence[LeagueLineup],
+    dataset: Dataset,
+    season: int,
+    week: int,
+) -> int:
+    if not dataset.schedule.has_games(season, week):
+        print(
+            f"error: the schedule has no regular-season games in week {week} of {season}. "
+            "Pass --week to choose another.",
+            file=sys.stderr,
+        )
+        return 1
+    projector = Projector(dataset)
+    players = client.players()
+    sections = []
+    for entry in lineups:
+        outlooks = projector.outlooks(entry.league, places(entry), players, season, week)
+        sections.append(format_outlooks(entry, outlooks, week))
+    print("\n\n".join(sections))
+    print(f"\n{PROJECTION_NOTES}\n{ATTRIBUTION}")
+    return 0
+
+
+def show_leagues(user: User, season: str, leagues: Sequence[League]) -> int:
+    print(f"{user.name}'s NFL leagues in {season}:\n")
+    print("\n\n".join(format_league(league) for league in leagues))
+    return 0
+
+
+def run(
+    args: argparse.Namespace, client: SleeperClient, settings: Settings, dataset: Dataset | None
+) -> int:
     username = args.username or settings.sleeper_username
     if not username:
         print(
@@ -100,12 +198,18 @@ def run(args: argparse.Namespace, client: SleeperClient, settings: Settings) -> 
         print(f"{user.name} has no NFL leagues in {season}.")
         return 0
     if args.command == "leagues":
-        print(f"{user.name}'s NFL leagues in {season}:\n")
-        print("\n\n".join(format_league(league) for league in leagues))
-        return 0
+        return show_leagues(user, season, leagues)
+    lineups = fetch_lineups(client, user, select_leagues(leagues, args.league))
+    if args.command == "projections":
+        year = int(season)
+        if dataset is None:
+            dataset = load_dataset(
+                [year - 1, year], settings.cache_dir / "nflverse", FileCache(settings.cache_dir)
+            )
+        week = args.week or client.state().week
+        return show_projections(client, lineups, dataset, year, week)
     state = client.state()
     print(f"Week {state.display_week or state.week} of the {state.season} season\n")
-    lineups = fetch_lineups(client, user, select_leagues(leagues, args.league))
     print("\n\n".join(format_lineup(entry) for entry in lineups))
     return 0
 
@@ -115,16 +219,17 @@ def main(
     *,
     settings: Settings | None = None,
     client: SleeperClient | None = None,
+    dataset: Dataset | None = None,
 ) -> int:
-    """Run the command line. `settings` and `client` are for tests."""
+    """Run the command line. `settings`, `client` and `dataset` are for tests."""
     args = build_parser().parse_args(argv)
     settings = settings or load_settings()
     owns_client = client is None
     if client is None:
         client = SleeperClient(cache=FileCache(settings.cache_dir), refresh=args.refresh)
     try:
-        return run(args, client, settings)
-    except SleeperError as error:
+        return run(args, client, settings, dataset)
+    except (SleeperError, NflverseError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     finally:
