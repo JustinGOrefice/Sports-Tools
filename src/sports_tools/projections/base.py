@@ -53,4 +53,3 @@ class ProjectionSource(Protocol):
         to None is a free agent and gets no projection. A player left out of `teams` is
         taken to be on the team he last played for.
         """
-        ...

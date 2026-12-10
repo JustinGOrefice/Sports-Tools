@@ -9,7 +9,8 @@ from sports_tools.sleeper.models import ScoringSettings
 class Spreads(Protocol):
     """The spread around a projection of a given size, in fantasy points."""
 
-    def spread(self, position: str, projected: float) -> float: ...
+    def spread(self, position: str, projected: float) -> float:
+        """One standard deviation around a projection of `projected` points."""
 
 
 def score(
