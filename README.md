@@ -3,8 +3,9 @@
 A personal fantasy football and sports betting assistant: start/sit and waiver calls for Sleeper leagues, and the best use of sportsbook promotions.
 
 So far it reads your Sleeper leagues, projects each of your players' points under each
-league's scoring and recommends who to start, with a confidence for each call. The waiver
-targets and betting tools are still to come. [ROADMAP.md](ROADMAP.md) has the plan, the
+league's scoring, recommends who to start, with a confidence for each call, and ranks the
+free agents worth picking up, with a drop for each. The betting tools are still to come.
+[ROADMAP.md](ROADMAP.md) has the plan, the
 phases and the legal and compliance rules that all work here follows.
 
 This is a personal project. It is not affiliated with Sleeper, FanDuel, DraftKings, the NFL
@@ -20,11 +21,12 @@ uv run sports-tools leagues   # your leagues, with each one's starting slots and
 uv run sports-tools lineup    # your current lineup and bench in every league
 uv run sports-tools projections   # projected points this week for each of your players
 uv run sports-tools start-sit     # who to start in each league, and what to change
+uv run sports-tools waivers       # the free agents worth picking up, and who to drop
 ```
 
 `--league <id or part of the name>` shows one league, `--season 2025` looks at another
-season, and `--username` overrides the setting. `projections --week 15` and
-`start-sit --week 15` look at another week. `uv run sports-tools --help` lists everything.
+season, and `--username` overrides the setting. `--week 15` on `projections`, `start-sit`
+and `waivers` looks at another week. `uv run sports-tools --help` lists everything.
 
 ## Sleeper
 
@@ -99,7 +101,8 @@ Synthetic League (2026), week 15: Synthetic Squad
                   - Projected for 10.2 points, 0.7 fewer than Flex Option at FLEX.
 ```
 
-`start-sit --html reports/week15.html` also writes the report as one HTML page. The page
+`start-sit --html reports/week15.html` also writes the report as one HTML page, with each
+team's waiver targets under its lineup. The page
 loads nothing from the internet, so you can send the file to your phone and open it there.
 It holds your real league data: `reports/` is ignored by git, and the page should not be
 committed or posted anywhere.
@@ -119,6 +122,43 @@ committed or posted anywhere.
   Players on your reserve and taxi lists are not considered.
 
 The tool only recommends. Sleeper's API is read-only, so you make the changes in Sleeper.
+
+## Waivers
+
+`sports-tools waivers` ranks the free agents worth picking up in each league, each with the
+player to drop for him. With made-up players:
+
+```
+Synthetic League (2026), week 15: Synthetic Squad
+  Waiver targets for weeks 15 to 17
+    1. Add Wire Wonder (WR, DET), drop Tad Ender (TE, DET): +15.0 points, >99% to add points
+         - Suggested bid: $25 of the $63 you have left.
+         - Week 15: starts at FLEX for a projected 18.5 points, and Flex Option leaves your lineup (+7.5).
+         - Week 17: starts at FLEX for a projected 18.5 points, and Flex Option leaves your lineup (+7.5).
+         - Dropping Tad Ender costs your lineup nothing in these weeks.
+  Most added on Sleeper and free in this league
+    New Signing (RB, KC): 700 adds in the last 24 hours. He has no projection.
+```
+
+- **The points** are what the move adds to your best lineup, summed from this week to week
+  17. That covers this week and the rest of the season, favours your weakest positions,
+  because a pickup there takes a slot from your weakest starter, and counts byes on both
+  sides. A free agent who would only sit on your bench adds nothing.
+- **The drop** is the player whose loss costs your lineup least over those weeks. With an
+  open roster spot nobody is dropped. A player with no projection, one ruled out by
+  injury and one whose game has started are never suggested as the drop.
+- **No move this week** is a normal result. A target is listed only when the move adds
+  points and the probability that it does is more than 5 percentage points from 50%.
+- **The bid**, in leagues with a waiver budget, is a rule of thumb from the size of the
+  gain: at most half of what you have left. It knows nothing about how your league bids.
+- **Sleeper's trending adds** are not mixed into the points. They settle ties and are given
+  as a reason. The most-added free agents the projections do not rate are listed apart,
+  because a wave of adds is often the first sign of a change in a player's role.
+- Each target is judged alone, against your roster as it is now. A dropped player's worth
+  as cover for an injury, and his worth next season in a keeper or dynasty league, are
+  not counted, so look at the drop before you make it.
+
+`--html FILE` writes the same page as `start-sit --html`. The trending data is Sleeper's.
 
 ## Odds
 
@@ -178,6 +218,7 @@ src/sports_tools/   the package
   sleeper/          the Sleeper client, its models and the lineup view
   projections/      past results from nflverse, the baseline projection and its spread
   lineup/           the lineup optimizer, the confidence in each call and the report
+  waivers/          the free-agent pool, the ranked targets with drops and bids
   odds/             odds maths, and the client for The Odds API
 tests/              pytest tests
 scripts/            maintenance scripts

@@ -7,7 +7,8 @@ finds bets priced better than the market. It runs as one web app that installs o
 
 **Status:** Phases 0 and 1 are done, and Phase 2, the start/sit engine, is under way: its
 projections, its lineup optimizer and its report are built, and the report has yet to be
-run against the owner's leagues. On
+run against the owner's leagues. Phase 3, the waiver targets, is built and has yet to be
+run against them too. On
 2026-12-10 the template was initialized as `sports-tools`, and the facts the first draft
 could not check were read from the providers' own pages. The owner chose the projection
 source and the odds provider, accepted the reading of Sleeper's terms and read the
@@ -106,7 +107,7 @@ Sizes are rough, for part-time work: S is a few days, M is one to two weeks, L i
 | 0 | Foundations and decisions | S | Template initialized, projection source and odds provider chosen, unchecked facts confirmed | [#2](https://github.com/JustinGOrefice/Sports-Tools/issues/2) | Done |
 | 1 | Sleeper connection | S | One command lists every league and current lineup for a username | [#3](https://github.com/JustinGOrefice/Sports-Tools/issues/3) | Done |
 | 2 | Start/sit engine | M | A weekly report per league gives the recommended lineup with a confidence for each call | [#4](https://github.com/JustinGOrefice/Sports-Tools/issues/4) | In progress |
-| 3 | Waiver wire | S | Each league gets ranked pickups with a drop for each, or "no move this week" | [#5](https://github.com/JustinGOrefice/Sports-Tools/issues/5) | |
+| 3 | Waiver wire | S | Each league gets ranked pickups with a drop for each, or "no move this week" | [#5](https://github.com/JustinGOrefice/Sports-Tools/issues/5) | In progress |
 | 4 | Web app | L | The same reports are usable from a phone browser and install to the home screen | [#6](https://github.com/JustinGOrefice/Sports-Tools/issues/6) | |
 | 5 | Odds and promotion maximizer | M | Each active promotion gets a recommended play and its expected value in dollars | [#7](https://github.com/JustinGOrefice/Sports-Tools/issues/7) | In progress |
 | 6 | Smart bets and tracking | M | A list of bets priced better than fair value, with stakes, and a log that scores past bets | [#8](https://github.com/JustinGOrefice/Sports-Tools/issues/8) | |
@@ -255,6 +256,50 @@ Still to do: run the report against the owner's leagues, and look at the page on
 - Each target is paired with the player to drop, and with a suggested bid where the league
   uses a waiver budget.
 - "No move this week" is a normal result when nobody available clearly beats the bench.
+
+Built on 2026-12-10, in `src/sports_tools/waivers/`:
+
+- `sports-tools waivers` lists up to five targets for each league, best first, each with
+  the player to drop, a suggested bid and the reasons. `--html FILE`, on this command and
+  on `start-sit`, writes one page with each team's lineup and its waiver targets under it.
+- The pool is every player Sleeper lists who has an NFL team, plays a position the league
+  can start and is on none of the league's rosters, reserve and taxi lists included.
+- A target's value is the expected points the move adds to the team's best lineup, summed
+  from the current week to week 17. The lineups are the start/sit engine's. That one
+  figure covers the four things the ranking was to combine, apart from trending adds:
+  this week and the rest of the season are both in the sum, a free agent at the team's
+  weakest position adds the most, and a bye on either side changes what he adds.
+- The drop is the player whose loss costs the lineup least once the target is on the
+  team, and among players who cost nothing, the one projected for the fewest points. A
+  team with an open roster spot drops nobody. A player with no projection, one ruled out
+  by injury and one whose game has started are never the drop.
+- A target is listed only when the move adds points and the probability that it does is
+  outside the coin-flip range of the start/sit calls. That probability treats the gain
+  as normal, with the spreads of the players who enter or leave the lineup each week.
+  Otherwise the result is "No move this week".
+- The bid is a rule of thumb: the pickup's share of the lineup's expected points over
+  those weeks, times five, capped at half of the budget left, and at least $1.
+- Sleeper's trending adds are not points, so they are not mixed into the value. They
+  settle a tie, they are given as a reason, and the most-added free agents who are not
+  targets are listed apart with why: listed as out, no projection, or not rated. Sleeper
+  is credited wherever they are shown.
+- A team's player listed as out or doubtful this week counts in full in later weeks. A
+  free agent ruled out by injury is not a target, because when he returns is unknown.
+
+What the waiver engine leaves out:
+
+- Depth. A dropped player's worth as cover for an injury is not counted, and neither is
+  a pickup who would only sit on the bench.
+- Injured free agents worth stashing, and any return date.
+- Two moves together. Each target is judged alone against the roster as it is, so two
+  targets can share a drop.
+- Whether a free agent is on waivers or free to add at once. Sleeper's API does not say.
+- How the league bids, and what a waiver priority is worth in leagues without a budget.
+- The league's own playoff weeks. The last week counted is 17 for every league.
+- Next season. Keeper and dynasty leagues get a warning that a drop can cost more than
+  it shows.
+
+Still to do: run it against the owner's leagues.
 
 ### Phase 4: Web app
 
