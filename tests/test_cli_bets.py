@@ -116,6 +116,42 @@ def test_a_bet_in_your_own_words_needs_no_lookup_and_gets_no_closing_price(
     assert bets.odds_api.requests == []
 
 
+def test_a_prop_on_a_looked_up_game_keeps_your_own_words(
+    bets: Bets, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = bets(
+        "add",
+        *("--book", "fanduel", "--game", "chiefs", "--market", "player_pass_yds"),
+        *("--pick", "Made-up Passer Over 249.5", "--odds", "-115", "--stake", "5"),
+    )
+
+    assert code == 0
+    assert capsys.readouterr().out.splitlines()[2] == (
+        "It will not get a closing price: that needs --game and a moneyline, spread or total."
+    )
+    (bet,) = read_log(settings.bets_file)
+    assert (bet.selection, bet.event_id) == ("Made-up Passer Over 249.5", EVENT_ID)
+    assert bet.event == "Dallas Cowboys at Kansas City Chiefs"
+
+
+@pytest.mark.parametrize(("market", "pick"), [("spreads", "chiefs"), ("totals", "over")])
+def test_a_spread_or_a_total_on_a_game_needs_its_line(
+    bets: Bets, settings: Settings, capsys: pytest.CaptureFixture[str], market: str, pick: str
+) -> None:
+    code = bets(
+        "add",
+        *("--book", "fanduel", "--game", "chiefs", "--market", market, "--pick", pick),
+        *("--odds", "-110", "--stake", "10"),
+    )
+
+    assert code == 1
+    assert capsys.readouterr().err.strip() == (
+        "error: a spread or a total on a game needs its line. Add --point, such as --point -6.5."
+    )
+    assert not settings.bets_file.exists()
+    assert bets.odds_api.requests == []
+
+
 def test_a_total_is_logged_as_over_or_under(bets: Bets, settings: Settings) -> None:
     code = bets(
         "add",

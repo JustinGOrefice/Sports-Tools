@@ -71,13 +71,21 @@ class ClosingValue:
 
 
 def capturable(bet: Bet) -> bool:
-    """Whether a closing price can be read for the bet at all."""
+    """Whether a closing price can be read for the bet at all.
+
+    A spread or a total needs its line, because the close is compared with it.
+    """
     return (
         bet.is_open
         and bet.event_id is not None
         and bet.kickoff is not None
         and bet.market in FEATURED_MARKETS
+        and not _line_missing(bet)
     )
+
+
+def _line_missing(bet: Bet) -> bool:
+    return bet.market in (SPREADS, TOTALS) and bet.point is None
 
 
 def due(bets: Iterable[Bet], now: datetime, window: timedelta = CLOSING_WINDOW) -> list[Bet]:
@@ -167,8 +175,12 @@ def line_gain(bet: Bet) -> float:
 
 
 def closing_value(bet: Bet) -> ClosingValue | None:
-    """How the bet compares with its closing price. None when none was captured."""
-    if bet.closing_odds is None:
+    """How the bet compares with its closing price.
+
+    None when none was captured, and for a spread or a total logged without its line:
+    the closing price may be for another line, so there is nothing to compare.
+    """
+    if bet.closing_odds is None or _line_missing(bet):
         return None
     gain = line_gain(bet)
     if gain:

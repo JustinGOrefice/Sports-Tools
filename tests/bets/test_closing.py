@@ -51,6 +51,12 @@ def test_only_an_open_bet_on_a_looked_up_game_and_a_featured_market_can_be_captu
     assert not capturable(bet(market="player_pass_yds"))
 
 
+@pytest.mark.parametrize("market", ["spreads", "totals"])
+def test_a_spread_or_a_total_without_its_line_is_not_captured(market: str) -> None:
+    assert not capturable(bet(market=market, point=None))
+    assert capturable(bet(market="h2h", point=None))
+
+
 def test_a_bet_is_due_when_its_game_kicks_off_inside_the_window() -> None:
     soon, later = bet(), bet(id=2, kickoff=KICKOFF + timedelta(hours=3))
 
@@ -175,6 +181,14 @@ def test_a_line_is_better_when_it_is_easier_to_win(changes: dict[str, object], g
 def test_a_bet_without_a_closing_price_has_no_closing_value() -> None:
     assert closing_value(bet()) is None
     assert lead_time(bet()) is None
+
+
+def test_a_closing_price_is_not_compared_with_a_bet_that_has_no_line() -> None:
+    # A file the owner imports can hold a closing price for a spread with no line.
+    imported = bet(point=None, closing_odds=-110, closing_point=-6.5, closing_seen=NOW)
+
+    assert closing_value(imported) is None
+    assert closing_value(imported.model_copy(update={"market": "h2h"})) is not None
 
 
 def test_on_the_same_line_the_price_is_compared_with_the_close() -> None:

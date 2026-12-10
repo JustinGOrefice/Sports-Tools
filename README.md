@@ -280,8 +280,9 @@ changes the default. A bet imported twice is added once. Git ignores only `bets.
 - **Adding a bet.** `--game` takes part of a team's name and looks the game up at The Odds
   API, which is free, so the bet can be given a closing price later. `--event "Cowboys at
   Chiefs"` logs the game in your own words without a lookup or a key. `--market` is `h2h`
-  for a moneyline, `spreads`, `totals`, or any other name, such as `parlay`. Odds are
-  American, and `--bonus-bet` marks a stake that was a bonus bet.
+  for a moneyline, `spreads`, `totals`, or any other name, such as `parlay`. A spread or
+  a total on a looked-up game needs its line in `--point`. Odds are American, and
+  `--bonus-bet` marks a stake that was a bonus bet.
 - **Settling.** The result is `won`, `lost`, `push`, `void` or `cash_out`. What the bet paid
   is worked out from the odds unless `--payout` gives it, which a cash-out needs.
 - **Closing-line value.** `bets close` reads the price at your own book for each open bet
@@ -291,7 +292,8 @@ changes the default. A bet imported twice is added once. Git ignores only `bets.
   on paid plans only. Run it again nearer kickoff and the later price replaces the
   earlier one. The report then shows how often your price beat the close, which says
   whether your picks beat the market long before the win-loss record means anything.
-  Parlays, props and bets logged with `--event` get no closing price.
+  Parlays, props, bets logged with `--event` and a spread or total with no line get no
+  closing price.
 - **Return.** Profit as a share of your own money staked on settled bets, overall and at
   each book. A bonus bet's stake is not your money, so it is not counted as staked.
 - **Year-end summary.** The winnings, losses and net of the bets that settled in a year,

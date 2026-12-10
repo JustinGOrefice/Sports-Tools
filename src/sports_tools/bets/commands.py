@@ -14,7 +14,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from sports_tools.bets.bankroll import BankrollError, load_rules, standing
-from sports_tools.bets.closing import CLOSING_WINDOW, capture, due, next_due
+from sports_tools.bets.closing import CLOSING_WINDOW, capturable, capture, due, next_due
 from sports_tools.bets.log import (
     BetLogError,
     find,
@@ -37,7 +37,14 @@ from sports_tools.bets.report import (
 from sports_tools.bets.summary import render_summary, summarize
 from sports_tools.config import Settings
 from sports_tools.odds.consensus import CONSENSUS_BOOKS
-from sports_tools.odds.models import FEATURED_MARKETS, OWNER_BOOKS, TOTALS, Event, OddsSource
+from sports_tools.odds.models import (
+    MONEYLINE,
+    OWNER_BOOKS,
+    SPREADS,
+    TOTALS,
+    Event,
+    OddsSource,
+)
 from sports_tools.odds.the_odds_api import NFL
 from sports_tools.promos.report import money, when
 
@@ -209,10 +216,14 @@ def _game_text(event: Event) -> str:
 
 
 def _side(market: str, typed: str, event: Event | None) -> str:
-    """The side as the odds provider names it, so a closing price can be matched to it."""
+    """The side as the odds provider names it, so a closing price can be matched to it.
+
+    Only a moneyline and a spread have a team as the side. A prop, a parlay or any other
+    market keeps the owner's own words, with a game looked up or without.
+    """
     if market == TOTALS and typed.casefold() in _TOTAL_SIDES:
         return _TOTAL_SIDES[typed.casefold()]
-    if event is None or market == TOTALS:
+    if event is None or market not in (MONEYLINE, SPREADS):
         return typed
     teams = [name for name in (event.home_team, event.away_team) if name]
     matches = [name for name in teams if typed.casefold() in name.casefold()]
@@ -267,6 +278,11 @@ def _add(
     event: Event | None = None
     kickoff = _moment(args.kickoff, "--kickoff") if args.kickoff else None
     if args.game:
+        if args.market in (SPREADS, TOTALS) and args.point is None:
+            # Without the line, the closing price could be for another line altogether.
+            raise BetLogError(
+                "a spread or a total on a game needs its line. Add --point, such as --point -6.5."
+            )
         with odds() as source:
             event = find_game(source.events(args.sport), args.game, now)
     placed = _moment(args.placed, "--placed") if args.placed else now.replace(microsecond=0)
@@ -293,7 +309,7 @@ def _add(
     game = bet.event if bet.kickoff is None else f"{bet.event}, {when(bet.kickoff, now.tzinfo)}"
     closing = (
         "Run `sports-tools bets close` within an hour of kickoff to read its closing price."
-        if event and bet.market in FEATURED_MARKETS
+        if capturable(bet)
         else "It will not get a closing price: that needs --game and a moneyline, spread or total."
     )
     return f"Logged bet #{bet.id}: {pick(bet)}\n    {game}\n{closing}{warning}"
