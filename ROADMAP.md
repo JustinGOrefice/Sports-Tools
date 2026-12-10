@@ -5,9 +5,11 @@ Sleeper leagues and recommends who to start, who to sit and who to pick up, each
 confidence figure. It also works out the best use of FanDuel and DraftKings promotions and
 finds bets priced better than the market. It runs as one web app that installs on a phone.
 
-**Status:** initial scope, written 2026-12-10, with the owner's first decisions recorded the
-same day. Nothing is built yet and the repository is still the unmodified project template.
-Phase 0 starts with `scripts/init.sh`.
+**Status:** Phase 0 is under way. The scope and the owner's first decisions were written on
+2026-12-10. The same day the template was initialized as `sports-tools`, and the facts the
+first draft could not check were read from the providers' own pages. The owner then chose
+the projection source and the odds provider, accepted the reading of Sleeper's terms and read
+the sportsbooks' Pennsylvania terms. No feature is built yet. Phase 1 is next.
 
 ## What the research changed
 
@@ -31,10 +33,13 @@ Three findings from 2026-12-10 shape the plan. The second one changes a stated g
    tips and predictions as gambling content. The plan is one responsive web app that installs
    to the home screen (a PWA), with a native wrapper considered only after the tool is useful.
 
-These points were checked through search results and Apple's guideline page. The Sleeper
-documentation, the sportsbooks' full terms, the odds providers' own pages and Google Play's
-gambling policy could not be opened from the environment this was written in, so Phase 0
-re-checks them. Sources are listed at the end.
+The first draft checked these points through search results and Apple's guideline page.
+Phase 0 then read Sleeper's documentation and terms, the odds providers' pages and Google
+Play's gambling policy, and "Phase 0 findings" records what they say. The findings confirm
+the first and third points and add one change: no free, documented source of projections at
+the statistic level exists, so the start/sit engine needs a baseline projection of its own.
+The sportsbooks' Pennsylvania terms could not be opened by an automated reader, so the owner
+read them and found nothing against the second point. Sources are listed at the end.
 
 ## Scope
 
@@ -68,8 +73,9 @@ primary source before the phase that depends on it.
 | Every bet is placed by the owner, by hand, in their own account, while in Pennsylvania | Pennsylvania prohibits betting on behalf of another person and letting anyone else use an account (58 Pa. Code §§ 1401a.7 and 1408a.4) |
 | The tool covers one person's own accounts. It has no features for other people's bets or for a second account at a book | The same regulations |
 | No automated access to a sportsbook and no stored sportsbook credentials | The sportsbooks' terms of use |
-| Each promotion is used within its own terms, which are entered with it. Hedge suggestions stay off until both books' terms have been read | Hedging appears to be legal in regulated states, but a book's terms may restrict it |
+| Each promotion is used within its own terms, which are entered with it. Hedge suggestions were held back until both books' terms had been read, which the owner did on 2026-12-10 | Hedging appears to be legal in regulated states, but a book's terms may restrict it |
 | Data comes from documented sources, within their terms and licences, with attribution where asked. Undocumented endpoints are used only if the provider's terms allow it | Sleeper's terms of use, the odds provider's terms and the CC BY 4.0 licence on nflverse data |
+| Sleeper is read only through its documented API, for non-commercial use, without a login, under 1,000 calls a minute, with the player list fetched at most once a day and Sleeper credited wherever its trending data is shown | Sleeper's API documentation allows this much. Its Terms of Use prohibit automated access to its apps and website without written consent |
 | No real data is committed: no league or league-mate names, no bet records and no provider responses. Test fixtures are synthetic | The repository is public, league-mates' data is theirs, and providers restrict redistribution |
 | No team, league or sportsbook logos, and nothing that implies affiliation | Trademarks |
 | No public picks, affiliate links or promotion of sportsbooks | Gambling advertising and affiliate rules, which a personal tool stays outside of |
@@ -109,25 +115,36 @@ whenever betting is more useful than fantasy work.
 
 ### Phase 0: Foundations and decisions
 
-- Run `scripts/init.sh sports-tools "<description>"`, commit, then set up the Claude review
-  token and run `scripts/github-setup.sh` as the README describes.
-- Confirm the facts that could not be checked: Sleeper's rate limit (reported as 1,000 calls a
-  minute) and its attribution request for trending data, each odds provider's coverage of
-  FanDuel, DraftKings and NFL player props, its free quota, and Google Play's policy.
-- Start the legal checks in [#11](https://github.com/JustinGOrefice/Sports-Tools/issues/11)
-  that gate Phase 1.
-- Choose a free, documented projection source after comparing coverage, licence terms and
-  stability.
-- Choose an odds provider whose free tier covers FanDuel, DraftKings and enough other books
-  to form a consensus price.
-- Allow the data hosts in any restricted development or CI environment. `api.sleeper.app` was
-  blocked in the environment this roadmap was written in, so no live call has been tested.
+Done on 2026-12-10, with the results under "Phase 0 findings":
+
+- The template was initialized with `scripts/init.sh sports-tools`, and every check passes.
+- Sleeper's rate limit, its attribution request and its terms were read. This covers the
+  Sleeper check in [#11](https://github.com/JustinGOrefice/Sports-Tools/issues/11) that gates
+  Phase 1.
+- Projection sources were compared, and their licences were read.
+- Odds providers were compared, with each one's coverage, free quota and way of counting use.
+- Google Play's gambling policy was read.
+- The owner read the FanDuel and DraftKings terms for Pennsylvania.
+- The owner settled the projection source, the odds provider and the reading of Sleeper's
+  terms, as "Decisions" records.
+
+Still to do:
+
+- The owner installs the [Claude GitHub App](https://github.com/apps/claude), stores a token
+  from `claude setup-token` with `gh secret set CLAUDE_CODE_OAUTH_TOKEN`, and runs
+  `scripts/github-setup.sh` after the first push. The script applies the repository settings
+  and the rulesets in `.github/rulesets/`. Both steps need the GitHub CLI, signed in.
+- Allow the data hosts in any restricted development or CI environment: `api.sleeper.app`,
+  `api.the-odds-api.com`, the hosts `nflreadpy` downloads from, and `releases.astral.sh`,
+  which uv downloads Python 3.15 from. Nothing is blocked on the owner's machine. No call to
+  Sleeper's documented API has been made yet.
 
 ### Phase 1: Sleeper connection
 
 - A typed client for users, leagues, rosters, matchups, league settings, the player list and
-  trending players, with caching, retries and a rate limiter. The player list is large and is
-  refreshed once a day.
+  trending players, with caching, retries and a rate limiter set well below Sleeper's 1,000
+  calls a minute. The player list is about 5 MB and is fetched at most once a day. Only
+  endpoints in Sleeper's documentation are called.
 - Models for each league's scoring settings and roster slots, since both differ by league.
 - Tests run against synthetic responses in Sleeper's format, so no real league data is
   committed. Live calls sit behind the `integration` marker that `pyproject.toml` already
@@ -138,6 +155,8 @@ whenever betting is more useful than fantasy work.
 - Projection sources sit behind one interface so a source can be swapped without touching the
   rest. Projections must be at the statistic level (yards, catches, touchdowns), because points
   have to be recomputed under each league's scoring.
+- Phase 0 found no free, documented source of projections at that level. The first source
+  is a baseline built here from nflverse results, as "Phase 0 findings" describes.
 - A lineup optimizer fills every slot, including flex and superflex, to maximize expected
   points.
 - Each decision reports the confidence defined above, plus the main reasons behind it.
@@ -171,6 +190,8 @@ whenever betting is more useful than fantasy work.
 
 - An odds client for the chosen provider. To stay inside a free quota, odds are fetched on
   demand, when a promotion or a bet list is opened, and then cached. Every price shows its age.
+  The client asks only for the markets a promotion needs and names the books it wants,
+  because The Odds API charges for each market and each region.
 - An odds maths library: price conversion, removing the bookmaker's margin to get a fair
   price, expected value, hedge and arbitrage calculators and Kelly staking. This is pure
   arithmetic and suits the template's strict typing and coverage floor.
@@ -188,8 +209,9 @@ whenever betting is more useful than fantasy work.
 | Parlay boosts and insurance | Estimated margin on the parlay against the size of the boost; often not worth using |
 
 Having accounts at both books is what makes hedging possible. Sportsbooks can limit accounts
-that only ever play promotions, so the tool shows the unhedged option as well. Hedge
-suggestions stay off until both books' terms have been read, as the legal rules require.
+that only ever play promotions, so the tool shows the unhedged option as well. The owner read
+both books' Pennsylvania terms on 2026-12-10, which the legal rules required before hedge
+suggestions were built. Each promotion's own terms still apply to it.
 
 ### Phase 6: Smart bets and tracking
 
@@ -198,7 +220,8 @@ suggestions stay off until both books' terms have been read, as the legal rules 
 - Stakes use a fraction of the Kelly amount, capped by the bankroll rules below.
 - A bet log takes manual entries and CSV imports. It reports return on investment and
   closing-line value, which shows whether picks beat the market long before the win-loss
-  record means anything.
+  record means anything. The closing price is fetched shortly before kickoff, because The
+  Odds API offers historical odds on paid plans only.
 - Bankroll rules are set once: a budget, a maximum stake and a loss limit. The tool does not
   suggest stakes beyond them, and it links to 1-800-GAMBLER.
 - A year-end summary of winnings and losses supports federal and Pennsylvania tax records. It
@@ -219,7 +242,9 @@ estimates. Promotions are the more reliable source of value, which is why Phase 
 
 - **Now to early January 2027.** The fantasy regular season is ending, and most leagues play
   their playoffs in Weeks 15 to 17. Phases 0 to 2 are the only work that can help this season,
-  and that is a tight target. Phase 3 can slip to the offseason without blocking anything.
+  and that is a tight target. Building the baseline projection in Phase 2 makes it unlikely
+  that the engine is ready for this season's playoffs. Phase 3 can slip to the offseason
+  without blocking anything.
 - **January and February 2027.** The NFL playoffs and the Super Bowl are a busy period for
   sportsbook promotions, so Phases 5 and 6 are the most useful work, starting with the CLI.
 - **March to July 2027.** Phase 4 and Phase 7. The offseason is the time to build the web app
@@ -274,6 +299,133 @@ web/             React and TypeScript PWA
 - Tests never call a live service.
 - Responses are cached, because odds providers charge by request.
 
+## Phase 0 findings
+
+These come from the providers' own pages, read on 2026-12-10. Quotation marks show a page's
+own words. Nothing here is legal advice.
+
+### Sleeper
+
+| Question | What Sleeper's API documentation says |
+|----------|----------------------------------------|
+| Who may use it | It is "a read-only HTTP API that is free to use for non-commercial purposes". Commercial use needs a licence from Sleeper |
+| Login | None: "No API Token is necessary, as you cannot modify contents via this API" |
+| Rate limit | "A general rule is to stay under 1000 API calls per minute, otherwise, you risk being IP-blocked." The first draft's figure was right |
+| Player list | The call is "intended only to be used once per day at most". The response is about 5 MB and is meant to be stored |
+| Attribution | Asked for only where the trending data is used |
+| Projections | Not documented |
+
+Sleeper's General Terms of Use, last updated 2026-11-17, are stricter than the documentation
+and do not mention the API. They prohibit crawling or scraping the Services, and getting data
+from them "through any automated means, bot, script, spider, robot", in both cases "without
+the express written consent of Sleeper". They define the Services as Sleeper's mobile apps
+and website.
+
+This roadmap reads the published documentation as Sleeper's written permission for the
+documented endpoints, used non-commercially and within the limits above. Neither page says
+this outright, and only Sleeper can settle it. The owner accepted the reading on 2026-12-10.
+Two rules follow from it:
+
+- Only documented endpoints are called. The projections endpoint is not documented and
+  nothing grants permission for it, so it is ruled out unless Sleeper consents in writing.
+- No Sleeper login, token or session is ever used, because the Terms prohibit giving account
+  access to a third-party tool.
+
+### Projection sources
+
+No source found is free, documented and at the statistic level all at once.
+
+| Source | Free | Documented | Weekly projections at the statistic level | Terms |
+|--------|------|------------|-------------------------------------------|-------|
+| nflverse player statistics, snap counts, schedules and injuries, through `nflreadpy` | Yes | Yes | No. These are results, not projections | CC BY 4.0, which asks for attribution |
+| nflverse `load_ff_rankings` (FantasyPros consensus rankings) | Yes | Partly | No. A rank and one points figure whose scoring is not documented | Unclear. The data is collected from FantasyPros, whose site terms allow "a single copy made for personal use only" |
+| nflverse `load_ff_opportunity` | Yes | Yes | No. Expected points for games already played | CC BY-SA 4.0 |
+| Sleeper's projections endpoint | Yes | No | Yes | Ruled out above |
+| FantasyPros API | A free key is described as returning sample data for "non-production use". Live data appears to need a membership at $8.99 a month | Yes, but the documentation pages could not be opened | Yes, according to its marketing page | Personal, non-commercial use. One call a second and 100 a day. It also forbids building "a service or product that competes with any service or product of FantasyPros" |
+| ESPN's fantasy API | Yes | No | Not checked | Ruled out as undocumented |
+| `ffanalytics` | Yes | Yes | Yes, by scraping other sites | Ruled out, because it scrapes |
+| MySportsFeeds, Fantasy Nerds, SportsDataIO | No | Yes | Yes | From $5 a month plus an add-on, $499 a year, and a trial with scrambled data |
+
+The first draft's starting point, the nflverse rankings data, is not at the statistic level
+and its licence is unclear, so it is not used.
+
+The recommendation is to build a baseline projection in Phase 2 from nflverse results: recent
+per-game statistics weighted towards the latest weeks, adjusted for snap share, injuries and
+the team totals implied by the betting lines in the nflverse schedule data. It is the only
+route that is free, documented and openly licensed. It will be weaker than a professional
+projection when a player's role changes, and it makes Phase 2 larger. The FantasyPros API is
+the backup if the owner accepts the cost and the clause on competing products.
+
+`nflreadpy` 0.1.5 installs and imports on Python 3.15.2 on Windows, with polars 2.2.0. That
+was tested in a throwaway environment, and it is not yet a dependency of this project.
+
+### Odds providers
+
+| Provider | Free quota | FanDuel and DraftKings | Other books for a consensus | Player props | Terms and limits |
+|----------|------------|------------------------|-----------------------------|--------------|------------------|
+| The Odds API | 500 credits a month | Yes | Seven more in its US region, and Pinnacle in its EU region | Yes, one event at a time. The free plan lists "All betting markets", which has not been tested with a key | Storing the data "indefinitely" and showing it in an app are allowed. Reselling it as a data product is not |
+| SportsGameOdds | 2,500 objects a month, ten requests a minute, prices up to ten minutes old | Yes | Yes, without Pinnacle | Yes | The free plan is "For testing, prototyping, and initial development", and stored data must be deleted when the account ends |
+| TheRundown | 20,000 data points a day, up to 200,000 a month, prices five minutes old | Yes | BetMGM only | No | Free for "internal business or personal use". Its terms page could not be opened |
+| OddsPapi | 250 requests a month | Not guaranteed on the free plan | Not stated | Paid plans only, as far as its page shows | No resale as a standalone product |
+| odds-api.io, OpticOdds, SportsDataIO | No usable free tier | | | | New free keys paused, sales contact only, and scrambled trial data |
+
+The recommendation is The Odds API, with SportsGameOdds as the backup. Its API host is
+`api.the-odds-api.com`. The other books are used only as prices for the consensus. The tool
+recommends bets only at FanDuel and DraftKings.
+
+How The Odds API counts usage decides how the Phase 5 client is built:
+
+- Listing sports and events is free.
+- A call for moneylines, spreads and totals costs one credit for each market in each region,
+  and one call returns every NFL game.
+- An event's player props cost one credit for each market returned in each region.
+- Naming up to ten books in place of a region counts as one region, which is how Pinnacle is
+  added without paying for the EU region.
+- Historical odds cost ten times as much and are on paid plans only.
+
+Fetching the three main markets three times a week costs about 39 credits a month. Four prop
+markets for five games a week costs about 88 more. Ten prop markets for those games, with a
+second region for the main markets, brings the total to about 300.
+
+### Sportsbook terms
+
+The Pennsylvania sportsbook terms of FanDuel and DraftKings could not be opened by an
+automated reader, because both sites refuse them. The owner read them in a browser on
+2026-12-10 and found nothing in them against this plan:
+[FanDuel's terms](https://account.pa.casino.fanduel.com/terms) and
+[house rules](https://www.fanduel.com/fanduel-sportsbook-house-rules-pa), and
+[DraftKings' terms](https://sportsbook.draftkings.com/legal/pa-terms-of-use). That meets the
+condition for building hedge suggestions in Phase 5. This file records the owner's
+conclusion and does not quote the Pennsylvania text.
+
+What could be read comes from related documents, not the Pennsylvania text:
+
+- `fanduel.com/terms`, which the first draft cited, is FanDuel's fantasy terms, updated
+  2026-12-02. It prohibits using "any robot, spider, scraper, sniping software or other
+  automated means to access the Service".
+- FanDuel's sportsbook terms for Louisiana, dated 2026-03-30, require every bet to be placed
+  through its own interfaces and prohibit bots, letting anyone else use the account and
+  holding more than one account.
+- The house rules that each book filed with the Massachusetts regulator prohibit betting as
+  an agent or proxy for someone else. DraftKings' rules void "Syndicate Betting", defined as
+  customers working together to place bets.
+- None of these documents mentions hedging or arbitrage by name. FanDuel's house rules
+  acknowledge "related or corresponding bets" on "the betting products of other third
+  parties" and accept no liability when one side is voided.
+- Both books keep wide discretion. FanDuel may exclude a customer from promotions "without
+  any requirement to give reasons". Search results quote DraftKings' terms as prohibiting
+  "Any type of bonus abuse", without a definition.
+
+Nothing read contradicts the rules under "Legal and compliance". The terms of each promotion
+were not reviewed, and they can add conditions of their own.
+
+### Google Play
+
+Google Play's gambling policy matters only if a native app is built. It does not ban an app
+that gives information and takes no bets. It treats "sports score/odds/performance tracking"
+as companion functionality, so such an app may not carry gambling advertisements, and it may
+not have buttons, links or web views that send the user to place a bet.
+
 ## Decisions
 
 Settled by the owner on 2026-12-10:
@@ -284,22 +436,25 @@ Settled by the owner on 2026-12-10:
 | State | Pennsylvania |
 | Paid services | Free tiers first, upgrading later |
 | Front end | React and TypeScript |
+| How to read Sleeper's terms | Sleeper's documentation permits non-commercial use of the documented endpoints |
+| Projection source | A baseline built from nflverse results in Phase 2. The FantasyPros API is the backup, if its cost and its clause on competing products are acceptable |
+| Odds provider | The Odds API on its free plan of 500 credits a month, with SportsGameOdds as the backup. The owner creates the API key when Phase 5 starts |
+
+"Phase 0 findings" has the reasons for the last three.
 
 Still open:
 
 | Decision | Recommendation |
 |----------|----------------|
 | Web app or native apps | PWA first; wrap it for the stores later if needed |
-| Projection source | Compare free, documented options in Phase 0, starting with the nflverse rankings data. Sleeper's undocumented projections endpoint is an option only if Sleeper's terms allow it |
-| Odds provider | Compare free tiers in Phase 0. The Odds API's is reported as 500 credits a month |
 | Hosting | Choose in Phase 4 |
 
 When to move a service off its free tier:
 
 | Service | Upgrade when |
 |---------|--------------|
-| Odds data | Prop lines are needed every day as projection input, or the Phase 6 bet list needs fresher prices than on-demand fetching gives |
-| Projections | The free source lacks statistic-level projections, or breaks during a season |
+| Odds data | Prop lines are needed every day as projection input, the Phase 6 bet list needs fresher prices than on-demand fetching gives, or closing-line value needs historical odds |
+| Projections | The baseline built from nflverse results proves too weak in the Phase 7 backtest, or its data breaks during a season |
 | Hosting | Alerts need an always-on service |
 
 ## Risks
@@ -308,6 +463,8 @@ When to move a service off its free tier:
 |------|------------|
 | A law, a tax rule or a provider's terms change | Re-read them every year before the season, as [#11](https://github.com/JustinGOrefice/Sports-Tools/issues/11) tracks |
 | A data source changes or disappears | Adapters, synthetic fixtures and a second source identified in Phase 0 |
+| Sleeper treats its Terms of Use as covering the API | Call only documented endpoints, stay non-commercial and far below the rate limit, and stop if Sleeper objects |
+| The baseline projection is weaker than a professional one | Label the figures as unchecked, measure them in Phase 7, and keep the FantasyPros API as the backup |
 | A free odds quota is too small for a feature's refresh rate | Fetch on demand, cache, show each price's age, and upgrade at the points listed under "Decisions" |
 | Confidence figures look precise but are miscalibrated | Label them as unchecked until Phase 7, then publish the calibration results |
 | Sportsbooks limit accounts that mostly play promotions | Show unhedged options and leave the choice to the owner |
@@ -323,10 +480,30 @@ When to move a service off its free tier:
 - [Pennsylvania Department of Revenue on gambling and lottery winnings](https://www.pa.gov/agencies/revenue/forms-and-publications/pa-personal-income-tax-guide/gambling-and-lottery-winnings)
 - [Kiplinger on the federal limit on gambling loss deductions](https://www.kiplinger.com/taxes/new-gambling-loss-deduction-limit)
 - [DraftKings Sportsbook terms of use](https://sportsbook.draftkings.com/legal/us-terms-of-use)
-- [FanDuel terms of use](https://fanduel.com/terms)
+  and its [Pennsylvania terms](https://sportsbook.draftkings.com/legal/pa-terms-of-use),
+  which the owner read
+- [DraftKings house rules filed in Massachusetts](https://massgaming.com/wp-content/uploads/DraftKings-House-Rules-8.18.25.pdf)
+- [FanDuel fantasy terms of use](https://fanduel.com/terms)
+- [FanDuel Sportsbook terms for Pennsylvania](https://account.pa.casino.fanduel.com/terms) and
+  [house rules for Pennsylvania](https://www.fanduel.com/fanduel-sportsbook-house-rules-pa),
+  which the owner read
+- [FanDuel Sportsbook terms for Louisiana](https://d38ayms4az88sz.cloudfront.net/SB/LA/2026-03-30T12-57-08.html)
+- [FanDuel house rules filed in Massachusetts](https://massgaming.com/wp-content/uploads/FanDuel-House-Rules-7.30.26.pdf)
+- [Google Play policy on real-money gambling, games and contests](https://support.google.com/googleplay/android-developer/answer/9877032)
 - [Apple App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/)
 - [Apple developer forum report on gambling-related content](https://developer.apple.com/forums/thread/836211)
 - [Legal Sports Report on Pennsylvania sports betting](https://www.legalsportsreport.com/sports-betting-states/pennsylvania/)
-- [nflreadpy](https://pypi.org/project/nflreadpy/), the Python package for nflverse data
-- [The Odds API](https://the-odds-api.com/) and a
+- [nflreadpy](https://pypi.org/project/nflreadpy/), the Python package for nflverse data,
+  and the [nflverse data licence](https://github.com/nflverse/nflverse-data/blob/main/LICENSE.md)
+- [FantasyPros API terms of use](https://api.fantasypros.com/public/v2/terms-of-use),
+  its [API overview](https://www.fantasypros.com/api-data/) and its
+  [site terms](https://www.fantasypros.com/about/legal/)
+- [ffopportunity](https://ffopportunity.ffverse.com/)
+- [The Odds API](https://the-odds-api.com/), its
+  [usage guide](https://the-odds-api.com/liveapi/guides/v4/),
+  [bookmaker list](https://the-odds-api.com/sports-odds-data/bookmaker-apis.html),
+  [market list](https://the-odds-api.com/sports-odds-data/betting-markets.html) and
+  [terms](https://the-odds-api.com/terms-and-conditions.html), and a
   [third-party pricing comparison](https://oddspapi.io/blog/odds-api-pricing-2026-comparison/)
+- [SportsGameOdds pricing](https://sportsgameodds.com/pricing),
+  [TheRundown pricing](https://therundown.io/pricing) and [OddsPapi](https://oddspapi.io/)
