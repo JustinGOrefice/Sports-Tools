@@ -4,8 +4,10 @@ from datetime import UTC, datetime
 
 import pytest
 
+from sports_tools.projections.base import PointsProjection, StatProjection
 from sports_tools.projections.baseline import BaselineConfig
 from sports_tools.projections.outlook import PlayerOutlook, Projector
+from sports_tools.projections.spread import DEFAULT_SPREAD
 from sports_tools.sleeper.models import League, Player, ScoringSettings
 from tests.fakes import league_json, players_json, standard_dataset
 
@@ -109,3 +111,41 @@ def test_the_spread_is_measured_once_for_each_scoring() -> None:
     # Catches never vary in the synthetic data, so those projections never miss.
     assert projector.spread_model(catches, 2026, WEEK).spread("WR", 6.0) == pytest.approx(0.0)
     assert model.spread("WR", 6.0) == pytest.approx(math.sqrt(0.1**2 * 1001 / 77))
+
+
+def test_an_outlook_gives_its_points_projection() -> None:
+    quarterback, resting = outlooks(["101", "107"])
+
+    assert quarterback.projection == PointsProjection("101", quarterback.points, quarterback.spread)
+    assert resting.projection is None
+
+
+class FixedSource:
+    """A projection source that gives one receiver 4 catches every week."""
+
+    def __init__(self) -> None:
+        self.teams: list[Mapping[str, str | None] | None] = []
+
+    def project_week(
+        self, season: int, week: int, teams: Mapping[str, str | None] | None = None
+    ) -> Mapping[str, StatProjection]:
+        self.teams.append(teams)
+        return {"103": StatProjection("103", "WR", {"rec": 4.0}, games=3, opponent="KC")}
+
+
+def test_any_projection_source_can_stand_in_for_the_baseline() -> None:
+    source = FixedSource()
+    players = {key: Player.model_validate(row) for key, row in players_json().items()}
+    league = League.model_validate(league_json())
+    projector = Projector(standard_dataset(), source=source)
+
+    receiver, quarterback = projector.outlooks(league, ["103", "101"], players, 2026, WEEK)
+
+    # 4 catches at a point each. The spread is measured on the same source's past weeks,
+    # 4 to 14, which are too few projections to measure, so the default is used.
+    assert (receiver.points, receiver.spread, receiver.games) == (4.0, DEFAULT_SPREAD, 3)
+    assert projector.spread_model(league.scoring, 2026, WEEK).samples == 11
+    assert quarterback.projection is None
+    # The week asked for gets every player's current team; the past weeks do not.
+    assert source.teams[0] == {key: player.team for key, player in players.items()}
+    assert source.teams[1:] == [None] * 11

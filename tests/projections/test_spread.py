@@ -108,7 +108,7 @@ def test_backtest_pairs_each_projection_with_what_the_player_scored() -> None:
     baseline = Baseline(data, BaselineConfig(decay=1.0, last_season=1.0, prior_games=0.0))
     scoring = ScoringSettings({"rec_yd": 0.1})
 
-    result = backtest(baseline, scoring, [(2026, 3)])
+    result = backtest(baseline, data, scoring, [(2026, 3)])
 
     assert sorted(result, key=lambda sample: sample.actual) == [
         Sample("WR", pytest.approx(1.5), pytest.approx(3.0)),
