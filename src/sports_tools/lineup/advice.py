@@ -184,6 +184,21 @@ def advise(lineup: TeamLineup, outlooks: Mapping[str, PlayerOutlook], now: datet
     )
 
 
+def best_starters(
+    lineup: TeamLineup, outlooks: Mapping[str, PlayerOutlook], now: datetime
+) -> tuple[Candidate | None, ...]:
+    """The recommended starter for each slot, without the comparisons behind each call.
+
+    It follows the same rules as `advise` and costs far less, for callers that compare many
+    versions of a roster. None marks a slot nobody available can fill.
+    """
+    plan = _Plan(lineup, outlooks, now)
+    return tuple(
+        plan.candidates[plan.chosen[index]] if index in plan.chosen else None
+        for index in range(len(plan.slots))
+    )
+
+
 def _outlook(player: LineupPlayer, outlooks: Mapping[str, PlayerOutlook]) -> PlayerOutlook:
     """The player's outlook, or one without a projection when none was given."""
     return outlooks.get(player.player_id) or PlayerOutlook(

@@ -2,7 +2,8 @@
 
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -26,12 +27,26 @@ from sports_tools.sleeper.lineup import (
     LineupPlayer,
     fetch_leagues,
     fetch_lineups,
+    find_roster,
     select_leagues,
 )
-from sports_tools.sleeper.models import League, User
+from sports_tools.sleeper.models import League, Player, User
+from sports_tools.waivers import report as waiver_report
+from sports_tools.waivers.pool import budget_left, free_agents, open_spots
+from sports_tools.waivers.report import TeamWaivers, WaiverReport
+from sports_tools.waivers.targets import (
+    TRENDING_HOURS,
+    WaiverAdvice,
+    WeekOutlooks,
+    find_targets,
+    horizon,
+)
 
 SLOT_WIDTH = 12
 NAME_WIDTH = 44
+
+# How many of Sleeper's most-added players are asked for. Many are taken in any one league.
+TRENDING_LIMIT = 50
 
 PROJECTION_NOTES = (
     "Points are the expected score under each league's own rules, if the player plays.\n"
@@ -80,15 +95,22 @@ def build_parser() -> argparse.ArgumentParser:
         parents=[shared, one_league],
         help="recommend who to start in each league, with a confidence for each call",
     )
-    for weekly in (projections, start_sit):
-        weekly.add_argument("--week", type=int, help="week to project (default: the current one)")
-    start_sit.add_argument(
-        "--html",
-        type=Path,
-        metavar="FILE",
-        help="also write the report as one HTML page. It holds real league data, so keep "
-        "it outside the repository or under reports/, which git ignores",
+    waivers = commands.add_parser(
+        "waivers",
+        parents=[shared, one_league],
+        help="rank the free agents worth picking up in each league, with a drop for each",
     )
+    for weekly in (projections, start_sit, waivers):
+        weekly.add_argument("--week", type=int, help="week to project (default: the current one)")
+    for reporting in (start_sit, waivers):
+        reporting.add_argument(
+            "--html",
+            type=Path,
+            metavar="FILE",
+            help="also write the start/sit calls and the waiver targets as one HTML page. It "
+            "holds real league data, so keep it outside the repository or under reports/, "
+            "which git ignores",
+        )
     promos = commands.add_parser(
         "promos", help="recommend the best use of each sportsbook promotion you have entered"
     )
@@ -210,23 +232,127 @@ def show_projections(
     return 0
 
 
-def show_start_sit(report: Report, html: Path | None) -> int:
+@dataclass(frozen=True)
+class Week:
+    """What the commands that look at one week share."""
+
+    client: SleeperClient
+    user: User
+    projector: Projector
+    players: Mapping[str, Player]
+    season: int
+    week: int
+    now: datetime
+
+
+def roster_outlooks(context: Week, entry: LeagueLineup) -> list[PlayerOutlook]:
+    """The outlook for each of a team's players this week."""
+    return context.projector.outlooks(
+        entry.league, places(entry), context.players, context.season, context.week
+    )
+
+
+def team_waivers(
+    context: Week, entry: LeagueLineup, trending: Mapping[str, int]
+) -> WaiverAdvice | None:
+    """The waiver targets for a team. None when the user has no team in the league."""
+    league, lineup = entry.league, entry.lineup
+    if lineup is None:
+        return None
+    rosters = context.client.rosters(league.league_id)
+    pool = free_agents(league, rosters, context.players)
+    wanted = [*places(entry), *pool]
+    weeks = [
+        WeekOutlooks(
+            week,
+            {
+                outlook.player_id: outlook
+                for outlook in context.projector.outlooks(
+                    league, wanted, context.players, context.season, week
+                )
+            },
+        )
+        for week in horizon(context.projector.dataset.schedule, context.season, context.week)
+    ]
+    return find_targets(
+        lineup,
+        pool,
+        weeks,
+        context.now,
+        open_spots=open_spots(league, lineup),
+        trending=trending,
+        budget_left=budget_left(league, find_roster(rosters, context.user.user_id)),
+    )
+
+
+def waiver_targets(context: Week, lineups: Sequence[LeagueLineup]) -> WaiverReport:
+    adds = context.client.trending("add", lookback_hours=TRENDING_HOURS, limit=TRENDING_LIMIT)
+    trending = {player.player_id: player.count for player in adds}
+    teams = [TeamWaivers(entry, team_waivers(context, entry, trending)) for entry in lineups]
+    return WaiverReport(context.season, context.week, teams)
+
+
+def start_sit(context: Week, lineups: Sequence[LeagueLineup]) -> Report:
+    teams = [
+        TeamAdvice(
+            entry,
+            advise(
+                entry.lineup,
+                {outlook.player_id: outlook for outlook in roster_outlooks(context, entry)},
+                context.now,
+            )
+            if entry.lineup
+            else None,
+        )
+        for entry in lineups
+    ]
+    return Report(context.season, context.week, context.now, teams)
+
+
+def weekly_page(report: Report, waivers: WaiverReport) -> str:
+    """One HTML page with each team's start/sit calls and, under them, its waiver targets."""
+    teams = [
+        replace(team, extra_html=waiver_report.html_section(team.entry.league, found.advice))
+        if found.advice
+        else team
+        for team, found in zip(report.teams, waivers.teams, strict=True)
+    ]
+    page = replace(
+        report,
+        teams=teams,
+        title="Start/sit and waiver report",
+        extra_notes=waiver_report.NOTES,
+    )
+    return render_html(page)
+
+
+def write_page(path: Path, report: Report, waivers: WaiverReport) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(weekly_page(report, waivers), encoding="utf-8")
+    print(f"\nWrote the report to {path}")
+
+
+def show_week(
+    command: str, context: Week, lineups: Sequence[LeagueLineup], html: Path | None
+) -> int:
+    """Print the start/sit calls or the waiver targets, and write the HTML page if asked."""
+    if command == "waivers":
+        waivers = waiver_targets(context, lineups)
+        print(waiver_report.render_text(waivers))
+        if html is not None:
+            write_page(html, start_sit(context, lineups), waivers)
+        return 0
+    report = start_sit(context, lineups)
     print(render_text(report))
     if html is not None:
-        html.parent.mkdir(parents=True, exist_ok=True)
-        html.write_text(render_html(report), encoding="utf-8")
-        print(f"\nWrote the report to {html}")
+        write_page(html, report, waiver_targets(context, lineups))
     return 0
 
 
-def run_week(
-    args: argparse.Namespace,
-    client: SleeperClient,
-    lineups: Sequence[LeagueLineup],
-    dataset: Dataset,
-    season: int,
-) -> int:
-    """The commands that look at one week: projections and start-sit."""
+def week_context(
+    args: argparse.Namespace, client: SleeperClient, user: User, dataset: Dataset, season: int
+) -> Week | None:
+    """What the weekly commands share. None, with an error printed, for a week without games."""
     week = args.week or client.state().week
     if not dataset.schedule.has_games(season, week):
         print(
@@ -234,25 +360,16 @@ def run_week(
             "Pass --week to choose another.",
             file=sys.stderr,
         )
-        return 1
-    projector = Projector(dataset)
-    players = client.players()
-    outlooks = [
-        projector.outlooks(entry.league, places(entry), players, season, week) for entry in lineups
-    ]
+        return None
+    return Week(client, user, Projector(dataset), client.players(), season, week, current_time())
+
+
+def run_week(args: argparse.Namespace, context: Week, lineups: Sequence[LeagueLineup]) -> int:
+    """The commands that look at one week: projections, start-sit and waivers."""
     if args.command == "projections":
-        return show_projections(lineups, outlooks, week)
-    now = current_time()
-    teams = [
-        TeamAdvice(
-            entry,
-            advise(entry.lineup, {outlook.player_id: outlook for outlook in team}, now)
-            if entry.lineup
-            else None,
-        )
-        for entry, team in zip(lineups, outlooks, strict=True)
-    ]
-    return show_start_sit(Report(season, week, now, teams), args.html)
+        outlooks = [roster_outlooks(context, entry) for entry in lineups]
+        return show_projections(lineups, outlooks, context.week)
+    return show_week(args.command, context, lineups, args.html)
 
 
 def show_leagues(user: User, season: str, leagues: Sequence[League]) -> int:
@@ -284,7 +401,8 @@ def run(
             dataset = load_dataset(
                 [year - 1, year], settings.cache_dir / "nflverse", FileCache(settings.cache_dir)
             )
-        return run_week(args, client, lineups, dataset, year)
+        context = week_context(args, client, user, dataset, year)
+        return 1 if context is None else run_week(args, context, lineups)
     state = client.state()
     print(f"Week {state.display_week or state.week} of the {state.season} season\n")
     print("\n\n".join(format_lineup(entry) for entry in lineups))

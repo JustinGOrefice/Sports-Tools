@@ -12,6 +12,7 @@ from sports_tools.projections.nflverse import NflverseError
 from sports_tools.sleeper.cache import FileCache
 from sports_tools.sleeper.lineup import LineupPlayer
 from tests.fakes import LEAGUE_ID, USER_ID, FakeSleeper, league_json, standard_dataset
+from tests.waivers.builders import waiver_dataset, waiver_sleeper
 
 
 @pytest.fixture
@@ -587,11 +588,16 @@ def test_start_sit_writes_the_html_report(
     assert code == 0
     assert capsys.readouterr().out.endswith(f"{START_SIT_FOOTER}\nWrote the report to {target}\n")
     page = target.read_text(encoding="utf-8")
-    assert "<title>Start/sit report: week 15 of 2026</title>" in page
+    assert "<title>Start/sit and waiver report: week 15 of 2026</title>" in page
     assert "Generated 2026-12-18 12:00 UTC." in page
     assert "<h2>Synthetic League</h2>" in page
     assert "<h2>Commissioner Only</h2>" in page
     assert "Start Flex Option (WR, GB) [Questionable] at FLEX, which is empty now (+10.9)" in page
+    # The waiver targets go under the team's lineup. Nobody in this league is free.
+    assert "<h3>Waiver targets for week 15</h3>" in page
+    assert "<p>No move this week: nobody available clearly beats your bench.</p>" in page
+    assert page.count("<h3>Waiver targets") == 1
+    assert "<p>Trending adds: Sleeper.</p>" in page
 
 
 def test_start_sit_does_not_write_a_report_unless_asked(
@@ -610,6 +616,274 @@ def test_start_sit_does_not_write_a_report_unless_asked(
     assert code == 0
     assert "Wrote the report" not in capsys.readouterr().out
     assert list(tmp_path.iterdir()) == []
+
+
+WAIVER_FOOTER = (
+    "\n"
+    "A target's points are the expected points the move adds to your best lineup over the "
+    "weeks shown. Each target is judged alone, against your roster as it is now.\n"
+    "The percentage is the probability that the move adds points. A move within 5 percentage "
+    "points of 50% is left out, so no move is a normal result.\n"
+    "These figures are estimates. They have not been checked against results yet.\n"
+    "A dropped player's worth as cover for an injury is not counted, so look at the drop "
+    "before you make it.\n"
+    "A bid is a rule of thumb from the size of the gain. It knows nothing about how your "
+    "league bids.\n"
+    "The projections are slow to notice a change in a player's role, which is often why a "
+    "player is being added. Check the news on the most-added players.\n"
+    "Trending adds: Sleeper.\n"
+    "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess.\n"
+)
+
+MOST_ADDED = (
+    "  Most added on Sleeper and free in this league\n"
+    "    Sore Catcher (WR, BUF) [Out]: 900 adds in the last 24 hours. He is listed Out.\n"
+    "    New Signing (RB, KC): 700 adds in the last 24 hours. He has no projection.\n"
+)
+
+
+@pytest.mark.usefixtures("friday")
+def test_waivers_rank_pickups_with_a_drop_for_each(
+    settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = waiver_sleeper()
+
+    code = main(["waivers"], settings=settings, client=fake.client(), dataset=waiver_dataset())
+
+    assert code == 0
+    assert capsys.readouterr().out == (
+        "Synthetic League (2026), week 15: Synthetic Squad\n"
+        "  Waiver targets for weeks 15 to 17\n"
+        "    1. Add Wire Wonder (WR, DET), drop Tad Ender (TE, DET): +15.0 points, >99% to "
+        "add points\n"
+        "         - Suggested bid: $25 of the $63 you have left.\n"
+        "         - Week 15: starts at FLEX for a projected 18.5 points, and Flex Option "
+        "leaves your lineup (+7.5).\n"
+        "         - Week 17: starts at FLEX for a projected 18.5 points, and Flex Option "
+        "leaves your lineup (+7.5).\n"
+        "         - Dropping Tad Ender costs your lineup nothing in these weeks.\n"
+        "    2. Add Spare Back (RB, GB), drop Tad Ender (TE, DET): +7.1 points, >99% to add "
+        "points\n"
+        "         - Suggested bid: $12 of the $63 you have left.\n"
+        "         - Week 15: starts at RB for a projected 8.5 points, and Rush Carrier leaves "
+        "your lineup (+3.5).\n"
+        "         - Week 17: starts at RB for a projected 8.5 points, and Rush Carrier leaves "
+        "your lineup (+3.5).\n"
+        "         - Dropping Tad Ender costs your lineup nothing in these weeks.\n"
+        "         - Trending on Sleeper: added 2,600 times in the last 24 hours.\n"
+        "    3. Add Deep Reserve (TE, MIA), drop Last Man (WR, DAL): +0.4 points, 60% to add "
+        "points\n"
+        "         - Suggested bid: $1 of the $63 you have left.\n"
+        "         - Week 16: starts at FLEX for a projected 3.9 points, in place of Last Man "
+        "(+0.4).\n"
+        "         - Dropping Last Man costs your lineup nothing in these weeks.\n"
+        "         - Trending on Sleeper: added 300 times in the last 24 hours.\n"
+        f"{MOST_ADDED}"
+        "\n"
+        "Commissioner Only (2026), week 15\n"
+        "  You have no team in this league.\n"
+        f"{WAIVER_FOOTER}"
+    )
+    # The trending adds are asked for once, over the last day.
+    trending = [request for request in fake.requests if "trending" in request]
+    assert trending == ["/players/nfl/trending/add?lookback_hours=24&limit=50"]
+
+
+@pytest.mark.usefixtures("friday")
+def test_waivers_say_when_there_is_no_move(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Nobody the league can start is free in the standard league.
+    code = main(
+        ["waivers", "--league", "synthetic"],
+        settings=settings,
+        client=sleeper.client(),
+        dataset=standard_dataset(),
+    )
+
+    assert code == 0
+    assert capsys.readouterr().out == (
+        "Synthetic League (2026), week 15: Synthetic Squad\n"
+        "  No move this week: nobody available clearly beats your bench.\n"
+        f"{WAIVER_FOOTER}"
+    )
+
+
+@pytest.mark.usefixtures("friday")
+def test_waivers_need_no_drop_when_the_roster_has_room(
+    settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = waiver_sleeper()
+    roster = fake.routes[f"/league/{LEAGUE_ID}/rosters"][0]
+    roster["players"].remove("109")
+
+    code = main(
+        ["waivers", "--league", LEAGUE_ID],
+        settings=settings,
+        client=fake.client(),
+        dataset=waiver_dataset(),
+    )
+
+    lines = capsys.readouterr().out.splitlines()
+    assert code == 0
+    assert lines[2] == "    1. Add Wire Wonder (WR, DET): +15.0 points, >99% to add points"
+    assert "         - You have an open roster spot, so nobody has to be dropped." in lines
+
+
+@pytest.mark.usefixtures("friday")
+def test_waivers_leave_out_players_on_another_team(
+    settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = waiver_sleeper()
+    rival = fake.routes[f"/league/{LEAGUE_ID}/rosters"][1]
+    rival["players"] = [*(rival["players"] or []), "201", "204"]
+
+    code = main(
+        ["waivers", "--league", LEAGUE_ID],
+        settings=settings,
+        client=fake.client(),
+        dataset=waiver_dataset(),
+    )
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "Wire Wonder" not in out
+    assert "Sore Catcher" not in out
+    assert "    1. Add Spare Back (RB, GB), drop Tad Ender (TE, DET)" in out
+
+
+@pytest.mark.usefixtures("friday")
+def test_waivers_suggest_no_bid_in_a_league_without_a_budget(
+    settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = waiver_sleeper()
+    leagues = fake.routes[f"/user/{USER_ID}/leagues/nfl/2026"]
+    leagues[0]["settings"] = {**leagues[0]["settings"], "waiver_type": 0}
+
+    code = main(
+        ["waivers", "--league", LEAGUE_ID],
+        settings=settings,
+        client=fake.client(),
+        dataset=waiver_dataset(),
+    )
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "Add Wire Wonder" in out
+    assert "Suggested bid" not in out
+
+
+@pytest.mark.usefixtures("friday")
+def test_waivers_for_another_week(settings: Settings, capsys: pytest.CaptureFixture[str]) -> None:
+    code = main(
+        ["waivers", "--week", "16", "--league", "synthetic"],
+        settings=settings,
+        client=waiver_sleeper().client(),
+        dataset=waiver_dataset(),
+    )
+
+    lines = capsys.readouterr().out.splitlines()
+    assert code == 0
+    # Wire Wonder's team has a bye in week 16, so he only adds points in week 17.
+    first_target = (
+        "    1. Add Wire Wonder (WR, DET), drop Tad Ender (TE, DET): +7.5 points, >99% to "
+        "add points"
+    )
+    assert lines[:3] == [
+        "Synthetic League (2026), week 16: Synthetic Squad",
+        "  Waiver targets for weeks 16 to 17",
+        first_target,
+    ]
+    assert not any("past game" in line for line in lines)
+
+
+def test_waivers_need_a_week_with_games(
+    settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = waiver_sleeper()
+
+    code = main(
+        ["waivers", "--week", "18"],
+        settings=settings,
+        client=fake.client(),
+        dataset=waiver_dataset(),
+    )
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    assert "no regular-season games in week 18 of 2026" in captured.err
+    assert not any("trending" in request for request in fake.requests)
+
+
+@pytest.mark.usefixtures("friday")
+def test_waivers_write_the_page_with_the_start_sit_calls(
+    settings: Settings, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = tmp_path / "reports" / "week15.html"
+
+    code = main(
+        ["waivers", "--html", str(target)],
+        settings=settings,
+        client=waiver_sleeper().client(),
+        dataset=waiver_dataset(),
+    )
+
+    assert code == 0
+    out = capsys.readouterr().out
+    assert out.endswith(f"{WAIVER_FOOTER}\nWrote the report to {target}\n")
+    assert "Recommended lineup" not in out
+    page = target.read_text(encoding="utf-8")
+    assert "<title>Start/sit and waiver report: week 15 of 2026</title>" in page
+    # Each team's lineup comes first, then its waiver targets.
+    assert page.index("<h3>Recommended lineup</h3>") < page.index(
+        "<h3>Waiver targets for weeks 15 to 17</h3>"
+    )
+    assert '<span class="slot">Add 1</span><span class="name">Wire Wonder ' in page
+    assert "<li>Drop Tad Ender (TE, DET).</li>" in page
+    assert "<li>Suggested bid: $25 of the $63 you have left.</li>" in page
+    assert "<h3>Most added on Sleeper and free in this league</h3>" in page
+    # The league without a team has no waiver section.
+    assert page.count("<h3>Waiver targets") == 1
+    assert "<p>Trending adds: Sleeper.</p>" in page
+
+
+@pytest.mark.usefixtures("friday")
+def test_a_team_without_players_still_gets_waiver_targets(
+    settings: Settings, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = waiver_sleeper()
+    roster = fake.routes[f"/league/{LEAGUE_ID}/rosters"][0]
+    roster.update(starters=None, players=None, reserve=None)
+    target = tmp_path / "week15.html"
+
+    code = main(
+        ["waivers", "--league", LEAGUE_ID, "--html", str(target)],
+        settings=settings,
+        client=fake.client(),
+        dataset=waiver_dataset(),
+    )
+
+    lines = capsys.readouterr().out.splitlines()
+    assert code == 0
+    # Every slot is empty, so the best passer the league has is the first pickup.
+    assert lines[2] == "    1. Add Quinn Backer (QB, KC): +54.5 points, >99% to add points"
+    assert "         - You have an open roster spot, so nobody has to be dropped." in lines
+    page = target.read_text(encoding="utf-8")
+    assert page.index("<p>This team has no players.</p>") < page.index("<h3>Waiver targets")
+
+
+@pytest.mark.usefixtures("friday")
+def test_start_sit_only_asks_for_trending_players_when_it_writes_the_page(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(
+        ["start-sit"], settings=settings, client=sleeper.client(), dataset=standard_dataset()
+    )
+
+    assert code == 0
+    assert "Waiver targets" not in capsys.readouterr().out
+    assert not any("trending" in request for request in sleeper.requests)
 
 
 def test_the_current_time_carries_a_time_zone() -> None:

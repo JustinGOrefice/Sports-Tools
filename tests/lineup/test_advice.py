@@ -3,11 +3,11 @@ from typing import Any
 
 import pytest
 
-from sports_tools.lineup.advice import Advice, Status, advise, classify
+from sports_tools.lineup.advice import Advice, Status, advise, best_starters, classify
 from sports_tools.lineup.confidence import chance_to_outscore
 from sports_tools.projections.outlook import PlayerOutlook
 from sports_tools.sleeper.lineup import LineupPlayer, LineupSlot, TeamLineup
-from tests.lineup.builders import AFTER, BEFORE, KICKOFF, player, recommend
+from tests.lineup.builders import AFTER, BEFORE, KICKOFF, player, recommend, team_lineup
 
 
 def started(advice: Advice) -> list[tuple[str, str | None]]:
@@ -348,3 +348,23 @@ def test_a_player_expected_to_lose_points_sits_behind_one_without_a_projection()
     sitting = advice.bench[0]
     assert (sitting.player, sitting.instead_of, sitting.chance) == (liability, None, None)
     assert sitting.reasons == ("Every slot he could fill is locked or better left as it is.",)
+
+
+def test_the_best_starters_are_the_recommended_lineup_without_the_reasons() -> None:
+    passer, runner = player("Passer", "QB", 20.0), player("Runner", "RB", 6.0)
+    backup = player("Backup", "RB", 8.0)
+    starters = [("QB", passer), ("RB", runner), ("K", None)]
+    outlooks = {item.player_id: item for item in (passer, runner, backup)}
+
+    best = best_starters(team_lineup(starters, [backup]), outlooks, BEFORE)
+
+    assert [candidate.name if candidate else None for candidate in best] == [
+        "Passer",
+        "Backup",
+        None,
+    ]
+    assert started(recommend(starters, [backup])) == [
+        ("QB", "Passer"),
+        ("RB", "Backup"),
+        ("K", None),
+    ]
