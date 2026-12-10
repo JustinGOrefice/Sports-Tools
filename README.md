@@ -279,9 +279,11 @@ changes the default. A bet imported twice is added once. Git ignores only `bets.
 
 - **Adding a bet.** `--game` takes part of a team's name and looks the game up at The Odds
   API, which is free, so the bet can be given a closing price later. It finds the team's
-  first listed game, which may already be in play: pass `--placed` when you log a bet
-  after kickoff, and log a bet placed in play with `--event`. `--event "Cowboys at
-  Chiefs"` logs the game in your own words without a lookup or a key. `--market` is `h2h`
+  first listed game. When you log a bet later than you placed it, pass `--placed` and the
+  day of the game, as in `--kickoff 2026-12-13`: a game that has ended is no longer
+  listed, so the tool will not guess. A bet placed in play, or on a game that has ended,
+  is logged with `--event`. `--event "Cowboys at Chiefs"` logs the game in your own words
+  without a lookup or a key, and takes the game's start in `--kickoff`. `--market` is `h2h`
   for a moneyline, `spreads`, `totals`, or any other name, such as `parlay`. A spread or
   a total on a looked-up game needs its line in `--point`. Odds are American, and
   `--bonus-bet` marks a stake that was a bonus bet.

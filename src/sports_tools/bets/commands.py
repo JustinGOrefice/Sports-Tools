@@ -8,7 +8,7 @@ only `close` costs credits.
 import argparse
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -46,12 +46,17 @@ from sports_tools.odds.models import (
     OddsSource,
 )
 from sports_tools.odds.the_odds_api import NFL
+from sports_tools.promos.models import PENNSYLVANIA
 from sports_tools.promos.report import money, when
 
 # Opens the odds provider. It is called only by the commands that read from it.
 OpenOdds = Callable[[], AbstractContextManager[OddsSource]]
 
 _TOTAL_SIDES = {"over": "Over", "under": "Under"}
+
+# No game is over this soon after its kickoff. A bet logged within it of being placed
+# cannot be on a game that has ended and left the provider's list.
+LOGGED_LATE = timedelta(minutes=90)
 _SETTLED = tuple(result for result in RESULTS if result != "open")
 
 
@@ -83,7 +88,12 @@ def add_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         metavar="TEXT",
         help='the game in your own words, such as "Cowboys at Chiefs", without a lookup',
     )
-    add.add_argument("--kickoff", metavar="WHEN", help="with --event: 2026-12-13T13:00, Eastern")
+    add.add_argument(
+        "--kickoff",
+        metavar="WHEN",
+        help="with --event: when the game starts, 2026-12-13T13:00, Eastern. With --game: "
+        "the day of the game, 2026-12-13, which a bet logged after it was placed needs",
+    )
     add.add_argument(
         "--market",
         required=True,
@@ -183,14 +193,8 @@ def _show(args: argparse.Namespace, path: Path, settings: Settings, now: datetim
     return render_report(bets, now)
 
 
-def find_game(events: Sequence[Event], team: str, placed: datetime) -> Event:
-    """The game a bet placed at `placed` is on: the first listed game of the one team
-    whose name holds `team`.
-
-    The provider lists games in play as well as upcoming ones, so a team's first game may
-    have kicked off. It is still the game the bet is on, unless it had kicked off when
-    the bet was placed: a bet in play has no closing price, and is logged with --event.
-    """
+def _games_of(events: Sequence[Event], team: str) -> list[Event]:
+    """The listed games of the one team whose name holds `team`."""
     wanted = team.casefold()
     matches = [
         event
@@ -212,12 +216,47 @@ def find_game(events: Sequence[Event], team: str, placed: datetime) -> Event:
     )
     if len(teams) > 1:
         raise BetLogError(f"{team} fits more than one team: {', '.join(teams)}. Say which.")
-    game = min(matches, key=lambda event: event.kickoff)
+    return matches
+
+
+def _day(moment: datetime) -> date:
+    """The day of a kickoff as the owner sees it, in Eastern time."""
+    return moment.astimezone(PENNSYLVANIA).date()
+
+
+def find_game(
+    events: Sequence[Event], team: str, placed: datetime, now: datetime, day: date | None = None
+) -> Event:
+    """The game a bet placed at `placed` on a team is on.
+
+    The provider lists upcoming games and games in play, and drops a game once it ends.
+    The team's first listed game is the one a bet placed just now is on. `day` picks the
+    team's game on that day instead. A bet logged a while after it was placed may be on
+    a game that has ended and is no longer listed, so it is matched only when `day`
+    confirms the game. A bet placed after kickoff has no closing price to read, and is
+    not matched at all.
+    """
+    games = _games_of(events, team)
+    if day is not None:
+        games = [event for event in games if _day(event.kickoff) == day]
+        if not games:
+            raise BetLogError(
+                f"no listed game with a team called {team} kicks off on {day.isoformat()}. "
+                "A game that has ended is no longer listed: log the bet with --event instead."
+            )
+    game = min(games, key=lambda event: event.kickoff)
     if game.started(placed):
         raise BetLogError(
             f"{_game_text(game)} had kicked off when the bet was placed, so it is not "
-            "matched to a game. Log it with --event instead, or give the time it was "
-            "placed with --placed."
+            "matched to a game. Log it with --event instead. If it was placed before "
+            "kickoff, give that time with --placed and the day of the game with --kickoff."
+        )
+    if day is None and now - placed > LOGGED_LATE:
+        raise BetLogError(
+            "the bet was placed a while ago, and a game that has ended is no longer "
+            f"listed. If it is on {_game_text(game)}, add --kickoff "
+            f"{_day(game.kickoff).isoformat()} to confirm it. If not, log it with --event "
+            "instead."
         )
     return game
 
@@ -295,8 +334,9 @@ def _add(
             raise BetLogError(
                 "a spread or a total on a game needs its line. Add --point, such as --point -6.5."
             )
+        day = _day(kickoff) if kickoff else None
         with odds() as source:
-            event = find_game(source.events(args.sport), args.game, placed)
+            event = find_game(source.events(args.sport), args.game, placed, now, day)
     bet = _new_bet(
         {
             "id": next_id(bets),
