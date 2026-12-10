@@ -1,0 +1,84 @@
+[project]
+name = "template-app"
+version = "0.1.0"
+description = "Template App: one line on what it does"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Justin Orefice", email = "39930031+JustinGOrefice@users.noreply.github.com" }]
+requires-python = ">=3.15"
+dependencies = []
+
+[project.scripts]
+template-app = "template_app.cli:main"
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/template_app"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "--cov=template_app",
+    "--cov-report=term-missing:skip-covered",
+    "--cov-fail-under=80",
+]
+markers = [
+    "slow: slow tests (deselect with -m 'not slow')",
+    "integration: tests that need an outside service",
+]
+
+[tool.coverage.run]
+branch = true
+omit = ["*/__main__.py"]  # a two-line shim around cli.main, which is tested
+
+[tool.ruff]
+line-length = 100
+target-version = "py315"
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F",  # pycodestyle, pyflakes
+    "I",            # import order
+    "B",            # bugbear: likely bugs
+    "S",            # bandit: security
+    "BLE",          # blind except
+    "C90",          # mccabe complexity
+    "PL",           # pylint: code smells (too many branches/args, etc.)
+    "SIM", "RET",   # simplifiable code
+    "UP",           # modern syntax
+    "N",            # naming
+    "DTZ",          # timezone-naive datetimes
+    "PTH",          # prefer pathlib
+    "ERA",          # commented-out code
+    "T20",          # stray print()
+    "PT",           # pytest style
+    "RUF",
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004", "PLC0415"]  # asserts, literal values, local imports
+"src/template_app/cli.py" = ["T201"]         # the CLI prints
+
+[tool.mypy]
+python_version = "3.15"
+strict = true
+packages = ["template_app"]
+mypy_path = "src"

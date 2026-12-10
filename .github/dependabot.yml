@@ -1,0 +1,45 @@
+# Weekly dependency updates.
+#
+# Minor and patch updates, security fixes included, arrive grouped in one pull
+# request per ecosystem, and the dependabot-auto-merge workflow merges it once
+# the required checks pass. Major updates arrive one per pull request and wait
+# for a person to review them.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+      python-security:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # The hook versions in .pre-commit-config.yaml. The ruff, mypy and pytest
+  # hooks run through uv, so they follow uv.lock; this keeps the rest current.
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      pre-commit:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      # The secret-scan job in ci.yml pins gitleaks by version and checksum.
+      # Bump both by hand, together, rather than let one drift from the other.
+      - dependency-name: "*gitleaks*"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]

@@ -1,0 +1,2 @@
+# Store text with LF endings, whatever the checkout platform.
+* text=auto eol=lf

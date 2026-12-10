@@ -1,0 +1,35 @@
+# Static security analysis (injection, unsafe deserialization, path traversal, etc.)
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 6 * * 1"  # weekly, Monday morning UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    # A fixed name, not a matrix: the ruleset requires this check, and a matrix job skipped by
+    # `if` reports under its unexpanded name, so the required check would never arrive.
+    name: Analyze code
+    # Code scanning on a private repository needs GitHub Code Security (paid).
+    # A skipped job still satisfies a required check.
+    if: github.event.repository.visibility == 'public'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: python  # comma-separated: python, javascript-typescript, go, ...
+          build-mode: none
+          queries: security-and-quality
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5

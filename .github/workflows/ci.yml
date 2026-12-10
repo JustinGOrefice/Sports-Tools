@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# The job names below are the required checks in .github/rulesets/protect-main.json.
+# Rename a job there too, or pull requests will wait forever for the old name.
+jobs:
+  quality:
+    name: Lint, types, tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Lint
+        run: uv run ruff check --output-format github
+      - name: Format
+        run: uv run ruff format --check
+      - name: Type check
+        run: uv run mypy
+      - name: Tests (80% coverage floor)
+        run: uv run pytest
+
+  audit:
+    name: Audit dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # Audit exactly what uv.lock pins, dev tools included.
+      - name: Export locked dependencies
+        run: >-
+          uv export --locked --all-groups --all-extras --no-emit-project
+          --format requirements.txt --output-file "$RUNNER_TEMP/requirements.txt"
+      - name: Audit locked dependencies
+        run: >-
+          uvx pip-audit --no-deps --disable-pip
+          --requirement "$RUNNER_TEMP/requirements.txt"
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # The gitleaks CLI, pinned to the pre-commit hook's version and checksum-verified.
+      # (gitleaks-action needs a license for organization repositories; the CLI needs nothing.)
+      - name: Install gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          tarball="gitleaks_${VERSION}_linux_x64.tar.gz"
+          curl -sSfLO "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/${tarball}"
+          echo "${SHA256}  ${tarball}" | sha256sum --check
+          tar -xzf "${tarball}" gitleaks
+      - name: Scan every commit
+        run: ./gitleaks git --redact --verbose .
+
+  dependency-review:
+    name: Review dependencies
+    # Dependency review on a private repository needs GitHub Code Security (paid).
+    # A skipped job still satisfies a required check.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.repository.visibility == 'public'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+          comment-summary-in-pr: never

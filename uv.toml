@@ -1,0 +1,3 @@
+# Copy instead of hardlinking: the uv cache and the project can sit on different
+# filesystems (WSL and Windows), where hardlinks fail.
+link-mode = "copy"
