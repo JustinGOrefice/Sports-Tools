@@ -100,8 +100,10 @@ def test_promos_recommends_a_play_for_each_active_promotion(
         "    Stake: the whole $25.00 bonus bet",
         "    Expected value: $15.47, which is 62% of its face value",
         "  With a hedge, on the same bet:",
-        "    Hedge: $30.00 on Kansas City Chiefs moneyline -200 at DraftKings. "
-        "Price seen 6 h 0 min ago.",
+        (
+            "    Hedge: $30.00 on Kansas City Chiefs moneyline -200 at DraftKings. "
+            "Price seen 6 h 0 min ago."
+        ),
         "    Locks in $15.00: $15.00 if the first bet wins, $15.00 if the hedge wins.",
         "",
     ]

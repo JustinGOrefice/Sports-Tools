@@ -144,13 +144,10 @@ def position(
             return valuation.no_sweat(promotion.max_stake, price, promotion.refund_value)
         case DepositMatch():
             return valuation.deposit_match(promotion.amount, promotion.required_wagering, price)
-        case _:  # a bet-and-get, the only kind left
-            return valuation.bet_and_get(
-                promotion.stake,
-                price,
-                promotion.bonus_value,
-                requires_win=promotion.requires_win,
-            )
+    # A bet-and-get is the only kind left.
+    return valuation.bet_and_get(
+        promotion.stake, price, promotion.bonus_value, requires_win=promotion.requires_win
+    )
 
 
 def _in_games(promotion: AnyPromotion, event: Event) -> bool:

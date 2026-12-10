@@ -186,19 +186,19 @@ def _leg_lines(leg: Leg, now: datetime) -> list[str]:
     return [
         f"    {pick(leg)}",
         f"      {game(leg, now.tzinfo)}",
-        f"      Fair chance {chance.probability:.1%} from {books}. "
-        f"Price seen {age(now - leg.updated)} ago.",
+        (
+            f"      Fair chance {chance.probability:.1%} from {books}. "
+            f"Price seen {age(now - leg.updated)} ago."
+        ),
     ]
 
 
 def _stake(promotion: AnyPromotion, option: Option) -> str:
-    match promotion:
-        case BonusBet():
-            return f"Stake: the whole {money(option.stake)} bonus bet"
-        case DepositMatch():
-            return f"Stake: the {money(option.stake)} of wagering, on bets priced like this one"
-        case _:
-            return f"Stake: {money(option.stake)}"
+    if isinstance(promotion, BonusBet):
+        return f"Stake: the whole {money(option.stake)} bonus bet"
+    if isinstance(promotion, DepositMatch):
+        return f"Stake: the {money(option.stake)} of wagering, on bets priced like this one"
+    return f"Stake: {money(option.stake)}"
 
 
 def _value(promotion: AnyPromotion, option: Option) -> str:
