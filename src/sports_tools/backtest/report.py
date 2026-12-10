@@ -1,0 +1,430 @@
+"""The backtest's results, as text for the terminal and as one HTML page with a chart.
+
+The HTML page stands alone: its styles and its chart are inline and it loads nothing.
+Everything in it is a total across many players and made-up teams, built from nflverse's
+public results, so it holds no league data unless a league's name is in the scoring line.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from html import escape
+
+from sports_tools.backtest.models import GradedCall, WeekReplay
+from sports_tools.backtest.scores import (
+    EVEN_BRIER,
+    EVEN_LOG_LOSS,
+    Accuracy,
+    Band,
+    Verdict,
+    accuracy,
+    bands,
+    best_spread_scale,
+    brier_score,
+    calibration_gap,
+    log_loss,
+    summarize,
+)
+from sports_tools.lineup.report import CSS
+from sports_tools.projections.nflverse import ATTRIBUTION
+from sports_tools.sleeper.models import RosterSlots
+
+TITLE = "Backtest of the projections and the start/sit confidence"
+
+# A best-fitting spread within this of 1 is called about right.
+ABOUT_RIGHT = 0.05
+
+NOTES = (
+    "Each week is projected from only what was known before it, with the data cut down to "
+    "that season and the one before, which is what the weekly commands load.",
+    "The one figure from the week itself is each game's betting line, which nflverse keeps "
+    "as it stood near kickoff. The weekly commands see an earlier line.",
+    "Only players who went on to play are counted, because a projection assumes the player "
+    "plays. So this says nothing about injuries and late scratches.",
+    "The leagues are made up: the best-projected players at each position, dealt at random "
+    "into teams. Your own rosters are not used, and their calls can differ.",
+    "Calls from one week share players and games, so each margin treats a week as one "
+    "unit. A difference inside its margin is what chance alone would do.",
+)
+
+
+@dataclass(frozen=True)
+class Setup:
+    """What was replayed, and how."""
+
+    seasons: Sequence[int]
+    # The scoring rules, as the end of "Scoring: ...".
+    scoring: str
+    slots: RosterSlots
+    teams: int
+    leagues: int
+    seed: int
+    first_week: int = 1
+    # The smallest projection counted in the accuracy table.
+    min_points: float = 0.0
+
+
+@dataclass(frozen=True)
+class BacktestReport:
+    generated: datetime
+    setup: Setup
+    # How many weeks were replayed, and how many projections were graded in them.
+    weeks: int
+    projections: int
+    bands: Sequence[Band]
+    # Every call together. None when no call was graded.
+    overall: Band | None
+    # The calls between two players in the same game, and the rest.
+    same_game: Band | None
+    other_games: Band | None
+    brier: float | None
+    log_loss: float | None
+    calibration_gap: float | None
+    spread_scale: float | None
+    accuracy: Sequence[Accuracy]
+
+
+def build_report(
+    weeks: Sequence[WeekReplay], calls: Sequence[GradedCall], setup: Setup, generated: datetime
+) -> BacktestReport:
+    """Score a replay and the calls graded from it."""
+    players = [player for week in weeks for player in week.players]
+    found = bands(calls)
+    return BacktestReport(
+        generated=generated,
+        setup=setup,
+        weeks=len(weeks),
+        projections=len(players),
+        bands=found,
+        overall=summarize(calls),
+        same_game=summarize([call for call in calls if call.same_game]),
+        other_games=summarize([call for call in calls if not call.same_game]),
+        brier=brier_score(calls),
+        log_loss=log_loss(calls),
+        calibration_gap=calibration_gap(found),
+        spread_scale=best_spread_scale(calls),
+        accuracy=accuracy(players, setup.min_points),
+    )
+
+
+def join(items: Sequence[str]) -> str:
+    """A list as it is written in a sentence: "a", "a and b", "a, b and c"."""
+    if len(items) <= 1:
+        return "".join(items)
+    return f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def band_label(band: Band) -> str:
+    return f"{band.low:.0%} to {band.high:.0%}"
+
+
+def difference(band: Band) -> str:
+    """A band's difference in percentage points, with its margin when there is one."""
+    text = f"{band.difference * 100:+.1f}"
+    return text if band.margin is None else f"{text} ± {band.margin * 100:.1f}"
+
+
+def setup_lines(report: BacktestReport) -> list[str]:
+    setup = report.setup
+    seasons = join([str(season) for season in setup.seasons])
+    start = f", from week {setup.first_week}" if setup.first_week > 1 else ""
+    slots = ", ".join(setup.slots.starting)
+    return [
+        f"Season{'' if len(setup.seasons) == 1 else 's'} {seasons}{start}: "
+        f"{report.weeks:,} finished week{'' if report.weeks == 1 else 's'} replayed, "
+        f"{report.projections:,} projections graded.",
+        f"Scoring: {setup.scoring}.",
+        f"Made-up leagues: {setup.leagues:,} a week, each of {setup.teams:,} teams starting "
+        f"{slots} with a bench of {setup.slots.bench} (seed {setup.seed}).",
+    ]
+
+
+def headline(overall: Band) -> str:
+    """What the calls as a whole came to, in a sentence."""
+    start = (
+        f"The calls said {overall.stated:.1%} on average and were right "
+        f"{overall.right:.1%} of the time"
+    )
+    endings = {
+        Verdict.IN_LINE: "which is in line with each other.",
+        Verdict.TOO_CONFIDENT: "so the confidence figures ran too high.",
+        Verdict.TOO_CAUTIOUS: "so the confidence figures ran too low.",
+        Verdict.TOO_FEW: "over too few weeks to say whether that gap is chance.",
+    }
+    return f"{start}, {endings[overall.verdict]}"
+
+
+def spread_line(scale: float) -> str:
+    """What the best-fitting spread says about the spreads the calls used."""
+    if abs(scale - 1.0) <= ABOUT_RIGHT:
+        verdict = "so the spreads are about the right size for these calls"
+    elif scale > 1.0:
+        verdict = f"so the calls would have fitted best with every spread {scale - 1.0:.0%} wider"
+    else:
+        verdict = (
+            f"so the calls would have fitted best with every spread {1.0 - scale:.0%} narrower"
+        )
+    return f"Best-fitting spread: {scale:.2f} times the spreads used, {verdict}."
+
+
+def score_lines(report: BacktestReport) -> list[str]:
+    """The scores under the calibration table, one sentence each."""
+    lines = []
+    if report.overall is not None:
+        lines.append(headline(report.overall))
+    if report.brier is not None:
+        lines.append(
+            f"Brier score: {report.brier:.3f}. A 50% guess on every call scores "
+            f"{EVEN_BRIER:.3f}, and lower is better."
+        )
+    if report.log_loss is not None:
+        lines.append(f"Log loss: {report.log_loss:.3f}. A 50% guess scores {EVEN_LOG_LOSS:.3f}.")
+    if report.calibration_gap is not None:
+        lines.append(
+            "Average gap between stated and right across the bands: "
+            f"{report.calibration_gap * 100:.1f} points."
+        )
+    if report.spread_scale is not None:
+        lines.append(spread_line(report.spread_scale))
+    for title, band in (
+        ("Two players in the same game", report.same_game),
+        ("Two players in different games", report.other_games),
+    ):
+        if band is not None:
+            lines.append(
+                f"{title}: {band.calls:,} calls, stated {band.stated:.1%}, "
+                f"right {band.right:.1%} ({difference(band)}, {band.verdict})."
+            )
+    return lines
+
+
+def accuracy_title(report: BacktestReport) -> str:
+    floor = report.setup.min_points
+    if floor <= 0:
+        return "Projections against results"
+    return f"Projections against results, for players projected for {floor:g} points or more"
+
+
+def _band_row(label: str, band: Band) -> str:
+    return (
+        f"  {label:<12}{band.calls:>9,}{band.stated:>10.1%}{band.right:>9.1%}"
+        f"   {difference(band):<16}{band.verdict}"
+    )
+
+
+def _accuracy_row(row: Accuracy) -> str:
+    return (
+        f"  {row.position:<5}{row.players:>8,}{row.projected:>11.1f}{row.scored:>8.1f}"
+        f"{row.bias:>+7.1f}{row.typical_miss:>14.1f}{row.average_miss:>14.1f}"
+        f"{row.within_one:>10.0%}{row.within_two:>10.0%}"
+    )
+
+
+def render_text(report: BacktestReport) -> str:
+    """The results for the terminal."""
+    lines = [TITLE, *setup_lines(report), ""]
+    if report.overall is None:
+        lines.append("No start/sit call could be graded.")
+    else:
+        lines.append(f"Start/sit calls: {report.overall.calls:,} graded")
+        lines.append(
+            f"  {'Stated':<12}{'Calls':>9}{'Average':>10}{'Right':>9}   {'Difference':<16}Verdict"
+        )
+        lines += [_band_row(band_label(band), band) for band in report.bands]
+        lines.append(_band_row("All calls", report.overall))
+        lines += ["", *(f"  {line}" for line in score_lines(report))]
+    if report.accuracy:
+        lines += ["", accuracy_title(report)]
+        lines.append(
+            f"  {'Pos':<5}{'Players':>8}{'Projected':>11}{'Scored':>8}{'Bias':>7}"
+            f"{'Typical miss':>14}{'Average miss':>14}{'Within 1':>10}{'Within 2':>10}"
+        )
+        lines += [_accuracy_row(row) for row in report.accuracy]
+        lines.append(
+            "  Within 1 and Within 2 are the share of results inside one spread of the "
+            "projection and inside two. Normal scores would give about 68% and 95%."
+        )
+    lines += ["", *NOTES, ATTRIBUTION]
+    return "\n".join(lines)
+
+
+# The chart's size and the range of both its axes, in its own units.
+CHART_SIZE = 320
+CHART_PAD = 40
+CHART_LOW, CHART_HIGH = 0.4, 1.0
+CHART_TICKS = (0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
+
+BACKTEST_CSS = """
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; margin: 0.5rem 0;
+  width: 100%; }
+th, td { border-bottom: 1px solid var(--line); padding: 0.3rem 0.4rem; text-align: right; }
+th:first-child, td:first-child, th:last-child, td:last-child { text-align: left; }
+.scroll { overflow-x: auto; }
+svg { display: block; height: auto; margin: 0.5rem 0; max-width: 24rem; width: 100%; }
+svg text { fill: currentColor; font-size: 11px; }
+svg .axis { stroke: var(--soft); stroke-width: 1; }
+svg .grid { stroke: var(--line); stroke-width: 1; }
+svg .even { stroke: var(--soft); stroke-dasharray: 4 4; stroke-width: 1; }
+svg .band { fill: var(--new); stroke: var(--new); stroke-width: 2; }
+""".strip()
+
+
+def _place(chance: float) -> float:
+    """Where a probability sits along either axis of the chart, from 0 to 1."""
+    held = min(max(chance, CHART_LOW), CHART_HIGH)
+    return (held - CHART_LOW) / (CHART_HIGH - CHART_LOW)
+
+
+def _across(chance: float) -> float:
+    return CHART_PAD + _place(chance) * (CHART_SIZE - 2 * CHART_PAD)
+
+
+def _up(chance: float) -> float:
+    return CHART_SIZE - CHART_PAD - _place(chance) * (CHART_SIZE - 2 * CHART_PAD)
+
+
+def chart(found: Sequence[Band]) -> str:
+    """The calibration chart: each band's share of right calls against what it stated."""
+    low, high = CHART_PAD, CHART_SIZE - CHART_PAD
+    parts = [
+        f'<svg viewBox="0 0 {CHART_SIZE} {CHART_SIZE}" role="img" '
+        'aria-label="Calibration chart: how often the calls in each band were right, '
+        'against the confidence they stated">'
+    ]
+    for tick in CHART_TICKS:
+        x, y = _across(tick), _up(tick)
+        parts.append(f'<line class="grid" x1="{x:.1f}" y1="{low}" x2="{x:.1f}" y2="{high}"/>')
+        parts.append(f'<line class="grid" x1="{low}" y1="{y:.1f}" x2="{high}" y2="{y:.1f}"/>')
+        parts.append(f'<text x="{x:.1f}" y="{high + 14}" text-anchor="middle">{tick:.0%}</text>')
+        parts.append(f'<text x="{low - 6}" y="{y + 4:.1f}" text-anchor="end">{tick:.0%}</text>')
+    parts.append(f'<line class="axis" x1="{low}" y1="{high}" x2="{high}" y2="{high}"/>')
+    parts.append(f'<line class="axis" x1="{low}" y1="{low}" x2="{low}" y2="{high}"/>')
+    # Calls on this line were right exactly as often as they said they would be.
+    parts.append(
+        f'<line class="even" x1="{_across(CHART_LOW):.1f}" y1="{_up(CHART_LOW):.1f}" '
+        f'x2="{_across(CHART_HIGH):.1f}" y2="{_up(CHART_HIGH):.1f}"/>'
+    )
+    for band in found:
+        x = _across(band.stated)
+        if band.margin is not None:
+            top, bottom = _up(band.right + band.margin), _up(band.right - band.margin)
+            parts.append(
+                f'<line class="band" x1="{x:.1f}" y1="{top:.1f}" x2="{x:.1f}" y2="{bottom:.1f}"/>'
+            )
+        parts.append(
+            f'<circle class="band" cx="{x:.1f}" cy="{_up(band.right):.1f}" r="4">'
+            f"<title>{escape(band_label(band))}: stated {band.stated:.1%}, "
+            f"right {band.right:.1%}</title></circle>"
+        )
+    parts.append(
+        f'<text x="{CHART_SIZE / 2}" y="{CHART_SIZE - 4}" text-anchor="middle">'
+        "Confidence stated</text>"
+    )
+    parts.append(
+        f'<text x="12" y="{CHART_SIZE / 2}" text-anchor="middle" '
+        f'transform="rotate(-90 12 {CHART_SIZE / 2})">Calls that were right</text>'
+    )
+    parts.append("</svg>")
+    return "\n".join(parts)
+
+
+def _html_table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
+    head = "".join(f"<th>{escape(cell)}</th>" for cell in header)
+    body = "".join(
+        "<tr>" + "".join(f"<td>{escape(cell)}</td>" for cell in row) + "</tr>" for row in rows
+    )
+    return (
+        f'<div class="scroll"><table><thead><tr>{head}</tr></thead>'
+        f"<tbody>{body}</tbody></table></div>"
+    )
+
+
+def _html_band(label: str, band: Band) -> list[str]:
+    return [
+        label,
+        f"{band.calls:,}",
+        f"{band.stated:.1%}",
+        f"{band.right:.1%}",
+        difference(band),
+        str(band.verdict),
+    ]
+
+
+def _html_calls(report: BacktestReport) -> str:
+    overall = report.overall
+    if overall is None:
+        return "<h2>Start/sit calls</h2>\n<p>No start/sit call could be graded.</p>"
+    rows = [_html_band(band_label(band), band) for band in report.bands]
+    rows.append(_html_band("All calls", overall))
+    table = _html_table(
+        ["Stated", "Calls", "Average stated", "Right", "Difference", "Verdict"], rows
+    )
+    scores = "".join(f"<li>{escape(line)}</li>" for line in score_lines(report))
+    return "\n".join(
+        [
+            f"<h2>Start/sit calls: {overall.calls:,} graded</h2>",
+            chart(report.bands),
+            '<p class="soft">Each dot is one band of calls, with a bar for its margin of '
+            "error. A dot on the dashed line was right as often as it said. Below the line "
+            "the calls were too confident, and above it too cautious.</p>",
+            table,
+            f"<ul>{scores}</ul>",
+        ]
+    )
+
+
+def _html_accuracy(report: BacktestReport) -> str:
+    if not report.accuracy:
+        return ""
+    rows = [
+        [
+            row.position,
+            f"{row.players:,}",
+            f"{row.projected:.1f}",
+            f"{row.scored:.1f}",
+            f"{row.bias:+.1f}",
+            f"{row.typical_miss:.1f}",
+            f"{row.average_miss:.1f}",
+            f"{row.within_one:.0%}",
+            f"{row.within_two:.0%}",
+        ]
+        for row in report.accuracy
+    ]
+    table = _html_table(
+        [
+            "Position",
+            "Players",
+            "Projected",
+            "Scored",
+            "Bias",
+            "Typical miss",
+            "Average miss",
+            "Within 1 spread",
+            "Within 2 spreads",
+        ],
+        rows,
+    )
+    return (
+        f"<h2>{escape(accuracy_title(report))}</h2>\n{table}\n"
+        '<p class="soft">Points are fantasy points. The typical miss is the root mean square '
+        "of the misses, which is what the spread estimates. Normal scores would land within "
+        "one spread about 68% of the time and within two about 95%.</p>"
+    )
+
+
+def render_html(report: BacktestReport) -> str:
+    """The results as one self-contained HTML page."""
+    setup = "".join(f"<p>{escape(line)}</p>" for line in setup_lines(report))
+    notes = "".join(f"<p>{escape(note)}</p>" for note in (*NOTES, ATTRIBUTION))
+    generated = report.generated.strftime("%Y-%m-%d %H:%M %Z").strip()
+    return (
+        "<!doctype html>\n"
+        '<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f"<title>{escape(TITLE)}</title>\n<style>\n{CSS}\n{BACKTEST_CSS}\n</style>\n"
+        "</head>\n<body>\n"
+        f'<header><h1>{escape(TITLE)}</h1><p class="soft">Generated {escape(generated)}.</p>'
+        f"{setup}</header>\n"
+        f"<main>\n{_html_calls(report)}\n{_html_accuracy(report)}\n</main>\n"
+        f'<footer class="soft">{notes}</footer>\n</body>\n</html>\n'
+    )

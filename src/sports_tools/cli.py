@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from sports_tools import __version__
+from sports_tools.backtest.command import add_backtest_command, run_backtest
 from sports_tools.config import Settings, load_settings
 from sports_tools.lineup.advice import advise
 from sports_tools.lineup.report import Report, TeamAdvice, render_html, render_text
@@ -149,6 +150,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="read prices again, which costs credits, instead of reusing recent ones",
     )
     add_smart_bets_command(commands)
+    add_backtest_command(commands)
     return parser
 
 
@@ -599,8 +601,12 @@ def main(
         return run_smart_bets(args, settings, odds)
     owns_client = client is None
     if client is None:
-        client = SleeperClient(cache=FileCache(settings.cache_dir), refresh=args.refresh)
+        # The backtest command has no --refresh: it reads a league's rules at most.
+        refresh = getattr(args, "refresh", False)
+        client = SleeperClient(cache=FileCache(settings.cache_dir), refresh=refresh)
     try:
+        if args.command == "backtest":
+            return run_backtest(args, client, settings, dataset, current_time())
         return run(args, client, settings, dataset)
     except (SleeperError, NflverseError) as error:
         print(f"error: {error}", file=sys.stderr)

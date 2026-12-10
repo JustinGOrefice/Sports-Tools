@@ -111,7 +111,7 @@ Sizes are rough, for part-time work: S is a few days, M is one to two weeks, L i
 | 4 | Web app | L | The same reports are usable from a phone browser and install to the home screen | [#6](https://github.com/JustinGOrefice/Sports-Tools/issues/6) | |
 | 5 | Odds and promotion maximizer | M | Each active promotion gets a recommended play and its expected value in dollars | [#7](https://github.com/JustinGOrefice/Sports-Tools/issues/7) | In progress |
 | 6 | Smart bets and tracking | M | A list of bets priced better than fair value, with stakes, and a log that scores past bets | [#8](https://github.com/JustinGOrefice/Sports-Tools/issues/8) |In progress |
-| 7 | Model quality | L | Confidence figures are calibrated against past seasons and the results are published in the app | [#9](https://github.com/JustinGOrefice/Sports-Tools/issues/9) | |
+| 7 | Model quality | L | Confidence figures are calibrated against past seasons and the results are published in the app | [#9](https://github.com/JustinGOrefice/Sports-Tools/issues/9) |In progress |
 | 8 | Extras | — | See "Other features worth building" | [#10](https://github.com/JustinGOrefice/Sports-Tools/issues/10) | |
 
 Phases 1 to 3 build on each other. Phases 5 and 6 depend only on Phase 0, so they can start
@@ -427,6 +427,35 @@ command has only been run against synthetic prices.
   implied by betting lines and player prop lines, and is kept only if it beats the Phase 2
   source in the backtest.
 
+Built on 2026-12-10 in `src/sports_tools/backtest/`, with `sports-tools backtest` to show
+it:
+
+- The replay walks forward. Each finished week is projected from only the results before
+  it, with the data cut to that season and the one before, which is what the weekly
+  commands load. Only players who went on to play are graded.
+- The start/sit calls come from the lineup code itself. Each week the best-projected
+  players at each position are dealt into made-up leagues, `advise` runs on every team,
+  and each call's confidence is graded against the points the two players scored. A tie
+  counts as half right.
+- The calls are grouped into bands by stated confidence, each with the share that was
+  right, a margin that counts a week as one unit, and a verdict: in line, too confident,
+  too cautious or too few weeks to say. Beside them are the Brier score, the log loss and
+  the one multiplier on every spread that would have fitted the calls best.
+- Calls between two players in the same game are scored apart from the rest, which is the
+  test of the independence assumption that Phase 2 left open.
+- The projections are scored by position: bias, typical miss, and how often a result fell
+  inside one spread and two.
+- The results print as text, and `--html` writes one page with a calibration chart that
+  loads nothing from the internet. The library takes any projection source, so a new
+  model can be scored beside the baseline.
+
+Left out so far: the results in the web app, which waits for Phase 4; the in-house model;
+injuries and late scratches, because nflverse's results only list who played; and the
+owner's real rosters. The best-fitting spread is reported and not applied, and the note
+in the start/sit report that its figures are unchecked stays until the owner has read a
+run. Each replayed game uses the betting line as it stood near kickoff, where the weekly
+commands see an earlier one.
+
 ## Suggested order against the calendar
 
 - **Now to early January 2027.** The fantasy regular season is ending, and most leagues play
@@ -477,6 +506,7 @@ src/sports_tools/
   odds/          odds provider client and odds maths
   promos/        promotion types and the optimizer for each
   smart_bets/    prices that beat the fair price, and the stake for each
+  backtest/      past weeks replayed to grade the projections and the confidence
   bets/          bet log, bankroll rules, closing-line value
   api/           FastAPI service
   cli.py
