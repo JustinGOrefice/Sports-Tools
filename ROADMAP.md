@@ -1,0 +1,266 @@
+# Roadmap
+
+Sports Tools is a personal fantasy football and sports betting assistant. It reads the owner's
+Sleeper leagues and recommends who to start, who to sit and who to pick up, each with a
+confidence figure. It also works out the best use of FanDuel and DraftKings promotions and
+finds bets priced better than the market. It runs as one web app that installs on a phone.
+
+**Status:** initial scope, written 2026-12-10. Nothing is built yet and the repository is still
+the unmodified project template. Phase 0 starts with `scripts/init.sh`.
+
+## What the research changed
+
+Three findings from 2026-12-10 shape the plan. The second one changes a stated goal.
+
+1. **Sleeper fits well.** Its API is public, read-only and needs no login: a username leads to
+   the leagues, rosters, matchups, scoring settings and trending adds and drops. Two
+   consequences follow. The tool can never set a lineup or submit a waiver claim, so it
+   recommends and the owner makes the move in Sleeper. And projections are not part of the
+   documented API, so they need a separate source.
+2. **FanDuel and DraftKings cannot be connected to.** Neither offers a public API for customer
+   accounts, and both terms of use prohibit automated access and scraping. A tool that logs in
+   for the owner puts both accounts at risk of closure. The replacement has three parts:
+   - Odds come from a licensed odds-data provider that carries both books.
+   - Promotions are entered by hand, because they are specific to an account and only visible
+     when logged in.
+   - Bets are logged by hand or imported from a CSV file.
+3. **A native store app is the expensive path.** Apple requires licensing and geo-restriction
+   for real-money gaming apps (guideline 5.3.4). This tool takes no bets and the guidelines do
+   not address information-only betting tools, but developers report reviewers treating betting
+   tips and predictions as gambling content. The plan is one responsive web app that installs
+   to the home screen (a PWA), with a native wrapper considered only after the tool is useful.
+
+These points were checked through search results and Apple's guideline page. The Sleeper
+documentation, the sportsbooks' full terms, the odds providers' own pages and Google Play's
+gambling policy could not be opened from the environment this was written in, so Phase 0
+re-checks them. Sources are listed at the end.
+
+## Scope
+
+Version 1 is for one person: the owner, with their own leagues and their own sportsbook
+accounts. Opening it to other people is a later decision with its own legal questions
+(gambling advertising rules, redistribution terms for odds data, app store review).
+
+The tool will not:
+
+- log in to, scrape or place bets on any sportsbook;
+- change anything in Sleeper;
+- store sportsbook credentials. The only secrets are data-provider API keys in `.env`.
+
+## How the confidence percentage works
+
+Every start/sit call carries a percentage, so it needs a definition that can be tested.
+
+- Each player gets a projected points distribution under that league's own scoring rules: an
+  expected score and a spread around it.
+- The confidence in "start A over B" is the probability that A outscores B that week. A call
+  near 50% is a coin flip and the tool says so.
+- In version 1 the spread comes from how wrong past projections have been, by position and
+  projection size.
+- Phase 7 measures calibration against past seasons: of all the calls labelled 70%, about 70%
+  should have been right. Until then the percentages are estimates that have not been checked.
+
+## Phases
+
+Sizes are rough, for part-time work: S is a few days, M is one to two weeks, L is several weeks.
+
+| # | Phase | Size | Done when |
+|---|-------|------|-----------|
+| 0 | Foundations and decisions | S | Template initialized, open decisions settled, data sources confirmed |
+| 1 | Sleeper connection | S | One command lists every league and current lineup for a username |
+| 2 | Start/sit engine | M | A weekly report per league gives the recommended lineup with a confidence for each call |
+| 3 | Waiver wire | S | Each league gets ranked pickups with a drop for each, or "no move this week" |
+| 4 | Web app | L | The same reports are usable from a phone browser and install to the home screen |
+| 5 | Odds and promotion maximizer | M | Each active promotion gets a recommended play and its expected value in dollars |
+| 6 | Smart bets and tracking | M | A list of bets priced better than fair value, with stakes, and a log that scores past bets |
+| 7 | Model quality | L | Confidence figures are calibrated against past seasons and the results are published in the app |
+| 8 | Extras | — | See "Other features worth building" |
+
+Phases 1 to 3 build on each other. Phases 5 and 6 depend only on Phase 0, so they can start
+whenever betting is more useful than fantasy work.
+
+### Phase 0: Foundations and decisions
+
+- Run `scripts/init.sh sports-tools "<description>"`, commit, then set up the Claude review
+  token and run `scripts/github-setup.sh` as the README describes.
+- Settle the open decisions listed below.
+- Confirm the facts that could not be checked: Sleeper's rate limit (reported as 1,000 calls a
+  minute) and its attribution request for trending data, each odds provider's coverage of
+  FanDuel, DraftKings and NFL player props, its price and quota, and Google Play's policy.
+- Choose a projection source after comparing coverage, licence terms and stability.
+- Allow the data hosts in any restricted development or CI environment. `api.sleeper.app` was
+  blocked in the environment this roadmap was written in, so no live call has been tested.
+
+### Phase 1: Sleeper connection
+
+- A typed client for users, leagues, rosters, matchups, league settings, the player list and
+  trending players, with caching, retries and a rate limiter. The player list is large and is
+  refreshed once a day.
+- Models for each league's scoring settings and roster slots, since both differ by league.
+- Tests run against recorded responses. Live calls sit behind the `integration` marker that
+  `pyproject.toml` already defines.
+
+### Phase 2: Start/sit engine
+
+- Projection sources sit behind one interface so a source can be swapped without touching the
+  rest. Projections must be at the statistic level (yards, catches, touchdowns), because points
+  have to be recomputed under each league's scoring.
+- A lineup optimizer fills every slot, including flex and superflex, to maximize expected
+  points.
+- Each decision reports the confidence defined above, plus the main reasons behind it.
+- Injury status, bye weeks and players whose games have already started are respected.
+- Output is a CLI command and a single HTML report, so it is readable on a phone before the
+  web app exists.
+
+### Phase 3: Waiver wire
+
+- The free-agent pool for a league is every player minus the ones on its rosters.
+- Ranking combines next-week and rest-of-season value, the owner's weakest positions, upcoming
+  byes and Sleeper's trending adds.
+- Each target is paired with the player to drop, and with a suggested bid where the league
+  uses a waiver budget.
+- "No move this week" is a normal result when nobody available clearly beats the bench.
+
+### Phase 4: Web app
+
+- A FastAPI service exposes the engine. A React and TypeScript front end in `web/` is built as
+  a PWA.
+- Screens: an all-leagues dashboard, a league page with lineup and waivers, and settings.
+- Data starts in SQLite and moves to Postgres only if the tool gains more users.
+- Scheduled jobs refresh players, projections and odds. A weekly digest and a pre-kickoff
+  alert go out by email or web push.
+- Adding `web/` means adding JavaScript jobs to CI and an npm entry to Dependabot.
+
+### Phase 5: Odds and promotion maximizer
+
+- An odds client for the chosen provider, with caching sized to the provider's quota.
+- An odds maths library: price conversion, removing the bookmaker's margin to get a fair
+  price, expected value, hedge and arbitrage calculators and Kelly staking. This is pure
+  arithmetic and suits the template's strict typing and coverage floor.
+- Promotions are entered through a short form with type, terms, limits and expiry.
+- For each promotion the optimizer picks the best current market and reports the expected
+  value, with an optional hedge at the other book.
+
+| Promotion | How it is valued |
+|-----------|------------------|
+| Bonus bet (stake not returned) | Share of face value converted to cash; highest on longer odds, and fixed in advance when hedged at the other book |
+| Profit boost | Expected value against the fair price, with the largest stake worth using |
+| No-sweat or second-chance bet | Normal expected value plus the refund's value times the chance of losing |
+| Deposit match with playthrough | Bonus amount minus the expected cost of the required wagering |
+| Bet-and-get | Bonus value minus the expected loss on the qualifying bet |
+| Parlay boosts and insurance | Estimated margin on the parlay against the size of the boost; often not worth using |
+
+Having accounts at both books is what makes hedging possible. Sportsbooks can limit accounts
+that only ever play promotions, so the tool shows the unhedged option as well.
+
+### Phase 6: Smart bets and tracking
+
+- The fair price for a market is the consensus across books with the margin removed. FanDuel
+  and DraftKings prices that beat it are listed with their estimated edge.
+- Stakes use a fraction of the Kelly amount, capped by the bankroll rules below.
+- A bet log takes manual entries and CSV imports. It reports return on investment and
+  closing-line value, which shows whether picks beat the market long before the win-loss
+  record means anything.
+- Bankroll rules are set once: a budget, a maximum stake and a loss limit. The tool does not
+  suggest stakes beyond them, and it links to 1-800-GAMBLER.
+- A year-end summary of winnings and losses supports tax records.
+
+Most posted lines have a negative expected value, and the edges this phase finds are small
+estimates. Promotions are the more reliable source of value, which is why Phase 5 comes first.
+
+### Phase 7: Model quality
+
+- A backtest harness replays past seasons from nflverse data.
+- Calibration charts and scores for the confidence figures are shown in the app.
+- An in-house projection model blends usage (snaps, targets, carries), matchup, team totals
+  implied by betting lines and player prop lines, and is kept only if it beats the Phase 2
+  source in the backtest.
+
+## Suggested order against the calendar
+
+- **Now to early January 2027.** The fantasy regular season is ending, and most leagues play
+  their playoffs in Weeks 15 to 17. Phases 0 to 2 are the only work that can help this season,
+  and that is a tight target. Phase 3 can slip to the offseason without blocking anything.
+- **January and February 2027.** The NFL playoffs and the Super Bowl are a busy period for
+  sportsbook promotions, so Phases 5 and 6 are the most useful work, starting with the CLI.
+- **March to July 2027.** Phase 4 and Phase 7. The offseason is the time to build the web app
+  and test the model against the 2026 season.
+- **August 2027.** Draft tools from the extras list.
+- **September 2027.** The first full season on the complete tool.
+
+## Other features worth building
+
+In rough order of value for the effort:
+
+1. **Lineup alerts.** A starter ruled out before kickoff, a player on bye or an empty slot.
+2. **Matchup win probability and playoff odds.** Simulating the week and the rest of the season
+   also shows when to prefer a safe player over a volatile one.
+3. **Prop lines as projection input.** Player prop markets are a strong signal for the
+   start/sit engine, and Phase 5 already fetches them.
+4. **Exposure view.** How much rides on one player or one game across every league and every
+   open bet.
+5. **Trade analyzer.** Rest-of-season value for both sides, set against each roster's needs.
+6. **Draft assistant.** Sleeper's API exposes draft picks as they happen.
+7. **Weekly brief in plain language.** A short written summary of each league's calls,
+   generated with the Claude API.
+8. **Daily fantasy lineup optimizer.** FanDuel and DraftKings are understood to offer salary
+   downloads and lineup uploads as CSV files, which would be a sanctioned way to exchange data
+   with them. Confirm before building.
+9. **More platforms and sports.** ESPN and Yahoo leagues. The betting side already works for
+   any sport the odds provider carries.
+
+## Architecture
+
+```
+src/sports_tools/
+  sleeper/       Sleeper API client, cached and rate-limited
+  projections/   projection sources behind one interface; scoring under league rules
+  lineup/        lineup optimizer and start/sit confidence
+  waivers/       free-agent ranking, drop candidates, bid suggestions
+  odds/          odds provider client and odds maths
+  promos/        promotion types and the optimizer for each
+  bets/          bet log, bankroll rules, closing-line value
+  api/           FastAPI service
+  cli.py
+web/             React and TypeScript PWA
+```
+
+- The engine is a library of typed, tested functions. The CLI, the API and the web app are
+  thin layers over it.
+- Every outside data source sits behind an adapter, so a provider can be replaced.
+- Tests never call a live service.
+- Responses are cached, because odds providers charge by request.
+
+## Open decisions
+
+| Decision | Recommendation |
+|----------|----------------|
+| Personal tool or public product | Personal through Phase 7, then decide |
+| Web app or native apps | PWA first; wrap it for the stores later if needed |
+| Front end | React and TypeScript. Server-rendered pages from FastAPI are the fallback if one language matters more than an app-like feel |
+| Projection source | Compare in Phase 0: an established provider's API, the nflverse rankings data, and Sleeper's undocumented projections endpoint, which could change without notice |
+| Odds provider and budget | Compare in Phase 0. Free tiers are small (The Odds API's is reported as 500 credits a month), so expect a paid plan once props are refreshed daily |
+| Hosting | One small always-on service for the API and scheduled jobs; choose in Phase 4 |
+| State and sportsbooks | Record the owner's state, since it decides which promotions and markets exist |
+
+## Risks
+
+| Risk | Mitigation |
+|------|------------|
+| A data source changes or disappears, especially an undocumented one | Adapters, recorded fixtures and a second source identified in Phase 0 |
+| Odds quota or cost grows with refresh frequency | Cache, refresh only the markets in use, and set a monthly budget |
+| Confidence figures look precise but are miscalibrated | Label them as unchecked until Phase 7, then publish the calibration results |
+| Sportsbooks limit accounts that mostly play promotions | Show unhedged options and leave the choice to the owner |
+| Store review rejects or restricts the app | The PWA needs no review; treat native as optional |
+| The fantasy season ends before the engine is ready | Build against 2026 data in the offseason and target the 2027 draft |
+
+## Sources
+
+- [Sleeper API documentation](https://docs.sleeper.com/)
+- [DraftKings Sportsbook terms of use](https://sportsbook.draftkings.com/legal/us-terms-of-use)
+- [FanDuel terms of use](https://fanduel.com/terms)
+- [Apple App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/)
+- [Apple developer forum report on gambling-related content](https://developer.apple.com/forums/thread/836211)
+- [nflreadpy](https://pypi.org/project/nflreadpy/), the Python package for nflverse data
+- [The Odds API](https://the-odds-api.com/) and a
+  [third-party pricing comparison](https://oddspapi.io/blog/odds-api-pricing-2026-comparison/)
