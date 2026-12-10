@@ -19,7 +19,7 @@ of them fail.
 
 ## Conventions
 
-- Code lives in `src/template_app/`, tests in `tests/`, mirroring module names.
+- Code lives in `src/sports_tools/`, tests in `tests/`, mirroring module names.
 - Add or update tests with every behaviour change. Keep coverage at or above 80%.
 - Type everything; mypy runs in strict mode. Prefer fixing a type error to `# type: ignore`.
 - Don't silence a ruff rule inline without a short reason; add per-file ignores in
