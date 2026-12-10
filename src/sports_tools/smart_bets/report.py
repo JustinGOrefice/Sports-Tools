@@ -41,7 +41,13 @@ NOTES = (
 HELPLINE = "Bet only what you can afford to lose. Free, confidential help: 1-800-GAMBLER."
 
 NO_LIMITS_NOTE = (
-    "No bankroll was given, so each stake is a share of one. Pass --bankroll for dollars."
+    "No bankroll was given, so each stake is a share of one. Pass --bankroll for dollars, "
+    "or set your bankroll rules in bankroll.toml."
+)
+
+RULES_NOTE = (
+    "The stakes are held to your bankroll rules as they stand now, with your bet log "
+    "counted in. `sports-tools bets bankroll` shows them."
 )
 
 
@@ -59,6 +65,11 @@ class SmartBetReport:
     limits: StakeLimits | None = None
     # The provider's credits, as it last reported them.
     usage: Usage | None = None
+    # Why the bankroll rules allow no stake now, such as "your loss limit is reached".
+    # None when they allow one, and when there are no rules.
+    withheld: str | None = None
+    # Whether the limits come from the bankroll rules and the bet log.
+    from_rules: bool = False
 
 
 def percent(share: float) -> str:
@@ -88,25 +99,43 @@ def _summary(report: SmartBetReport) -> str:
 
 def _limits(report: SmartBetReport) -> str | None:
     limits = report.limits
-    if limits is None or not report.bets:
+    if not report.bets:
+        return None
+    if report.withheld is not None:
+        return (
+            f"Your bankroll rules allow no new stake now, because {report.withheld}. The "
+            "prices are listed without stakes."
+        )
+    if limits is None:
         return None
     total = sum(bet.stake.amount for bet in report.bets if bet.stake)
+    in_all = ""
+    if limits.loss_room is not None and limits.loss_room < limits.budget:
+        in_all = (
+            f" and {money(limits.loss_room)} in all, which is what is left before your loss limit"
+        )
     return (
-        f"Stakes are {percent(report.kelly_fraction)} of the Kelly amount on a budget of "
-        f"{money(limits.budget)}, with at most {money(limits.max_stake)} on one game. "
-        f"Together they come to {money(total)}."
+        f"Stakes are {percent(report.kelly_fraction)} of the Kelly amount on a "
+        f"{_pot(report)} of {money(limits.budget)}, with at most {money(limits.max_stake)} "
+        f"on one game{in_all}. Together they come to {money(total)}."
     )
 
 
-def _stake(stake: Stake, fraction: float) -> str:
-    share = f"{percent(fraction)} of the Kelly amount"
+def _pot(report: SmartBetReport) -> str:
+    """What the stakes are a share of: the bankroll the rules leave now, or a budget given."""
+    return "bankroll" if report.from_rules else "budget"
+
+
+def _stake(stake: Stake, report: SmartBetReport) -> str:
+    share = f"{percent(report.kelly_fraction)} of the Kelly amount"
     if stake.held_by is None:
         return f"Stake: {money(stake.amount)}, which is {share}."
     amount = money(stake.amount) if stake.amount > 0.0 else "nothing"
     reason = {
         "max_stake": "held to your maximum stake",
         "game": "because bets on one game share one maximum stake",
-        "budget": "which is what is left of your budget",
+        "budget": f"which is what is left of your {_pot(report)}",
+        "loss_limit": "which is what is left before your loss limit",
     }[stake.held_by]
     return f"Stake: {amount}, {reason}. {share} would be {money(stake.wanted)}."
 
@@ -140,7 +169,9 @@ def _bet(number: int, bet: SmartBet, report: SmartBetReport) -> str:
             "or the line is different."
         )
     if bet.stake is not None:
-        lines.append(f"     {_stake(bet.stake, report.kelly_fraction)}")
+        lines.append(f"     {_stake(bet.stake, report)}")
+    elif report.withheld is not None:
+        lines.append("     Stake: nothing, under your bankroll rules.")
     else:
         lines.append(f"     {_share(bet, report.kelly_fraction)}")
     if bet.other is not None:
@@ -161,7 +192,9 @@ def render_text(report: SmartBetReport) -> str:
     sections = ["\n".join(heading)]
     sections += [_bet(number, bet, report) for number, bet in enumerate(report.bets, start=1)]
     notes = [*NOTES, HELPLINE] if report.bets else [HELPLINE]
-    if report.bets and report.limits is None:
+    if report.bets and report.from_rules:
+        notes.append(RULES_NOTE)
+    elif report.bets and report.limits is None:
         notes.append(NO_LIMITS_NOTE)
     if report.usage is not None:
         notes.append(usage_note(report.usage, now.tzinfo))

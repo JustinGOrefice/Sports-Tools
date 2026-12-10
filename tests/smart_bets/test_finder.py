@@ -245,6 +245,27 @@ def test_the_stakes_together_never_pass_the_budget() -> None:
     assert sum(item.stake.amount for item in sized if item.stake) == 100.0
 
 
+def test_the_stakes_together_never_pass_the_room_before_a_loss_limit() -> None:
+    bets = [bet(+100, 0.90, f"game-{number}") for number in range(3)]
+    limits = StakeLimits(budget=500.0, max_stake=40.0, loss_room=50.0)
+
+    sized = size_stakes(bets, limits, fraction=0.1)
+
+    assert [item.stake for item in sized] == [
+        Stake(40.0, pytest.approx(40.0)),
+        Stake(10.0, pytest.approx(40.0), "loss_limit"),
+        Stake(0.0, pytest.approx(40.0), "loss_limit"),
+    ]
+
+
+def test_without_a_loss_limit_only_the_budget_holds_the_total() -> None:
+    bets = [bet(+100, 0.90, f"game-{number}") for number in range(3)]
+
+    sized = size_stakes(bets, StakeLimits(budget=500.0, max_stake=40.0), fraction=0.1)
+
+    assert [item.stake for item in sized] == [Stake(40.0, pytest.approx(40.0))] * 3
+
+
 def test_a_maximum_stake_above_the_budget_is_held_to_the_budget() -> None:
     (sized,) = size_stakes([bet(+100, 0.99)], StakeLimits(budget=50.0, max_stake=80.0), 1.0)
 
@@ -284,6 +305,12 @@ def test_no_bets_need_no_stakes() -> None:
 def test_limits_are_amounts_above_zero(budget: float, max_stake: float, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         StakeLimits(budget, max_stake)
+
+
+@pytest.mark.parametrize("loss_room", [0.0, -1.0, float("inf")])
+def test_room_before_a_loss_limit_is_an_amount_above_zero(loss_room: float) -> None:
+    with pytest.raises(ValueError, match="a room before a loss limit is an amount above zero"):
+        StakeLimits(100.0, 10.0, loss_room)
 
 
 def test_limits_for_a_budget_default_to_a_small_share_of_it() -> None:

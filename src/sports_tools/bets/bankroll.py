@@ -10,8 +10,9 @@ The tool never suggests a stake beyond them. Anything that sizes a stake asks he
 be worked out from, and `Standing.cap` cuts any stake down to what the rules allow.
 
 The rules are the owner's own figures, so `bankroll.toml` is ignored by git, and
-`bankroll.example.toml` shows the settings. Without the file there are no rules, and so
-no stake to suggest.
+`bankroll.example.toml` shows the settings. Without the file there are no rules:
+`find_rules` gives None, and `smart_bets/rules.py`, which joins the rules to the smart
+bets list, is not used.
 """
 
 import tomllib
@@ -161,6 +162,11 @@ def load_rules(path: Path) -> BankrollRules:
             f"the bankroll file at {path} could not be read ({type(error).__name__})"
         ) from None
     return parse_rules(text)
+
+
+def find_rules(path: Path) -> BankrollRules | None:
+    """The rules in a file, or None when the owner has not set any there."""
+    return load_rules(path) if path.exists() else None
 
 
 def period_start(now: datetime, period: Period) -> datetime:
