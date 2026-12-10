@@ -170,11 +170,26 @@ def test_importing_adds_what_is_new_and_numbers_it_after_the_log() -> None:
     held = [bet(id=4)]
     new = bet(id=1, selection="Dallas Cowboys", point=6.5)
 
-    result = merge(held, [bet(id=2), new, new])
+    result = merge(held, [bet(id=2), new])
 
     assert result.added == [new.model_copy(update={"id": 5})]
     assert result.bets == [*held, *result.added]
-    assert result.duplicates == 2
+    assert result.duplicates == 1
+
+
+def test_two_rows_alike_in_one_file_are_two_bets() -> None:
+    # A spreadsheet that holds only the date gives two bets of one day the same moment.
+    twice = [bet(id=1), bet(id=2)]
+
+    first = merge([], twice)
+    again = merge(first.bets, twice)
+    third = merge(first.bets, [*twice, bet(id=3)])
+
+    assert [added.id for added in first.added] == [1, 2]
+    assert first.duplicates == 0
+    assert (again.added, again.duplicates) == ([], 2)
+    # A third row alike is one more bet than the log holds.
+    assert ([added.id for added in third.added], third.duplicates) == ([3], 2)
 
 
 def test_a_bet_is_the_same_whatever_case_it_was_typed_in() -> None:

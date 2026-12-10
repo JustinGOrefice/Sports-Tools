@@ -12,6 +12,7 @@ import contextlib
 import csv
 import io
 import tempfile
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -153,19 +154,20 @@ def merge(log: Sequence[Bet], incoming: Sequence[Bet]) -> Imported:
     """Add imported bets to the log, leaving out any bet the log already holds.
 
     Two bets are the same when they were placed at the same moment at the same book, on
-    the same side at the same odds for the same stake. So importing a file twice adds
-    nothing the second time.
+    the same side at the same odds for the same stake. Each bet in the log accounts for
+    one such row, so importing a file twice adds nothing the second time, and two rows
+    alike in one file are both kept: they can be two bets placed on the same day.
     """
-    held = {_identity(bet) for bet in log}
+    held = Counter(_identity(bet) for bet in log)
     bets = list(log)
     added: list[Bet] = []
     duplicates = 0
     for bet in incoming:
         key = _identity(bet)
-        if key in held:
+        if held[key] > 0:
+            held[key] -= 1
             duplicates += 1
             continue
-        held.add(key)
         new = bet.model_copy(update={"id": next_id(bets)})
         bets.append(new)
         added.append(new)
