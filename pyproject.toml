@@ -7,7 +7,10 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Justin Orefice", email = "39930031+JustinGOrefice@users.noreply.github.com" }]
 requires-python = ">=3.15"
-dependencies = []
+dependencies = [
+    "httpx>=0.29.0",
+    "pydantic>=2.14.4",
+]
 
 [project.scripts]
 sports-tools = "sports_tools.cli:main"
@@ -36,6 +39,8 @@ addopts = [
     "--cov=sports_tools",
     "--cov-report=term-missing:skip-covered",
     "--cov-fail-under=80",
+    # Tests that call an outside service run only when asked for: pytest -m integration
+    "-m", "not integration",
 ]
 markers = [
     "slow: slow tests (deselect with -m 'not slow')",

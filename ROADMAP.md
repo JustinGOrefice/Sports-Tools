@@ -9,7 +9,8 @@ finds bets priced better than the market. It runs as one web app that installs o
 2026-12-10. The same day the template was initialized as `sports-tools`, and the facts the
 first draft could not check were read from the providers' own pages. The owner then chose
 the projection source and the odds provider, accepted the reading of Sleeper's terms and read
-the sportsbooks' Pennsylvania terms. No feature is built yet. Phase 1 is next.
+the sportsbooks' Pennsylvania terms. Phase 1, the Sleeper connection, is built. Phase 2 is
+next.
 
 ## What the research changed
 
@@ -136,8 +137,7 @@ Still to do:
   and the rulesets in `.github/rulesets/`. Both steps need the GitHub CLI, signed in.
 - Allow the data hosts in any restricted development or CI environment: `api.sleeper.app`,
   `api.the-odds-api.com`, the hosts `nflreadpy` downloads from, and `releases.astral.sh`,
-  which uv downloads Python 3.15 from. Nothing is blocked on the owner's machine. No call to
-  Sleeper's documented API has been made yet.
+  which uv downloads Python 3.15 from. Nothing is blocked on the owner's machine.
 
 ### Phase 1: Sleeper connection
 
@@ -149,6 +149,17 @@ Still to do:
 - Tests run against synthetic responses in Sleeper's format, so no real league data is
   committed. Live calls sit behind the `integration` marker that `pyproject.toml` already
   defines.
+
+Built on 2026-12-10, in `src/sports_tools/sleeper/`:
+
+- `sports-tools leagues` lists a username's leagues, and `sports-tools lineup` shows the
+  current lineup and bench in each. The username comes from `SLEEPER_USERNAME` in `.env`.
+- The client allows itself 100 calls a minute, a tenth of Sleeper's limit. It retries a
+  failed call up to three times and caches every response in the user's cache directory,
+  outside the repository.
+- The season state, the player list and the trending adds were read from the real API, and
+  all 12,229 players parsed. The league, roster and lineup calls have run only against
+  synthetic data, so the owner's first run of `sports-tools lineup` is their first real test.
 
 ### Phase 2: Start/sit engine
 
