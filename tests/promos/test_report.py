@@ -1,0 +1,366 @@
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from sports_tools.odds.models import Event, Market, Outcome, Usage
+from sports_tools.odds.the_odds_api import NFL
+from sports_tools.promos.models import AnyPromotion
+from sports_tools.promos.optimizer import Leg, recommend
+from sports_tools.promos.report import (
+    NOTES,
+    PromoReport,
+    age,
+    american,
+    describe,
+    game,
+    limits,
+    money,
+    pick,
+    render_list,
+    render_text,
+    when,
+)
+from tests.promos.builders import KICKOFF, NOW, UPDATED, book, event, moneyline, promotion, total
+
+EASTERN = ZoneInfo("America/New_York")
+LOCAL_NOW = NOW.astimezone(EASTERN)
+
+
+def games() -> list[Event]:
+    return [
+        event(book("fanduel", moneyline(-400, 310)), book("draftkings", moneyline(-380, 300))),
+        event(
+            book("fanduel", moneyline(-150, 125)),
+            book("draftkings", moneyline(-145, 120)),
+            event_id="game-2",
+            home_team="Third Team",
+            away_team="Fourth Team",
+            kickoff=KICKOFF + timedelta(hours=3, minutes=25),
+        ),
+    ]
+
+
+def report(*promotions: AnyPromotion, slate: list[Event] | None = None) -> str:
+    events = {NFL: games() if slate is None else slate}
+    return render_text(PromoReport(LOCAL_NOW, recommend(promotions, events, LOCAL_NOW)))
+
+
+def test_money() -> None:
+    assert money(17.598) == "$17.60"
+    assert money(1234.5) == "$1,234.50"
+    assert money(-1.2) == "-$1.20"
+    assert money(0.0) == "$0.00"
+
+
+def test_american() -> None:
+    assert american(4.1) == "+310"
+    assert american(1.25) == "-400"
+    assert american(2.0) == "+100"
+
+
+def test_when_shows_a_time_in_the_zone_asked_for() -> None:
+    moment = datetime(2026, 12, 13, 18, 0, tzinfo=UTC)
+
+    assert when(moment, EASTERN) == "Sun Dec 13, 1:00 PM EST"
+    assert when(moment, UTC) == "Sun Dec 13, 6:00 PM UTC"
+    assert when(datetime(2026, 12, 14, 5, 5, tzinfo=UTC), EASTERN) == "Mon Dec 14, 12:05 AM EST"
+    assert when(datetime(2026, 7, 4, 16, 30, tzinfo=UTC), EASTERN) == "Sat Jul 4, 12:30 PM EDT"
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "text"),
+    [
+        (timedelta(seconds=40), "under a minute"),
+        (timedelta(seconds=-5), "under a minute"),
+        (timedelta(minutes=12, seconds=59), "12 min"),
+        (timedelta(hours=3, minutes=5), "3 h 5 min"),
+        (timedelta(days=2, hours=4, minutes=30), "2 d 4 h"),
+    ],
+)
+def test_age(elapsed: timedelta, text: str) -> None:
+    assert age(elapsed) == text
+
+
+def leg(market: str, outcome: Outcome, book_key: str = "fanduel") -> Leg:
+    (recommendation,) = recommend(
+        [promotion("bonus_bet", amount=5, book=book_key)],
+        {NFL: [event(book(book_key, Market(market, UPDATED, (outcome, Outcome("Other", 2.0)))))]},
+        NOW,
+    )
+    assert recommendation.unhedged is not None
+    return recommendation.unhedged.legs[0]
+
+
+def test_pick_reads_a_bet_out() -> None:
+    assert pick(leg("h2h", Outcome("Home Team", 4.1))) == "Home Team moneyline +310 at FanDuel"
+    assert pick(leg("h2h", Outcome("Home Team", 4.1), "draftkings")).endswith("at DraftKings")
+
+
+def test_pick_shows_a_line() -> None:
+    (spread_bet, total_bet) = (
+        Leg(event(), "fanduel", "spreads", Outcome("Home Team", 1.91, 3.5), UPDATED, chance)
+        for chance in [leg("h2h", Outcome("Home Team", 4.1)).chance] * 2
+    )
+    total_bet = Leg(
+        event(), "fanduel", "totals", Outcome("Over", 1.91, 44.5), UPDATED, total_bet.chance
+    )
+    prop = Leg(
+        event(),
+        "betmgm",
+        "player_pass_yds",
+        Outcome("Over", 1.87, 251.5, "Quinn Backer"),
+        UPDATED,
+        total_bet.chance,
+    )
+    yes = Leg(event(), "fanduel", "player_anytime_td", Outcome("Yes", 2.5), UPDATED, prop.chance)
+
+    assert pick(spread_bet) == "Home Team +3.5 -110 at FanDuel"
+    assert pick(total_bet) == "Over 44.5 -110 at FanDuel"
+    assert pick(prop) == "Quinn Backer: Over 251.5 -115 at betmgm"
+    assert pick(yes) == "Yes +150 at FanDuel"
+
+
+def test_game_names_the_teams_and_the_kickoff() -> None:
+    known = leg("h2h", Outcome("Home Team", 4.1))
+    unknown = Leg(
+        event(home_team=None, away_team=None),
+        "fanduel",
+        "h2h",
+        known.outcome,
+        UPDATED,
+        known.chance,
+    )
+
+    assert game(known, EASTERN) == "Away Team at Home Team, Sun Dec 13, 1:00 PM EST"
+    assert game(unknown, EASTERN) == "Away team at home team, Sun Dec 13, 1:00 PM EST"
+
+
+@pytest.mark.parametrize(
+    ("entry", "text"),
+    [
+        (promotion("bonus_bet", amount=25), "FanDuel bonus bet of $25.00"),
+        (
+            promotion("profit_boost", boost=30, max_stake=50, book="draftkings"),
+            "DraftKings 30% profit boost, stake up to $50.00",
+        ),
+        (
+            promotion("profit_boost", boost=33.5, max_stake=50, max_extra=100),
+            "FanDuel 33.5% profit boost, stake up to $50.00, extra winnings up to $100.00",
+        ),
+        (
+            promotion("no_sweat", max_stake=100),
+            "FanDuel no-sweat bet up to $100.00, 100% back in bonus bets (counted at 70% of "
+            "face value) if it loses",
+        ),
+        (
+            promotion("no_sweat", max_stake=100, refund=50, refund_as="cash"),
+            "FanDuel no-sweat bet up to $100.00, 50% back in cash if it loses",
+        ),
+        (
+            promotion("deposit_match", amount=100, playthrough=10),
+            "FanDuel deposit match: $100.00 bonus once $1,000.00 has been wagered",
+        ),
+        (
+            promotion("bet_and_get", stake=5, bonus=150, bonus_bet_value=65),
+            "FanDuel bet $5.00, get $150.00 in bonus bets (counted at 65% of face value)",
+        ),
+        (
+            promotion("bet_and_get", stake=5, bonus=150, requires_win=True),
+            "FanDuel bet $5.00, get $150.00 in bonus bets (counted at 70% of face value), only "
+            "if the bet wins",
+        ),
+        (
+            promotion("parlay_boost", boost=25, legs=3, max_stake=25, max_extra=50),
+            "FanDuel 25% boost on a parlay of 3 legs, stake up to $25.00, extra winnings up "
+            "to $50.00",
+        ),
+        (
+            promotion("parlay_insurance", legs=4, max_stake=25),
+            "FanDuel insurance on a parlay of 4 legs, stake up to $25.00, 100% back in bonus "
+            "bets (counted at 70% of face value) if exactly one leg loses",
+        ),
+    ],
+)
+def test_describe(entry: AnyPromotion, text: str) -> None:
+    assert describe(entry) == text
+
+
+def test_limits_lists_only_what_was_entered() -> None:
+    plain = promotion("bonus_bet", amount=25)
+    limited = promotion(
+        "parlay_boost",
+        boost=25,
+        legs=3,
+        max_stake=25,
+        min_odds=-200,
+        max_odds=400,
+        min_leg_odds=-300,
+        markets=["h2h"],
+        games=["Home", "Third"],
+    )
+
+    assert limits(plain) == []
+    assert limits(limited) == [
+        "odds of -200 or longer",
+        "odds of +400 or shorter",
+        "each leg -300 or longer",
+        "markets: h2h",
+        "games with: Home, Third",
+    ]
+
+
+def test_the_report_for_a_bonus_bet() -> None:
+    entry = promotion(
+        "bonus_bet",
+        name="Sunday bonus bet",
+        amount=25,
+        expires=datetime(2026, 12, 20, 23, 59, 59, tzinfo=EASTERN),
+        terms="One bet. It cannot be split.",
+        max_odds=400,
+    )
+
+    assert report(entry).splitlines() == [
+        "Promotions at Thu Dec 10, 4:00 PM EST",
+        "",
+        "Sunday bonus bet: FanDuel bonus bet of $25.00",
+        "  Expires Sun Dec 20, 11:59 PM EST",
+        "  Limits: odds of +400 or shorter",
+        "  Terms: One bet. It cannot be split.",
+        "  Best play:",
+        "    Away Team moneyline +310 at FanDuel",
+        "      Away Team at Home Team, Sun Dec 13, 1:00 PM EST",
+        "      Fair chance 21.9% from 2 books. Price seen 12 min ago.",
+        "    Stake: the whole $25.00 bonus bet",
+        "    Expected value: $17.00, which is 68% of its face value",
+        "  With a hedge, on the same bet:",
+        "    Hedge: $61.35 on Home Team moneyline -380 at DraftKings. Price seen 12 min ago.",
+        "    Locks in $16.14: $16.15 if the first bet wins, $16.14 if the hedge wins.",
+        "",
+        *NOTES,
+    ]
+
+
+def test_a_hedge_on_a_different_bet_shows_that_bet() -> None:
+    slate = games()
+    # DraftKings prices only the second game, so only a bet there can be hedged.
+    slate[0] = event(book("fanduel", moneyline(-400, 310)))
+
+    lines = report(promotion("bonus_bet", amount=25), slate=slate).splitlines()
+
+    start = lines.index("  With a hedge, on a different bet:")
+    assert lines[start + 1 : start + 7] == [
+        "    Away Team moneyline +125 at FanDuel",
+        "      Fourth Team at Third Team, Sun Dec 13, 4:25 PM EST",
+        "      Fair chance 42.5% from 2 books. Price seen 12 min ago.",
+        "    Stake: the whole $25.00 bonus bet",
+        "    Hedge: $18.49 on Home Team moneyline -145 at DraftKings. Price seen 12 min ago.",
+        "    Locks in $12.75: $12.76 if the first bet wins, $12.75 if the hedge wins.",
+    ]
+
+
+def test_no_hedge_and_one_book() -> None:
+    slate = [event(book("fanduel", moneyline(-400, 310)))]
+
+    text = report(promotion("bonus_bet", amount=25), slate=slate)
+
+    assert "      Fair chance 21.6% from 1 book. Price seen 12 min ago." in text
+    assert "  No hedge: DraftKings does not price the other side of a bet that fits." in text
+
+
+def test_nothing_fits() -> None:
+    text = report(promotion("bonus_bet", amount=25, min_odds=1000))
+
+    assert "  No current market fits this promotion's limits." in text
+    assert "Best play" not in text
+
+
+def test_a_deposit_match_and_a_plain_stake() -> None:
+    text = report(
+        promotion("deposit_match", amount=100, wagering=500),
+        promotion("no_sweat", max_stake=100),
+    )
+
+    assert "    Stake: the $500.00 of wagering, on bets priced like this one" in text
+    assert "    Stake: $100.00" in text
+
+
+def test_a_parlay_lists_its_legs_and_has_no_hedge() -> None:
+    lines = report(promotion("parlay_boost", boost=50, legs=2, max_stake=25)).splitlines()
+
+    start = lines.index("  Best parlay, one leg from each game:")
+    assert lines[start + 1 : start + 11] == [
+        "    Away Team moneyline +310 at FanDuel",
+        "      Away Team at Home Team, Sun Dec 13, 1:00 PM EST",
+        "      Fair chance 21.9% from 2 books. Price seen 12 min ago.",
+        "    Away Team moneyline +125 at FanDuel",
+        "      Fourth Team at Third Team, Sun Dec 13, 4:25 PM EST",
+        "      Fair chance 42.5% from 2 books. Price seen 12 min ago.",
+        "    Together +822 before the promotion, fair chance 9.3%",
+        "    Stake: $25.00",
+        "    Expected value: $6.10",
+        "  No hedge is worked out for a parlay.",
+    ]
+
+
+def test_a_promotion_not_worth_using_says_so() -> None:
+    slate = [
+        event(book("fanduel", moneyline(-110, -110), total(-110, -110))),
+        event(book("fanduel", moneyline(-110, -110)), event_id="game-2"),
+    ]
+
+    text = report(promotion("parlay_boost", boost=5, legs=2, max_stake=25), slate=slate)
+
+    assert "    Expected value: -$1.39" in text
+    assert "    Not worth using at these prices: even the best bet loses money on average." in text
+
+
+def test_expired_promotions_and_credits_are_reported() -> None:
+    entry = promotion("bonus_bet", amount=25)
+    lapsed = [
+        promotion("bonus_bet", name="Last week's bet", amount=10),
+        promotion("no_sweat", name="Old no-sweat", max_stake=50),
+    ]
+    usage = Usage(remaining=1497, used=3, last_cost=3, as_of=NOW)
+    recommendations = recommend([entry], {NFL: games()}, LOCAL_NOW)
+
+    lines = render_text(PromoReport(LOCAL_NOW, recommendations, lapsed, usage)).splitlines()
+
+    assert "Expired and left out: Last week's bet, Old no-sweat" in lines
+    assert lines[-1] == (
+        "Prices come from The Odds API, which reported 1,497 credits left this month at "
+        "Thu Dec 10, 4:00 PM EST."
+    )
+    unknown = Usage(remaining=None, used=3, last_cost=None, as_of=NOW)
+    text = render_text(PromoReport(LOCAL_NOW, recommendations, (), unknown))
+    assert "reported an unknown number of credits left" in text
+
+
+def test_a_report_with_nothing_active() -> None:
+    lapsed = [promotion("bonus_bet", name="Last week's bet", amount=10)]
+
+    assert render_text(PromoReport(LOCAL_NOW, [], lapsed)).splitlines() == [
+        "Promotions at Thu Dec 10, 4:00 PM EST",
+        "",
+        "No promotion in the file is active.",
+        "",
+        "Expired and left out: Last week's bet",
+    ]
+
+
+def test_render_list_shows_the_file_as_it_was_read() -> None:
+    entries = [
+        promotion("bonus_bet", name="Current", amount=25, terms="One bet."),
+        promotion("bonus_bet", name="Lapsed", amount=10, expires=NOW - timedelta(days=1)),
+    ]
+
+    assert render_list(entries, LOCAL_NOW).splitlines() == [
+        "Current: FanDuel bonus bet of $25.00",
+        "  No expiry",
+        "  Terms: One bet.",
+        "",
+        "Lapsed: FanDuel bonus bet of $10.00",
+        "  Expires Wed Dec 9, 4:00 PM EST",
+        "  Expired: it is left out of the recommendations.",
+    ]
+    assert render_list([], LOCAL_NOW) == "The promotions file has no promotions."

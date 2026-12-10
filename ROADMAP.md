@@ -321,8 +321,22 @@ a key yet. Two things wait for one: the header and the error format have not bee
 from the real API, and the free plan's player props are still untested. The tests behind
 the `integration` marker check the first once `ODDS_API_KEY` is set.
 
-Still to build: promotion entry, the valuation of each promotion type, the optimizer with
-its optional hedge, and a command that shows them.
+Built on 2026-12-10 in `src/sports_tools/promos/`, with `sports-tools promos` to show it:
+
+- Promotions are entered in `promos.toml`, which git ignores, in place of a form until
+  the web app exists. `promos.example.toml` shows every kind with made-up offers.
+- Each kind in the table above is valued, with parlay boosts and parlay insurance as two
+  kinds. The fair chance of a bet is the consensus of up to ten books in one region,
+  which costs the same credits as two, with each book's margin removed by the power
+  method.
+- For each active promotion the optimizer picks the play with the highest expected value
+  and, for single bets, the play with the most profit locked in by a hedge at the
+  owner's other book.
+
+Left out so far: player props, same-game parlays, and other sports until a promotion
+names one. A bonus bet won from a promotion counts at 70% of face value unless the
+promotion says otherwise, which is an assumption to replace with the owner's own results.
+The command has only been run against synthetic prices.
 
 ### Phase 6: Smart bets and tracking
 

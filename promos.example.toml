@@ -1,0 +1,94 @@
+# Promotions, entered by hand. Copy this file to promos.toml, which git ignores, and
+# replace these made-up examples with the promotions in your own FanDuel and DraftKings
+# accounts. Then run: uv run sports-tools promos
+#
+# Every promotion has:
+#   name      what to call it in the report
+#   book      "fanduel" or "draftkings"
+#   kind      one of the kinds below
+# and may have:
+#   expires   the last day or moment it can be used, in Eastern time:
+#             2026-12-20 or 2026-12-20T19:00:00
+#   terms     the promotion's own terms, in your words. They are shown with the
+#             recommendation, because the tool checks only the limits entered here
+#   min_odds  the shortest odds allowed, in American odds: -200 means "-200 or longer"
+#   max_odds  the longest odds allowed
+#   markets   which of "h2h" (moneyline), "spreads" and "totals" it can be used on.
+#             The default is all three, and each one costs a credit when prices are read
+#   games     parts of team names, when it is only for certain games: ["Chiefs"]
+#   sport     The Odds API's name for the sport. The default is "americanfootball_nfl"
+#
+# Amounts are dollars and percentages are percentages: boost = 30 is a 30% boost.
+
+# A bet whose stake is not returned: a win pays only the profit.
+[[promotion]]
+name = "Example bonus bet"
+book = "fanduel"
+kind = "bonus_bet"
+amount = 25
+expires = 2030-01-06
+terms = "One bet. It cannot be split."
+
+# A boost to the winnings of one bet. max_extra is the most the boost can add, if the
+# promotion caps it.
+[[promotion]]
+name = "Example profit boost"
+book = "draftkings"
+kind = "profit_boost"
+boost = 30
+max_stake = 50
+max_extra = 100
+min_odds = -200
+expires = 2030-01-06T19:00:00
+
+# A bet that is refunded if it loses, also called a second-chance bet. refund is the
+# share that comes back, and refund_as is "bonus_bet" or "cash". A refund in bonus bets
+# is counted at 70% of its face value unless bonus_bet_value says otherwise.
+[[promotion]]
+name = "Example no-sweat bet"
+book = "fanduel"
+kind = "no_sweat"
+max_stake = 100
+refund = 100
+refund_as = "bonus_bet"
+bonus_bet_value = 70
+
+# A deposit bonus that is released once enough has been wagered. Give the requirement
+# as playthrough, a multiple of the bonus, or as wagering, in dollars.
+[[promotion]]
+name = "Example deposit match"
+book = "draftkings"
+kind = "deposit_match"
+amount = 100
+playthrough = 10
+min_odds = -300
+
+# A qualifying bet that earns bonus bets. Set requires_win = true if the bonus is paid
+# only when the qualifying bet wins.
+[[promotion]]
+name = "Example bet and get"
+book = "fanduel"
+kind = "bet_and_get"
+stake = 5
+bonus = 150
+requires_win = false
+
+# A boost to the winnings of a parlay. legs is how many it needs, and min_leg_odds is
+# the shortest odds a leg may have. Only parlays across different games are priced.
+[[promotion]]
+name = "Example parlay boost"
+book = "draftkings"
+kind = "parlay_boost"
+boost = 25
+legs = 3
+min_leg_odds = -300
+max_stake = 25
+
+# A parlay that is refunded, in bonus bets, when exactly one leg loses.
+[[promotion]]
+name = "Example parlay insurance"
+book = "fanduel"
+kind = "parlay_insurance"
+legs = 4
+min_leg_odds = -200
+max_stake = 25

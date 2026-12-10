@@ -14,6 +14,8 @@ class Settings:
     cache_dir: Path
     # The key for The Odds API. It is a secret, so it is left out of the settings' repr.
     odds_api_key: str | None = field(default=None, repr=False)
+    # The promotions the owner has entered. They describe real accounts, so git ignores it.
+    promos_file: Path = Path("promos.toml")
 
 
 def read_env_file(path: Path) -> dict[str, str]:
@@ -51,8 +53,10 @@ def load_settings(
     environ = os.environ if environ is None else environ
     values = {**read_env_file(env_file or Path(".env")), **environ}
     cache_dir = values.get("SPORTS_TOOLS_CACHE_DIR")
+    promos_file = values.get("SPORTS_TOOLS_PROMOS_FILE")
     return Settings(
         sleeper_username=values.get("SLEEPER_USERNAME") or None,
         cache_dir=Path(cache_dir) if cache_dir else default_cache_dir(environ),
         odds_api_key=values.get("ODDS_API_KEY") or None,
+        promos_file=Path(promos_file) if promos_file else Path("promos.toml"),
     )
