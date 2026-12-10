@@ -72,17 +72,17 @@ Every start/sit call carries a percentage, so it needs a definition that can be 
 
 Sizes are rough, for part-time work: S is a few days, M is one to two weeks, L is several weeks.
 
-| # | Phase | Size | Done when |
-|---|-------|------|-----------|
-| 0 | Foundations and decisions | S | Template initialized, projection source and odds provider chosen, unchecked facts confirmed |
-| 1 | Sleeper connection | S | One command lists every league and current lineup for a username |
-| 2 | Start/sit engine | M | A weekly report per league gives the recommended lineup with a confidence for each call |
-| 3 | Waiver wire | S | Each league gets ranked pickups with a drop for each, or "no move this week" |
-| 4 | Web app | L | The same reports are usable from a phone browser and install to the home screen |
-| 5 | Odds and promotion maximizer | M | Each active promotion gets a recommended play and its expected value in dollars |
-| 6 | Smart bets and tracking | M | A list of bets priced better than fair value, with stakes, and a log that scores past bets |
-| 7 | Model quality | L | Confidence figures are calibrated against past seasons and the results are published in the app |
-| 8 | Extras | — | See "Other features worth building" |
+| # | Phase | Size | Done when | Issue |
+|---|-------|------|-----------|-------|
+| 0 | Foundations and decisions | S | Template initialized, projection source and odds provider chosen, unchecked facts confirmed | [#2](https://github.com/JustinGOrefice/Sports-Tools/issues/2) |
+| 1 | Sleeper connection | S | One command lists every league and current lineup for a username | [#3](https://github.com/JustinGOrefice/Sports-Tools/issues/3) |
+| 2 | Start/sit engine | M | A weekly report per league gives the recommended lineup with a confidence for each call | [#4](https://github.com/JustinGOrefice/Sports-Tools/issues/4) |
+| 3 | Waiver wire | S | Each league gets ranked pickups with a drop for each, or "no move this week" | [#5](https://github.com/JustinGOrefice/Sports-Tools/issues/5) |
+| 4 | Web app | L | The same reports are usable from a phone browser and install to the home screen | [#6](https://github.com/JustinGOrefice/Sports-Tools/issues/6) |
+| 5 | Odds and promotion maximizer | M | Each active promotion gets a recommended play and its expected value in dollars | [#7](https://github.com/JustinGOrefice/Sports-Tools/issues/7) |
+| 6 | Smart bets and tracking | M | A list of bets priced better than fair value, with stakes, and a log that scores past bets | [#8](https://github.com/JustinGOrefice/Sports-Tools/issues/8) |
+| 7 | Model quality | L | Confidence figures are calibrated against past seasons and the results are published in the app | [#9](https://github.com/JustinGOrefice/Sports-Tools/issues/9) |
+| 8 | Extras | — | See "Other features worth building" | [#10](https://github.com/JustinGOrefice/Sports-Tools/issues/10) |
 
 Phases 1 to 3 build on each other. Phases 5 and 6 depend only on Phase 0, so they can start
 whenever betting is more useful than fantasy work.
@@ -136,6 +136,7 @@ whenever betting is more useful than fantasy work.
   a PWA.
 - Screens: an all-leagues dashboard, a league page with lineup and waivers, and settings.
 - Data starts in SQLite and moves to Postgres only if the tool gains more users.
+- A login protects the deployed app, since it will hold the bet log and bankroll.
 - Scheduled jobs refresh players and projections. A weekly digest and a pre-kickoff alert go
   out by email or web push.
 - Hosting starts on a free tier. Scheduled jobs can run from GitHub Actions until alerts need
@@ -202,7 +203,9 @@ estimates. Promotions are the more reliable source of value, which is why Phase 
 
 ## Other features worth building
 
-In rough order of value for the effort:
+These are tracked together in
+[#10](https://github.com/JustinGOrefice/Sports-Tools/issues/10) until each is picked up. In
+rough order of value for the effort:
 
 1. **Lineup alerts.** A starter ruled out before kickoff, a player on bye or an empty slot.
 2. **Matchup win probability and playoff odds.** Simulating the week and the rest of the season
@@ -212,6 +215,8 @@ In rough order of value for the effort:
 4. **Exposure view.** How much rides on one player or one game across every league and every
    open bet.
 5. **Trade analyzer.** Rest-of-season value for both sides, set against each roster's needs.
+   It builds on the player values in
+   [#1](https://github.com/JustinGOrefice/Sports-Tools/issues/1).
 6. **Draft assistant.** Sleeper's API exposes draft picks as they happen.
 7. **Weekly brief in plain language.** A short written summary of each league's calls,
    generated with the Claude API.
