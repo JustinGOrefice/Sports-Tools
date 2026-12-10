@@ -1,6 +1,6 @@
 """The promos command, run against a stand-in for The Odds API with made-up prices."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -17,6 +17,7 @@ from tests.odds.fakes import (
     FakeOddsApi,
     book_json,
     event_json,
+    market_json,
     moneyline_json,
     spreads_json,
     standard_odds_api,
@@ -112,6 +113,58 @@ def test_promos_recommends_a_play_for_each_active_promotion(
         "Prices come from The Odds API, which reported 497 credits left this month at "
         "Thu Dec 10, 4:00 PM EST."
     )
+
+
+def test_promos_shows_times_across_a_clock_change_in_eastern_time(
+    odds_api: FakeOddsApi,
+    settings: Settings,
+    promos: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # The local time carries a fixed offset, as the real clock's does. The clocks go back
+    # on Sunday 1 November 2026, between this Saturday and the game.
+    saturday = datetime(2026, 10, 31, 16, 0, tzinfo=timezone(timedelta(hours=-4), "EDT"))
+    monkeypatch.setattr(cli, "current_time", lambda: saturday)
+    odds_api.now = saturday.timestamp()
+    prices = [
+        {"name": "Kansas City Chiefs", "price": 1.5},
+        {"name": "Dallas Cowboys", "price": 2.7},
+    ]
+    seen = "2026-10-31T19:00:00Z"
+    odds_api.routes[ODDS_PATH] = [
+        event_json(
+            commence_time="2026-11-01T18:00:00Z",
+            bookmakers=[
+                book_json("fanduel", "FanDuel", [market_json("h2h", prices, last_update=seen)]),
+                book_json(
+                    "draftkings", "DraftKings", [market_json("h2h", prices, last_update=seen)]
+                ),
+            ],
+        )
+    ]
+    promos.write_text(BONUS_BET.replace("2026-12-20", "2026-11-08"), encoding="utf-8")
+
+    assert main(["promos"], settings=settings, odds=odds_api.client()) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "Promotions at Sat Oct 31, 4:00 PM EDT"
+    assert lines[3] == "  Expires Sun Nov 8, 11:59 PM EST"
+    assert lines[7] == "      Dallas Cowboys at Kansas City Chiefs, Sun Nov 1, 1:00 PM EST"
+
+    assert main(["promos", "--list"], settings=settings) == 0
+
+    assert capsys.readouterr().out.splitlines()[1] == "  Expires Sun Nov 8, 11:59 PM EST"
+
+
+def test_promos_shows_eastern_time_whatever_zone_the_computer_is_in(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "current_time", lambda: NOW.astimezone(UTC))
+
+    assert main(["promos", "--list"], settings=settings) == 0
+
+    assert capsys.readouterr().out.splitlines()[1] == "  Expires Sun Dec 20, 11:59 PM EST"
 
 
 def test_promos_asks_only_for_the_markets_and_books_it_needs(

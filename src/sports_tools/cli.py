@@ -16,7 +16,12 @@ from sports_tools.odds.consensus import CONSENSUS_BOOKS
 from sports_tools.projections.models import Dataset
 from sports_tools.projections.nflverse import ATTRIBUTION, NflverseError, load_dataset
 from sports_tools.projections.outlook import PlayerOutlook, Projector
-from sports_tools.promos.models import AnyPromotion, PromoFileError, load_promotions
+from sports_tools.promos.models import (
+    PENNSYLVANIA,
+    AnyPromotion,
+    PromoFileError,
+    load_promotions,
+)
 from sports_tools.promos.optimizer import recommend
 from sports_tools.promos.report import PromoReport, render_list
 from sports_tools.promos.report import render_text as render_promos
@@ -435,7 +440,9 @@ def show_promos(
 
 def run_promos(args: argparse.Namespace, settings: Settings, odds: OddsSource | None) -> int:
     """The promos command. It needs no Sleeper account, and no API key until prices are read."""
-    now = current_time()
+    # Times are shown in Eastern time, which the owner's books use. The local time comes
+    # with a fixed offset, which would put a kickoff after a clock change an hour out.
+    now = current_time().astimezone(PENNSYLVANIA)
     try:
         promotions = load_promotions(args.file or settings.promos_file)
         if args.list:

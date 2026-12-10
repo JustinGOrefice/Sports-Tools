@@ -204,7 +204,7 @@ Sunday bonus bet: FanDuel bonus bet of $25.00
   credit, and a promotion's own terms still decide what qualifies. Read them before you bet.
 
 The tool only reports. You place every bet yourself, and prices move, so check the price
-at the book first.
+at the book first. Every time is shown in Eastern time.
 
 ## Odds
 
