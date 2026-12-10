@@ -192,7 +192,8 @@ class Outline(HTMLParser):
             self.open.append(tag)
 
     def handle_endtag(self, tag: str) -> None:
-        assert self.open.pop() == tag
+        innermost = self.open.pop()
+        assert innermost == tag
 
     def handle_data(self, data: str) -> None:
         self.text.append(data)
