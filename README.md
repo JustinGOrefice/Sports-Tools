@@ -5,7 +5,8 @@ A personal fantasy football and sports betting assistant: start/sit and waiver c
 So far it reads your Sleeper leagues, projects each of your players' points under each
 league's scoring, recommends who to start, with a confidence for each call, and ranks the
 free agents worth picking up, with a drop for each. It also values the sportsbook promotions
-you enter and picks the best play for each. The rest of the betting tools are still to come.
+you enter and picks the best play for each, and keeps a log of your bets with their return
+and closing-line value. The rest of the betting tools are still to come.
 [ROADMAP.md](ROADMAP.md) has the plan, the
 phases and the legal and compliance rules that all work here follows.
 
@@ -25,6 +26,7 @@ uv run sports-tools start-sit     # who to start in each league, and what to cha
 uv run sports-tools waivers       # the free agents worth picking up, and who to drop
 uv run sports-tools promos        # the best play for each sportsbook promotion you have
 uv run sports-tools smart-bets    # the prices at your books that beat the fair price
+uv run sports-tools bets report   # the return and closing-line value of the bets you log
 uv run sports-tools backtest      # how the projections and the confidence figures did on past weeks
 ```
 
@@ -252,6 +254,82 @@ The tool only reports. You place every bet yourself, and prices move, so check t
 at the book first. Bet only what you can afford to lose: 1-800-GAMBLER is free and
 confidential.
 
+## Bet log
+
+`sports-tools bets` keeps a log of the bets you place, and reports on it. You enter each
+bet yourself after placing it; the tool never reads a sportsbook account.
+
+```bash
+uv run sports-tools bets add --book fanduel --game chiefs --market spreads \
+    --pick chiefs --point -6.5 --odds -110 --stake 20     # log a bet you placed
+uv run sports-tools bets import ~/Documents/my-bets.csv   # or add a whole file of them
+uv run sports-tools bets list                             # every bet, newest first
+uv run sports-tools bets close                            # read closing prices before kickoff
+uv run sports-tools bets settle 1 won                     # record how bet 1 ended
+uv run sports-tools bets report                           # return and closing-line value
+uv run sports-tools bets summary --year 2026              # a year's winnings and losses
+uv run sports-tools bets bankroll                         # your rules, and what they allow now
+```
+
+The log is `bets.csv`, a plain CSV file that opens in a spreadsheet. It holds your real
+bets, so git ignores it. [bets.example.csv](bets.example.csv) shows the columns with
+made-up bets, and a file to import needs only `placed`, `book`, `event`, `market`,
+`selection`, `odds` and `stake`. `--file` reads another log, and `SPORTS_TOOLS_BETS_FILE`
+changes the default. A bet imported twice is added once. Git ignores only `bets.csv` and
+`bankroll.toml`, so keep any other file of real bets outside the repository.
+
+- **Adding a bet.** `--game` takes part of a team's name and looks the game up at The Odds
+  API, which is free, so the bet can be given a closing price later. It finds the team's
+  first listed game. When you log a bet later than you placed it, pass `--placed` and the
+  day of the game, as in `--kickoff 2026-12-13`: a game that has ended is no longer
+  listed, so the tool will not guess. A bet placed in play, or on a game that has ended,
+  is logged with `--event`. `--event "Cowboys at Chiefs"` logs the game in your own words
+  without a lookup or a key, and takes the game's start in `--kickoff`. `--market` is `h2h`
+  for a moneyline, `spreads`, `totals`, or any other name, such as `parlay`. A spread or
+  a total on a looked-up game needs its line in `--point`. Odds are American, and
+  `--bonus-bet` marks a stake that was a bonus bet.
+- **Settling.** The result is `won`, `lost`, `push`, `void` or `cash_out`. What the bet paid
+  is worked out from the odds unless `--payout` gives it, which a cash-out needs.
+- **Closing-line value.** `bets close` reads the price at your own book for each open bet
+  whose game kicks off within the hour, and the fair chance across the books at that
+  moment. It costs one credit for each kind of market, reads nothing when no game is
+  about to start, and has to be run by you before kickoff: The Odds API sells past prices
+  on paid plans only. Run it again nearer kickoff and the later price replaces the
+  earlier one. The report then shows how often your price beat the close, which says
+  whether your picks beat the market long before the win-loss record means anything.
+  Parlays, props, bets logged with `--event` and a spread or total with no line get no
+  closing price.
+- **Return.** Profit as a share of your own money staked on settled bets, overall and at
+  each book. A bonus bet's stake is not your money, so it is not counted as staked.
+- **Year-end summary.** The winnings, losses and net of the bets that settled in a year,
+  overall and at each book, to keep with your tax records. It reports totals from the log
+  and does not calculate tax. It is only as complete as the log, so check it against each
+  book's own account history.
+
+### Bankroll rules
+
+Set a budget, a maximum stake and a loss limit once, in `bankroll.toml`, which git ignores
+too:
+
+```bash
+cp bankroll.example.toml bankroll.toml    # then set your own three figures
+uv run sports-tools bets bankroll
+```
+
+```toml
+budget = 500          # the money set aside for betting
+max_stake = 25        # the most to put on one bet
+loss_limit = 100      # the most to lose in one loss_period
+loss_period = "month" # or "week", which runs Tuesday to Monday, or "year"
+```
+
+The bankroll moves with the log: settled bets add to it or take from it, and your own
+money on open bets is held back. The same open stakes count against the loss limit until
+they settle. `bets bankroll` shows the most the rules allow on a new bet, which is zero
+once the budget is spent or the loss limit is reached, and `bets add` says so when a stake
+you logged was over the rules. The tool never suggests a stake beyond them. If gambling is
+a problem for you or someone you know, call 1-800-GAMBLER (1-800-426-2537).
+
 ## Backtest
 
 `sports-tools backtest` replays past weeks to check the projections and the confidence
@@ -379,6 +457,7 @@ src/sports_tools/   the package
   odds/             odds maths, the client for The Odds API and the consensus fair chance
   promos/           promotion types, their valuation, the best-play search and the report
   smart_bets/       the prices that beat the fair price, their stakes and the list
+  bets/             the bet log, closing-line value, bankroll rules and the year-end summary
   backtest/         past weeks replayed to grade the projections and the confidence figures
 tests/              pytest tests
 scripts/            maintenance scripts

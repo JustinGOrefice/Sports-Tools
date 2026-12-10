@@ -111,3 +111,25 @@ def test_the_promotions_file_can_be_moved(tmp_path: Path) -> None:
     settings = load_settings({"SPORTS_TOOLS_PROMOS_FILE": str(tmp_path / "mine.toml")}, tmp_path)
 
     assert settings.promos_file == tmp_path / "mine.toml"
+
+
+def test_the_bet_log_and_the_bankroll_rules_default_to_the_working_directory(
+    tmp_path: Path,
+) -> None:
+    settings = load_settings({}, tmp_path / ".env")
+
+    assert settings.bets_file == Path("bets.csv")
+    assert settings.bankroll_file == Path("bankroll.toml")
+
+
+def test_the_bet_log_and_the_bankroll_rules_can_be_moved(tmp_path: Path) -> None:
+    settings = load_settings(
+        {
+            "SPORTS_TOOLS_BETS_FILE": str(tmp_path / "log.csv"),
+            "SPORTS_TOOLS_BANKROLL_FILE": str(tmp_path / "rules.toml"),
+        },
+        tmp_path / ".env",
+    )
+
+    assert settings.bets_file == tmp_path / "log.csv"
+    assert settings.bankroll_file == tmp_path / "rules.toml"

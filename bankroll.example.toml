@@ -1,0 +1,23 @@
+# Bankroll rules, set once. Copy this file to bankroll.toml, which git ignores, and
+# replace these made-up figures with your own. Then run: uv run sports-tools bets bankroll
+#
+# The tool never suggests a stake beyond these rules. Every amount is in dollars.
+
+# The money you have set aside for betting. Settled bets add their winnings to it and
+# take their losses from it, and the money on open bets is held back from it.
+budget = 500
+
+# The most to put on any one bet.
+max_stake = 25
+
+# The most to lose in one period. Once it is lost, no stake is suggested until the next
+# period starts. Money on open bets counts as if it were already lost.
+loss_limit = 100
+
+# The period the loss limit covers: "week" (Tuesday to Monday, so one NFL week falls
+# inside it), "month" or "year". The default is "month".
+loss_period = "month"
+
+# The day the budget was set. Bets placed before it are left out of the sums. Leave it
+# out to count every bet in the log.
+# since = 2030-01-01

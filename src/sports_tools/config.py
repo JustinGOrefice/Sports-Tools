@@ -16,6 +16,9 @@ class Settings:
     odds_api_key: str | None = field(default=None, repr=False)
     # The promotions the owner has entered. They describe real accounts, so git ignores it.
     promos_file: Path = Path("promos.toml")
+    # The owner's bet log and bankroll rules. Both are real, so git ignores them too.
+    bets_file: Path = Path("bets.csv")
+    bankroll_file: Path = Path("bankroll.toml")
 
 
 def read_env_file(path: Path) -> dict[str, str]:
@@ -54,9 +57,13 @@ def load_settings(
     values = {**read_env_file(env_file or Path(".env")), **environ}
     cache_dir = values.get("SPORTS_TOOLS_CACHE_DIR")
     promos_file = values.get("SPORTS_TOOLS_PROMOS_FILE")
+    bets_file = values.get("SPORTS_TOOLS_BETS_FILE")
+    bankroll_file = values.get("SPORTS_TOOLS_BANKROLL_FILE")
     return Settings(
         sleeper_username=values.get("SLEEPER_USERNAME") or None,
         cache_dir=Path(cache_dir) if cache_dir else default_cache_dir(environ),
         odds_api_key=values.get("ODDS_API_KEY") or None,
         promos_file=Path(promos_file) if promos_file else Path("promos.toml"),
+        bets_file=Path(bets_file) if bets_file else Path("bets.csv"),
+        bankroll_file=Path(bankroll_file) if bankroll_file else Path("bankroll.toml"),
     )
