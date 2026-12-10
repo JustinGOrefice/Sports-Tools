@@ -3,12 +3,14 @@
 import argparse
 import math
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 from sports_tools import __version__
+from sports_tools.bets import commands as bets
 from sports_tools.config import Settings, load_settings
 from sports_tools.lineup.advice import advise
 from sports_tools.lineup.report import Report, TeamAdvice, render_html, render_text
@@ -149,6 +151,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="read prices again, which costs credits, instead of reusing recent ones",
     )
     add_smart_bets_command(commands)
+    bets.add_parser(commands)
     return parser
 
 
@@ -582,6 +585,32 @@ def run_smart_bets(args: argparse.Namespace, settings: Settings, odds: OddsSourc
         return 1
 
 
+@contextmanager
+def odds_source(
+    settings: Settings, odds: OddsSource | None, refresh: bool = False
+) -> Iterator[OddsSource]:
+    """The odds provider: the one given, which tests pass in, or The Odds API."""
+    if odds is not None:
+        yield odds
+        return
+    with TheOddsApiClient(
+        settings.odds_api_key, cache=FileCache(settings.cache_dir), refresh=refresh
+    ) as source:
+        yield source
+
+
+def run_bets(args: argparse.Namespace, settings: Settings, odds: OddsSource | None) -> int:
+    """The bets commands. They need no Sleeper account, and a key only to read prices."""
+    now = current_time().astimezone(PENNSYLVANIA)
+    refresh = getattr(args, "refresh", False)
+    try:
+        print(bets.run(args, settings, now, lambda: odds_source(settings, odds, refresh)))
+    except (bets.BetsError, OddsError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -597,6 +626,8 @@ def main(
         return run_promos(args, settings, odds)
     if args.command == "smart-bets":
         return run_smart_bets(args, settings, odds)
+    if args.command == "bets":
+        return run_bets(args, settings, odds)
     owns_client = client is None
     if client is None:
         client = SleeperClient(cache=FileCache(settings.cache_dir), refresh=args.refresh)

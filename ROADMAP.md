@@ -419,6 +419,38 @@ Left out so far: player props and other markets that are read one game at a time
 chance of a push on a whole-number line, and the loss limit, which needs the bet log. The
 command has only been run against synthetic prices.
 
+The bet log was built on 2026-12-10 in `src/sports_tools/bets/`, with `sports-tools bets`
+to keep it:
+
+- The log is `bets.csv`, which git ignores; `bets.example.csv` holds made-up bets. Bets are
+  added one at a time or imported from a CSV file, and settled by hand. Nothing reads a
+  sportsbook account.
+- `bets close` reads the closing price at the owner's own book for open bets about to kick
+  off, and the consensus fair chance at that moment. `bets report` gives the return on
+  settled bets and how the prices taken compare with the close.
+- The bankroll rules are a budget, a maximum stake and a loss limit for a week, a month or
+  a year, in `bankroll.toml`, which git ignores. `bets/bankroll.py` works out where the
+  bankroll stands from the log and cuts a stake down to what the rules allow. The output
+  names 1-800-GAMBLER and the Gaming Control Board's help page.
+- `bets summary` gives a year's winnings, losses and net, overall and by book. It
+  calculates no tax.
+
+The tax records the log supports were read on 2026-12-10, for the Phase 6 checks in
+[#11](https://github.com/JustinGOrefice/Sports-Tools/issues/11). The IRS says all gambling
+winnings are reportable and that losses can be deducted only by a taxpayer who itemizes,
+keeps "an accurate diary or similar record" and does not claim more than the winnings;
+Publication 529 adds that from 2026 the deduction is limited to 90% of losses, and that
+the record should show the date and type of each wager, where it was made and the amount
+won or lost, backed by statements from the establishment. Pennsylvania taxes a resident's
+winnings from every source, lets the cost of wagers be deducted from winnings of the same
+year, and asks for detailed records of those costs. The log holds each of those fields.
+None of this is tax advice, and the books' own statements remain the supporting proof.
+
+Left out so far: the smart bets command does not read the bankroll rules yet, so its
+stakes are not held to the loss limit; closing prices are read only when the owner runs
+the command; and props, parlays and bets logged in the owner's own words get no closing
+price. The commands have only been run against synthetic prices and made-up bets.
+
 ### Phase 7: Model quality
 
 - A backtest harness replays past seasons from nflverse data.
@@ -676,6 +708,10 @@ When to move a service off its free tier:
 - [58 Pa. Code § 1408a.4](https://regulations.justia.com/states/pennsylvania/title-58/part-vii/subpart-q/chapter-1408a/section-1408a-4)
 - [Pennsylvania Department of Revenue on gambling and lottery winnings](https://www.pa.gov/agencies/revenue/forms-and-publications/pa-personal-income-tax-guide/gambling-and-lottery-winnings)
 - [Kiplinger on the federal limit on gambling loss deductions](https://www.kiplinger.com/taxes/new-gambling-loss-deduction-limit)
+- [IRS Topic 419, gambling income and losses](https://www.irs.gov/taxtopics/tc419) and
+  [IRS Publication 529](https://www.irs.gov/pub/irs-pdf/p529.pdf), for the records a
+  deduction of losses needs
+- [Pennsylvania Gaming Control Board help for problem gambling](https://responsibleplay.pa.gov/get-gambling-addiction-help/)
 - [DraftKings Sportsbook terms of use](https://sportsbook.draftkings.com/legal/us-terms-of-use)
   and its [Pennsylvania terms](https://sportsbook.draftkings.com/legal/pa-terms-of-use),
   which the owner read

@@ -40,3 +40,9 @@ Thumbs.db
 
 # Your own sportsbook promotions (promos.example.toml is the committed template)
 promos.toml
+
+# Your own bet log and bankroll rules (bets.example.csv and bankroll.example.toml are
+# the committed templates)
+bets.csv
+bets.csv.*
+bankroll.toml
