@@ -269,8 +269,10 @@ def _closing(bets: Sequence[Bet]) -> list[str]:
     if not total.bets:
         return [
             "Closing-line value",
-            "  No bet has a closing price yet. Run `sports-tools bets close` within an hour "
-            "of kickoff to read them.",
+            (
+                "  No bet has a closing price yet. Run `sports-tools bets close` within an "
+                "hour of kickoff to read them."
+            ),
         ]
     seen = ""
     if total.timed:

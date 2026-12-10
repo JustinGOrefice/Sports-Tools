@@ -175,4 +175,4 @@ def test_bets_from_before_the_budget_was_set_are_left_out() -> None:
 
 def test_the_helpline_names_the_number_and_pennsylvania_s_page() -> None:
     assert "1-800-GAMBLER (1-800-426-2537)" in HELPLINE
-    assert "https://responsibleplay.pa.gov/" in HELPLINE
+    assert HELPLINE.split()[-1] == "https://responsibleplay.pa.gov/get-gambling-addiction-help/"

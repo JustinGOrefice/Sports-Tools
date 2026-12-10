@@ -152,26 +152,28 @@ def add_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) ->
 def run(args: argparse.Namespace, settings: Settings, now: datetime, odds: OpenOdds) -> str:
     """Run one `bets` command and return what it has to say."""
     path: Path = args.file or settings.bets_file
-    match args.action:
-        case "add":
-            text = _add(args, path, settings, now, odds)
-        case "import":
-            text = _import(args.csv, path)
-        case "list":
-            bets = read_log(path)
-            text = render_list([bet for bet in bets if bet.is_open or not args.open], now)
-        case "settle":
-            text = _settle(args, path, now)
-        case "close":
-            text = _close(args, path, now, odds)
-        case "report":
-            text = render_report(read_log(path), now)
-        case "summary":
-            text = render_summary(summarize(read_log(path), args.year or now.year), now)
-        case _:  # bankroll, the only command left
-            rules = load_rules(args.rules or settings.bankroll_file)
-            text = render_bankroll(standing(rules, read_log(path, missing_ok=True), now), now)
-    return text
+    changes: dict[str, Callable[[], str]] = {
+        "add": lambda: _add(args, path, settings, now, odds),
+        "import": lambda: _import(args.csv, path),
+        "settle": lambda: _settle(args, path, now),
+        "close": lambda: _close(args, path, now, odds),
+    }
+    if args.action in changes:
+        return changes[args.action]()
+    return _show(args, path, settings, now)
+
+
+def _show(args: argparse.Namespace, path: Path, settings: Settings, now: datetime) -> str:
+    """The commands that only read the log: list, report, summary and bankroll."""
+    if args.action == "bankroll":
+        rules = load_rules(args.rules or settings.bankroll_file)
+        return render_bankroll(standing(rules, read_log(path, missing_ok=True), now), now)
+    bets = read_log(path)
+    if args.action == "list":
+        return render_list([bet for bet in bets if bet.is_open or not args.open], now)
+    if args.action == "summary":
+        return render_summary(summarize(bets, args.year or now.year), now)
+    return render_report(bets, now)
 
 
 def find_game(events: Sequence[Event], team: str, now: datetime) -> Event:
