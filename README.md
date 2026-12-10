@@ -4,7 +4,8 @@ A personal fantasy football and sports betting assistant: start/sit and waiver c
 
 So far it reads your Sleeper leagues, projects each of your players' points under each
 league's scoring, recommends who to start, with a confidence for each call, and ranks the
-free agents worth picking up, with a drop for each. The betting tools are still to come.
+free agents worth picking up, with a drop for each. It also values the sportsbook promotions
+you enter and picks the best play for each. The rest of the betting tools are still to come.
 [ROADMAP.md](ROADMAP.md) has the plan, the
 phases and the legal and compliance rules that all work here follows.
 
@@ -22,6 +23,7 @@ uv run sports-tools lineup    # your current lineup and bench in every league
 uv run sports-tools projections   # projected points this week for each of your players
 uv run sports-tools start-sit     # who to start in each league, and what to change
 uv run sports-tools waivers       # the free agents worth picking up, and who to drop
+uv run sports-tools promos        # the best play for each sportsbook promotion you have
 ```
 
 `--league <id or part of the name>` shows one league, `--season 2025` looks at another
@@ -160,10 +162,53 @@ Synthetic League (2026), week 15: Synthetic Squad
 
 `--html FILE` writes the same page as `start-sit --html`. The trending data is Sleeper's.
 
+## Promotions
+
+`sports-tools promos` values each promotion you hold at FanDuel or DraftKings and picks the
+bet that makes the most of it. You enter your promotions in `promos.toml`:
+
+```bash
+cp promos.example.toml promos.toml    # then replace the examples with your own
+uv run sports-tools promos --list     # check the file; reads no prices and needs no key
+uv run sports-tools promos            # the best play for each promotion
+```
+
+`promos.toml` is ignored by git. `--file` reads another file, and `SPORTS_TOOLS_PROMOS_FILE`
+changes the default. With made-up prices:
+
+```
+Sunday bonus bet: FanDuel bonus bet of $25.00
+  Expires Sun Dec 20, 11:59 PM EST
+  Best play:
+    Dallas Cowboys moneyline +180 at FanDuel
+      Dallas Cowboys at Kansas City Chiefs, Sun Dec 13, 1:00 PM EST
+      Fair chance 34.4% from 2 books. Price seen 6 h 0 min ago.
+    Stake: the whole $25.00 bonus bet
+    Expected value: $15.47, which is 62% of its face value
+  With a hedge, on the same bet:
+    Hedge: $30.00 on Kansas City Chiefs moneyline -200 at DraftKings. Price seen 6 h 0 min ago.
+    Locks in $15.00: $15.00 if the first bet wins, $15.00 if the hedge wins.
+```
+
+- **Kinds.** Bonus bets, profit boosts, no-sweat bets, deposit matches, bet-and-get offers,
+  parlay boosts and parlay insurance. `promos.example.toml` shows the settings for each.
+- **Fair chance** is the average, across up to ten books that show the same line, of each
+  book's prices with its margin removed. **Expected value** is what the promotion is worth
+  on average at that chance. Both are estimates.
+- **Best play** has the highest expected value. **With a hedge** has the most profit that
+  is locked in by betting the other side at your other book, and it can be a different
+  bet. Parlays get no hedge.
+- A bonus bet you would win from a promotion counts at 70% of its face value unless the
+  promotion sets `bonus_bet_value`.
+- Only moneylines, spreads and totals are priced, each market a promotion needs costs one
+  credit, and a promotion's own terms still decide what qualifies. Read them before you bet.
+
+The tool only reports. You place every bet yourself, and prices move, so check the price
+at the book first. Every time is shown in Eastern time.
+
 ## Odds
 
-The betting tools are not built yet. `src/sports_tools/odds/` holds the two pieces they
-will stand on, and no command uses them so far:
+`src/sports_tools/odds/` holds the two pieces the promotions command stands on:
 
 - **Odds maths.** Conversion between American and decimal prices, a book's margin and the
   fair price with the margin removed, expected value, hedges, arbitrage and Kelly staking.
@@ -219,7 +264,8 @@ src/sports_tools/   the package
   projections/      past results from nflverse, the baseline projection and its spread
   lineup/           the lineup optimizer, the confidence in each call and the report
   waivers/          the free-agent pool, the ranked targets with drops and bids
-  odds/             odds maths, and the client for The Odds API
+  odds/             odds maths, the client for The Odds API and the consensus fair chance
+  promos/           promotion types, their valuation, the best-play search and the report
 tests/              pytest tests
 scripts/            maintenance scripts
 .github/            CI workflows, Dependabot, issue and PR templates, rulesets

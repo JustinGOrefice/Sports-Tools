@@ -101,3 +101,13 @@ def test_the_odds_api_key_is_read_and_kept_out_of_the_repr(tmp_path: Path) -> No
 def test_the_odds_api_key_is_optional(tmp_path: Path) -> None:
     assert load_settings({}, tmp_path / "absent.env").odds_api_key is None
     assert load_settings({"ODDS_API_KEY": ""}, tmp_path / "absent.env").odds_api_key is None
+
+
+def test_the_promotions_file_defaults_to_the_working_directory(tmp_path: Path) -> None:
+    assert load_settings({}, tmp_path / ".env").promos_file == Path("promos.toml")
+
+
+def test_the_promotions_file_can_be_moved(tmp_path: Path) -> None:
+    settings = load_settings({"SPORTS_TOOLS_PROMOS_FILE": str(tmp_path / "mine.toml")}, tmp_path)
+
+    assert settings.promos_file == tmp_path / "mine.toml"

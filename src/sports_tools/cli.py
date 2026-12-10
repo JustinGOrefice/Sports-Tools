@@ -11,9 +11,20 @@ from sports_tools import __version__
 from sports_tools.config import Settings, load_settings
 from sports_tools.lineup.advice import advise
 from sports_tools.lineup.report import Report, TeamAdvice, render_html, render_text
+from sports_tools.odds import OddsError, OddsSource, TheOddsApiClient
+from sports_tools.odds.consensus import CONSENSUS_BOOKS
 from sports_tools.projections.models import Dataset
 from sports_tools.projections.nflverse import ATTRIBUTION, NflverseError, load_dataset
 from sports_tools.projections.outlook import PlayerOutlook, Projector
+from sports_tools.promos.models import (
+    PENNSYLVANIA,
+    AnyPromotion,
+    PromoFileError,
+    load_promotions,
+)
+from sports_tools.promos.optimizer import recommend
+from sports_tools.promos.report import PromoReport, render_list
+from sports_tools.promos.report import render_text as render_promos
 from sports_tools.sleeper import SleeperClient, SleeperError
 from sports_tools.sleeper.cache import FileCache
 from sports_tools.sleeper.lineup import (
@@ -105,6 +116,25 @@ def build_parser() -> argparse.ArgumentParser:
             "holds real league data, so keep it outside the repository or under reports/, "
             "which git ignores",
         )
+    promos = commands.add_parser(
+        "promos", help="recommend the best use of each sportsbook promotion you have entered"
+    )
+    promos.add_argument(
+        "--file",
+        type=Path,
+        metavar="FILE",
+        help="the promotions file (default: SPORTS_TOOLS_PROMOS_FILE, or promos.toml)",
+    )
+    promos.add_argument(
+        "--list",
+        action="store_true",
+        help="list the promotions in the file and stop, without reading any prices",
+    )
+    promos.add_argument(
+        "--refresh",
+        action="store_true",
+        help="read prices again, which costs credits, instead of reusing recent ones",
+    )
     return parser
 
 
@@ -384,16 +414,69 @@ def run(
     return 0
 
 
+def show_promos(
+    active: Sequence[AnyPromotion],
+    expired: Sequence[AnyPromotion],
+    source: OddsSource,
+    now: datetime,
+) -> int:
+    """Read the prices the active promotions need, and print the best use of each."""
+    events = {}
+    for sport in sorted({promotion.sport for promotion in active}):
+        # Each market costs a credit, so only the ones a promotion can use are asked for.
+        markets = sorted(
+            {
+                market
+                for promotion in active
+                if promotion.sport == sport
+                for market in promotion.markets
+            }
+        )
+        events[sport] = source.odds(sport, markets, CONSENSUS_BOOKS)
+    report = PromoReport(now, recommend(active, events, now), expired, source.usage())
+    print(render_promos(report))
+    return 0
+
+
+def run_promos(args: argparse.Namespace, settings: Settings, odds: OddsSource | None) -> int:
+    """The promos command. It needs no Sleeper account, and no API key until prices are read."""
+    # Times are shown in Eastern time, which the owner's books use. The local time comes
+    # with a fixed offset, which would put a kickoff after a clock change an hour out.
+    now = current_time().astimezone(PENNSYLVANIA)
+    try:
+        promotions = load_promotions(args.file or settings.promos_file)
+        if args.list:
+            print(render_list(promotions, now))
+            return 0
+        active = [promotion for promotion in promotions if promotion.active(now)]
+        expired = [promotion for promotion in promotions if not promotion.active(now)]
+        if not active:
+            print(render_promos(PromoReport(now, [], expired)))
+            return 0
+        if odds is not None:
+            return show_promos(active, expired, odds, now)
+        with TheOddsApiClient(
+            settings.odds_api_key, cache=FileCache(settings.cache_dir), refresh=args.refresh
+        ) as source:
+            return show_promos(active, expired, source, now)
+    except (PromoFileError, OddsError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
     settings: Settings | None = None,
     client: SleeperClient | None = None,
     dataset: Dataset | None = None,
+    odds: OddsSource | None = None,
 ) -> int:
-    """Run the command line. `settings`, `client` and `dataset` are for tests."""
+    """Run the command line. `settings`, `client`, `dataset` and `odds` are for tests."""
     args = build_parser().parse_args(argv)
     settings = settings or load_settings()
+    if args.command == "promos":
+        return run_promos(args, settings, odds)
     owns_client = client is None
     if client is None:
         client = SleeperClient(cache=FileCache(settings.cache_dir), refresh=args.refresh)
