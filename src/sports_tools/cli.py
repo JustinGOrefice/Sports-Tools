@@ -1,8 +1,9 @@
 """Command-line entry point."""
 
 import argparse
+import math
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,6 +14,8 @@ from sports_tools.lineup.advice import advise
 from sports_tools.lineup.report import Report, TeamAdvice, render_html, render_text
 from sports_tools.odds import OddsError, OddsSource, TheOddsApiClient
 from sports_tools.odds.consensus import CONSENSUS_BOOKS
+from sports_tools.odds.models import FEATURED_MARKETS
+from sports_tools.odds.the_odds_api import NFL
 from sports_tools.projections.models import Dataset
 from sports_tools.projections.nflverse import ATTRIBUTION, NflverseError, load_dataset
 from sports_tools.projections.outlook import PlayerOutlook, Projector
@@ -36,6 +39,16 @@ from sports_tools.sleeper.lineup import (
     select_leagues,
 )
 from sports_tools.sleeper.models import League, Player, User
+from sports_tools.smart_bets.finder import (
+    DEFAULT_KELLY_FRACTION,
+    DEFAULT_MAX_STAKE_SHARE,
+    DEFAULT_MIN_EDGE,
+    StakeLimits,
+    find_bets,
+    size_stakes,
+)
+from sports_tools.smart_bets.report import SmartBetReport
+from sports_tools.smart_bets.report import render_text as render_smart_bets
 from sports_tools.waivers import report as waiver_report
 from sports_tools.waivers.pool import budget_left, free_agents, open_spots
 from sports_tools.waivers.report import TeamWaivers, WaiverReport
@@ -135,6 +148,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="read prices again, which costs credits, instead of reusing recent ones",
     )
+    add_smart_bets_command(commands)
     return parser
 
 
@@ -464,6 +478,110 @@ def run_promos(args: argparse.Namespace, settings: Settings, odds: OddsSource | 
         return 1
 
 
+def amount(description: str, valid: Callable[[float], bool]) -> Callable[[str], float]:
+    """A reader for a number on the command line, which rejects one that is not `valid`."""
+
+    def read(text: str) -> float:
+        try:
+            value = float(text)
+        except ValueError:
+            value = math.nan
+        if not math.isfinite(value) or not valid(value):
+            raise argparse.ArgumentTypeError(f"{text!r} is not {description}")
+        return value
+
+    return read
+
+
+def add_smart_bets_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    smart_bets = commands.add_parser(
+        "smart-bets",
+        help="list the FanDuel and DraftKings prices that beat the fair price, with stakes",
+    )
+    smart_bets.add_argument(
+        "--bankroll",
+        type=amount("an amount above zero", lambda value: value > 0.0),
+        metavar="DOLLARS",
+        help="the money you have set aside for betting. With it, stakes are shown in dollars",
+    )
+    smart_bets.add_argument(
+        "--max-stake",
+        type=amount("an amount above zero", lambda value: value > 0.0),
+        metavar="DOLLARS",
+        help="the most to stake on one game "
+        f"(default: {DEFAULT_MAX_STAKE_SHARE * 100:g}%% of the bankroll)",
+    )
+    smart_bets.add_argument(
+        "--kelly",
+        type=amount("a fraction above 0 and at most 1", lambda value: 0.0 < value <= 1.0),
+        default=DEFAULT_KELLY_FRACTION,
+        metavar="FRACTION",
+        help="the fraction of the Kelly amount to stake (default: %(default)s)",
+    )
+    smart_bets.add_argument(
+        "--min-edge",
+        type=amount("a percentage of zero or more", lambda value: value >= 0.0),
+        default=DEFAULT_MIN_EDGE * 100.0,
+        metavar="PERCENT",
+        help="the smallest edge to list, as a percentage of the stake (default: %(default)g)",
+    )
+    smart_bets.add_argument(
+        "--sport",
+        default=NFL,
+        help="the sport to read, by its key at The Odds API (default: %(default)s)",
+    )
+    smart_bets.add_argument(
+        "--markets",
+        nargs="+",
+        choices=sorted(FEATURED_MARKETS),
+        default=sorted(FEATURED_MARKETS),
+        metavar="MARKET",
+        help="the markets to read, each of which costs a credit: %(choices)s (default: all)",
+    )
+    smart_bets.add_argument(
+        "--refresh",
+        action="store_true",
+        help="read prices again, which costs credits, instead of reusing recent ones",
+    )
+
+
+def show_smart_bets(
+    args: argparse.Namespace, limits: StakeLimits | None, source: OddsSource, now: datetime
+) -> int:
+    """Read the prices, and print the bets that beat the fair price."""
+    events = source.odds(args.sport, sorted(set(args.markets)), CONSENSUS_BOOKS)
+    min_edge = args.min_edge / 100.0
+    bets = find_bets(events, now, min_edge=min_edge)
+    if limits is not None:
+        bets = size_stakes(bets, limits, args.kelly)
+    games = sum(1 for event in events if event.books and not event.started(now))
+    report = SmartBetReport(now, bets, games, min_edge, args.kelly, limits, source.usage())
+    print(render_smart_bets(report))
+    return 0
+
+
+def run_smart_bets(args: argparse.Namespace, settings: Settings, odds: OddsSource | None) -> int:
+    """The smart-bets command. It needs an API key for The Odds API and no Sleeper account."""
+    if args.max_stake is not None and args.bankroll is None:
+        print("error: --max-stake needs --bankroll, which a stake is a share of.", file=sys.stderr)
+        return 2
+    limits = None
+    if args.bankroll is not None:
+        limits = StakeLimits.for_budget(args.bankroll, args.max_stake)
+    # Eastern time, as the promos command shows, and for the same reason.
+    now = current_time().astimezone(PENNSYLVANIA)
+    try:
+        if odds is not None:
+            return show_smart_bets(args, limits, odds, now)
+        with TheOddsApiClient(
+            settings.odds_api_key, cache=FileCache(settings.cache_dir), refresh=args.refresh
+        ) as source:
+            return show_smart_bets(args, limits, source, now)
+    except OddsError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -477,6 +595,8 @@ def main(
     settings = settings or load_settings()
     if args.command == "promos":
         return run_promos(args, settings, odds)
+    if args.command == "smart-bets":
+        return run_smart_bets(args, settings, odds)
     owns_client = client is None
     if client is None:
         client = SleeperClient(cache=FileCache(settings.cache_dir), refresh=args.refresh)

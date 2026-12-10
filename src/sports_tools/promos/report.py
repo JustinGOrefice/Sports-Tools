@@ -261,7 +261,7 @@ def _section(recommendation: Recommendation, now: datetime) -> str:
     return "\n".join(lines)
 
 
-def _usage(usage: Usage, zone: tzinfo | None) -> str:
+def usage_note(usage: Usage, zone: tzinfo | None) -> str:
     left = "an unknown number of" if usage.remaining is None else f"{usage.remaining:,}"
     return (
         f"Prices come from The Odds API, which reported {left} credits left this month "
@@ -282,7 +282,7 @@ def render_text(report: PromoReport) -> str:
     if report.recommendations:
         notes = list(NOTES)
         if report.usage is not None:
-            notes.append(_usage(report.usage, now.tzinfo))
+            notes.append(usage_note(report.usage, now.tzinfo))
         sections.append("\n".join(notes))
     return "\n\n".join(sections)
 

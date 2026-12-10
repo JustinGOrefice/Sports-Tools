@@ -110,7 +110,7 @@ Sizes are rough, for part-time work: S is a few days, M is one to two weeks, L i
 | 3 | Waiver wire | S | Each league gets ranked pickups with a drop for each, or "no move this week" | [#5](https://github.com/JustinGOrefice/Sports-Tools/issues/5) | In progress |
 | 4 | Web app | L | The same reports are usable from a phone browser and install to the home screen | [#6](https://github.com/JustinGOrefice/Sports-Tools/issues/6) | |
 | 5 | Odds and promotion maximizer | M | Each active promotion gets a recommended play and its expected value in dollars | [#7](https://github.com/JustinGOrefice/Sports-Tools/issues/7) | In progress |
-| 6 | Smart bets and tracking | M | A list of bets priced better than fair value, with stakes, and a log that scores past bets | [#8](https://github.com/JustinGOrefice/Sports-Tools/issues/8) | |
+| 6 | Smart bets and tracking | M | A list of bets priced better than fair value, with stakes, and a log that scores past bets | [#8](https://github.com/JustinGOrefice/Sports-Tools/issues/8) |In progress |
 | 7 | Model quality | L | Confidence figures are calibrated against past seasons and the results are published in the app | [#9](https://github.com/JustinGOrefice/Sports-Tools/issues/9) | |
 | 8 | Extras | — | See "Other features worth building" | [#10](https://github.com/JustinGOrefice/Sports-Tools/issues/10) | |
 
@@ -400,6 +400,25 @@ The command has only been run against synthetic prices.
 Most posted lines have a negative expected value, and the edges this phase finds are small
 estimates. Promotions are the more reliable source of value, which is why Phase 5 comes first.
 
+Built on 2026-12-10 in `src/sports_tools/smart_bets/`, with `sports-tools smart-bets` to
+show it:
+
+- The fair chance is the consensus the promotions use, from `odds/consensus.py`: up to ten
+  books, the owner's two among them, each with its margin removed by the power method. A
+  line counts only when at least four books price it.
+- Each outcome is listed once, at whichever of FanDuel and DraftKings pays more, when its
+  edge is 1% or more. The list is largest edge first, every price shows its age, and an
+  edge of 5% or more carries a warning, because it usually means a price is out of date.
+- A stake is a quarter of the Kelly amount. It is held to a `StakeLimits` of two plain
+  figures, a budget and a maximum stake, which the command takes from `--bankroll` and
+  `--max-stake` until the bankroll rules of the bet log supply them. Bets on one game
+  share one maximum stake, and the stakes of a list never pass the budget.
+- The output says that the edges are small estimates and names 1-800-GAMBLER.
+
+Left out so far: player props and other markets that are read one game at a time, the
+chance of a push on a whole-number line, and the loss limit, which needs the bet log. The
+command has only been run against synthetic prices.
+
 ### Phase 7: Model quality
 
 - A backtest harness replays past seasons from nflverse data.
@@ -457,6 +476,7 @@ src/sports_tools/
   waivers/       free-agent ranking, drop candidates, bid suggestions
   odds/          odds provider client and odds maths
   promos/        promotion types and the optimizer for each
+  smart_bets/    prices that beat the fair price, and the stake for each
   bets/          bet log, bankroll rules, closing-line value
   api/           FastAPI service
   cli.py
