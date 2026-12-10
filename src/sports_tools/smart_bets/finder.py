@@ -48,24 +48,30 @@ DEFAULT_MAX_STAKE_SHARE = 0.02
 SUSPECT_EDGE = 0.05
 
 # What held a stake below the fraction of the Kelly amount.
-Limit = Literal["max_stake", "game", "budget"]
+Limit = Literal["max_stake", "game", "budget", "loss_limit"]
 
 
 @dataclass(frozen=True)
 class StakeLimits:
-    """The two bankroll rules a stake is held to, in dollars.
+    """The bankroll rules a stake is held to, in dollars.
 
     `budget` is the money set aside for betting, which the Kelly amount is a share of and
     which the stakes of one list never add up to more than. `max_stake` is the most to
-    put on one bet, and on one game. The bankroll rules of the bet log can build one of
-    these; nothing here reads a file or a setting.
+    put on one bet, and on one game. `loss_room` is what a loss limit still allows to be
+    lost, which the stakes of one list never add up to more than either; it is None when
+    there is no loss limit. `smart_bets/rules.py` builds one of these from the bankroll
+    rules of the bet log; nothing here reads a file or a setting.
     """
 
     budget: float
     max_stake: float
+    loss_room: float | None = None
 
     def __post_init__(self) -> None:
-        for name, amount in (("budget", self.budget), ("maximum stake", self.max_stake)):
+        amounts = [("budget", self.budget), ("maximum stake", self.max_stake)]
+        if self.loss_room is not None:
+            amounts.append(("room before a loss limit", self.loss_room))
+        for name, amount in amounts:
             if not math.isfinite(amount) or amount <= 0.0:
                 raise ValueError(f"a {name} is an amount above zero, not {amount!r}")
 
@@ -161,10 +167,12 @@ def size_stakes(
     The bets are taken in the order given, which is largest edge first from `find_bets`.
     No bet is staked more than the maximum stake. Bets on one game tend to win or lose
     together, so between them they share one maximum stake. The stakes of the whole list
-    never add up to more than the budget. A bet that a limit leaves nothing for keeps
-    its place with a stake of zero.
+    never add up to more than the budget, or than the room before a loss limit: if every
+    bet on the list lost, the limit would still hold. A bet that a limit leaves nothing
+    for keeps its place with a stake of zero.
     """
     budget_left = limits.budget
+    loss_left = math.inf if limits.loss_room is None else limits.loss_room
     left_by_game: dict[str, float] = {}
     sized = []
     for bet in bets:
@@ -176,12 +184,14 @@ def size_stakes(
             (limits.max_stake, "max_stake"),
             (game_left, "game"),
             (budget_left, "budget"),
+            (loss_left, "loss_limit"),
         )
         for ceiling, limit in ceilings:
             if amount > ceiling:
                 amount, held_by = ceiling, limit
         amount = _whole_cents(amount)
         budget_left -= amount
+        loss_left -= amount
         left_by_game[game] = game_left - amount
         sized.append(replace(bet, stake=Stake(amount, wanted, held_by)))
     return sized
