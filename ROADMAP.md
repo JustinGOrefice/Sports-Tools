@@ -5,8 +5,9 @@ Sleeper leagues and recommends who to start, who to sit and who to pick up, each
 confidence figure. It also works out the best use of FanDuel and DraftKings promotions and
 finds bets priced better than the market. It runs as one web app that installs on a phone.
 
-**Status:** initial scope, written 2026-12-10. Nothing is built yet and the repository is still
-the unmodified project template. Phase 0 starts with `scripts/init.sh`.
+**Status:** initial scope, written 2026-12-10, with the owner's first decisions recorded the
+same day. Nothing is built yet and the repository is still the unmodified project template.
+Phase 0 starts with `scripts/init.sh`.
 
 ## What the research changed
 
@@ -37,9 +38,16 @@ re-checks them. Sources are listed at the end.
 
 ## Scope
 
-Version 1 is for one person: the owner, with their own leagues and their own sportsbook
-accounts. Opening it to other people is a later decision with its own legal questions
-(gambling advertising rules, redistribution terms for odds data, app store review).
+This is a personal tool for one person: the owner, with their own leagues and their own
+sportsbook accounts. Opening it to other people would raise its own legal questions (gambling
+advertising rules, redistribution terms for odds data, app store review) and is not planned.
+
+The owner bets in Pennsylvania, where online sports betting is legal for people aged 21 and
+over who are physically in the state, and where FanDuel and DraftKings both operate. Only
+promotions and markets offered in Pennsylvania are considered.
+
+Paid services start on their free tiers: odds data, projections and hosting. Each is upgraded
+only when a limit named under "Decisions" is reached.
 
 The tool will not:
 
@@ -66,7 +74,7 @@ Sizes are rough, for part-time work: S is a few days, M is one to two weeks, L i
 
 | # | Phase | Size | Done when |
 |---|-------|------|-----------|
-| 0 | Foundations and decisions | S | Template initialized, open decisions settled, data sources confirmed |
+| 0 | Foundations and decisions | S | Template initialized, projection source and odds provider chosen, unchecked facts confirmed |
 | 1 | Sleeper connection | S | One command lists every league and current lineup for a username |
 | 2 | Start/sit engine | M | A weekly report per league gives the recommended lineup with a confidence for each call |
 | 3 | Waiver wire | S | Each league gets ranked pickups with a drop for each, or "no move this week" |
@@ -83,11 +91,12 @@ whenever betting is more useful than fantasy work.
 
 - Run `scripts/init.sh sports-tools "<description>"`, commit, then set up the Claude review
   token and run `scripts/github-setup.sh` as the README describes.
-- Settle the open decisions listed below.
 - Confirm the facts that could not be checked: Sleeper's rate limit (reported as 1,000 calls a
   minute) and its attribution request for trending data, each odds provider's coverage of
-  FanDuel, DraftKings and NFL player props, its price and quota, and Google Play's policy.
-- Choose a projection source after comparing coverage, licence terms and stability.
+  FanDuel, DraftKings and NFL player props, its free quota, and Google Play's policy.
+- Choose a free projection source after comparing coverage, licence terms and stability.
+- Choose an odds provider whose free tier covers FanDuel, DraftKings and enough other books
+  to form a consensus price.
 - Allow the data hosts in any restricted development or CI environment. `api.sleeper.app` was
   blocked in the environment this roadmap was written in, so no live call has been tested.
 
@@ -127,13 +136,16 @@ whenever betting is more useful than fantasy work.
   a PWA.
 - Screens: an all-leagues dashboard, a league page with lineup and waivers, and settings.
 - Data starts in SQLite and moves to Postgres only if the tool gains more users.
-- Scheduled jobs refresh players, projections and odds. A weekly digest and a pre-kickoff
-  alert go out by email or web push.
+- Scheduled jobs refresh players and projections. A weekly digest and a pre-kickoff alert go
+  out by email or web push.
+- Hosting starts on a free tier. Scheduled jobs can run from GitHub Actions until alerts need
+  an always-on service.
 - Adding `web/` means adding JavaScript jobs to CI and an npm entry to Dependabot.
 
 ### Phase 5: Odds and promotion maximizer
 
-- An odds client for the chosen provider, with caching sized to the provider's quota.
+- An odds client for the chosen provider. To stay inside a free quota, odds are fetched on
+  demand, when a promotion or a bet list is opened, and then cached. Every price shows its age.
 - An odds maths library: price conversion, removing the bookmaker's margin to get a fair
   price, expected value, hedge and arbitrage calculators and Kelly staking. This is pure
   arithmetic and suits the template's strict typing and coverage floor.
@@ -163,7 +175,7 @@ that only ever play promotions, so the tool shows the unhedged option as well.
   record means anything.
 - Bankroll rules are set once: a budget, a maximum stake and a loss limit. The tool does not
   suggest stakes beyond them, and it links to 1-800-GAMBLER.
-- A year-end summary of winnings and losses supports tax records.
+- A year-end summary of winnings and losses supports federal and Pennsylvania tax records.
 
 Most posted lines have a negative expected value, and the edges this phase finds are small
 estimates. Promotions are the more reliable source of value, which is why Phase 5 comes first.
@@ -231,24 +243,40 @@ web/             React and TypeScript PWA
 - Tests never call a live service.
 - Responses are cached, because odds providers charge by request.
 
-## Open decisions
+## Decisions
+
+Settled by the owner on 2026-12-10:
+
+| Decision | Choice |
+|----------|--------|
+| Audience | A personal tool for the owner |
+| State | Pennsylvania |
+| Paid services | Free tiers first, upgrading later |
+| Front end | React and TypeScript |
+
+Still open:
 
 | Decision | Recommendation |
 |----------|----------------|
-| Personal tool or public product | Personal through Phase 7, then decide |
 | Web app or native apps | PWA first; wrap it for the stores later if needed |
-| Front end | React and TypeScript. Server-rendered pages from FastAPI are the fallback if one language matters more than an app-like feel |
-| Projection source | Compare in Phase 0: an established provider's API, the nflverse rankings data, and Sleeper's undocumented projections endpoint, which could change without notice |
-| Odds provider and budget | Compare in Phase 0. Free tiers are small (The Odds API's is reported as 500 credits a month), so expect a paid plan once props are refreshed daily |
-| Hosting | One small always-on service for the API and scheduled jobs; choose in Phase 4 |
-| State and sportsbooks | Record the owner's state, since it decides which promotions and markets exist |
+| Projection source | Compare the free options in Phase 0: the nflverse rankings data, and Sleeper's undocumented projections endpoint, which could change without notice |
+| Odds provider | Compare free tiers in Phase 0. The Odds API's is reported as 500 credits a month |
+| Hosting | Choose in Phase 4 |
+
+When to move a service off its free tier:
+
+| Service | Upgrade when |
+|---------|--------------|
+| Odds data | Prop lines are needed every day as projection input, or the Phase 6 bet list needs fresher prices than on-demand fetching gives |
+| Projections | The free source lacks statistic-level projections, or breaks during a season |
+| Hosting | Alerts need an always-on service |
 
 ## Risks
 
 | Risk | Mitigation |
 |------|------------|
 | A data source changes or disappears, especially an undocumented one | Adapters, recorded fixtures and a second source identified in Phase 0 |
-| Odds quota or cost grows with refresh frequency | Cache, refresh only the markets in use, and set a monthly budget |
+| A free odds quota is too small for a feature's refresh rate | Fetch on demand, cache, show each price's age, and upgrade at the points listed under "Decisions" |
 | Confidence figures look precise but are miscalibrated | Label them as unchecked until Phase 7, then publish the calibration results |
 | Sportsbooks limit accounts that mostly play promotions | Show unhedged options and leave the choice to the owner |
 | Store review rejects or restricts the app | The PWA needs no review; treat native as optional |
@@ -261,6 +289,7 @@ web/             React and TypeScript PWA
 - [FanDuel terms of use](https://fanduel.com/terms)
 - [Apple App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/)
 - [Apple developer forum report on gambling-related content](https://developer.apple.com/forums/thread/836211)
+- [Legal Sports Report on Pennsylvania sports betting](https://www.legalsportsreport.com/sports-betting-states/pennsylvania/)
 - [nflreadpy](https://pypi.org/project/nflreadpy/), the Python package for nflverse data
 - [The Odds API](https://the-odds-api.com/) and a
   [third-party pricing comparison](https://oddspapi.io/blog/odds-api-pricing-2026-comparison/)
