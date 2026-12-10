@@ -22,6 +22,8 @@ htmlcov/
 *.db
 *.sqlite3
 *.log
+# Start/sit reports hold real league data
+reports/
 
 # Editors and OS (the shared VS Code settings are kept)
 .vscode/*
