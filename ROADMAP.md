@@ -5,7 +5,8 @@ Sleeper leagues and recommends who to start, who to sit and who to pick up, each
 confidence figure. It also works out the best use of FanDuel and DraftKings promotions and
 finds bets priced better than the market. It runs as one web app that installs on a phone.
 
-**Status:** Phases 0 and 1 are done, and Phase 2, the start/sit engine, is next. On
+**Status:** Phases 0 and 1 are done, and Phase 2, the start/sit engine, is under way: its
+projections are built, and the lineup optimizer and the confidence figures are next. On
 2026-12-10 the template was initialized as `sports-tools`, and the facts the first draft
 could not check were read from the providers' own pages. The owner chose the projection
 source and the odds provider, accepted the reading of Sleeper's terms and read the
@@ -103,7 +104,7 @@ Sizes are rough, for part-time work: S is a few days, M is one to two weeks, L i
 |---|-------|------|-----------|-------|--------|
 | 0 | Foundations and decisions | S | Template initialized, projection source and odds provider chosen, unchecked facts confirmed | [#2](https://github.com/JustinGOrefice/Sports-Tools/issues/2) | Done |
 | 1 | Sleeper connection | S | One command lists every league and current lineup for a username | [#3](https://github.com/JustinGOrefice/Sports-Tools/issues/3) | Done |
-| 2 | Start/sit engine | M | A weekly report per league gives the recommended lineup with a confidence for each call | [#4](https://github.com/JustinGOrefice/Sports-Tools/issues/4) | Next |
+| 2 | Start/sit engine | M | A weekly report per league gives the recommended lineup with a confidence for each call | [#4](https://github.com/JustinGOrefice/Sports-Tools/issues/4) | In progress |
 | 3 | Waiver wire | S | Each league gets ranked pickups with a drop for each, or "no move this week" | [#5](https://github.com/JustinGOrefice/Sports-Tools/issues/5) | |
 | 4 | Web app | L | The same reports are usable from a phone browser and install to the home screen | [#6](https://github.com/JustinGOrefice/Sports-Tools/issues/6) | |
 | 5 | Odds and promotion maximizer | M | Each active promotion gets a recommended play and its expected value in dollars | [#7](https://github.com/JustinGOrefice/Sports-Tools/issues/7) | |
@@ -157,8 +158,8 @@ Built on 2026-12-10, in `src/sports_tools/sleeper/`:
   failed call up to three times and caches every response in the user's cache directory,
   outside the repository.
 - The season state, the player list and the trending adds were read from the real API, and
-  all 12,229 players parsed. The league, roster and lineup calls have run only against
-  synthetic data, so the owner's first run of `sports-tools lineup` is their first real test.
+  all 12,229 players parsed. Both commands have since been run against the owner's account,
+  and each league's slots, bench, reserve and taxi squad came out as Sleeper gives them.
 
 ### Phase 2: Start/sit engine
 
@@ -173,6 +174,38 @@ Built on 2026-12-10, in `src/sports_tools/sleeper/`:
 - Injury status, bye weeks and players whose games have already started are respected.
 - Output is a CLI command and a single HTML report, so it is readable on a phone before the
   web app exists.
+
+Built so far, on 2026-12-10, in `src/sports_tools/projections/`:
+
+- `sports-tools projections` lists the owner's players in each league with their projected
+  points under that league's scoring, the spread around each and the opponent.
+- The nflverse adapter reads two seasons of player statistics and schedules through
+  `nflreadpy`, which is now a dependency, and keeps them in the user's cache directory. It
+  turns each game into a stat line in Sleeper's stat names, so a league's scoring settings
+  score it directly. Players are matched to Sleeper ids with DynastyProcess's id table,
+  as "Projection sources" describes. For 2025 and 2026 it matched 786 players and missed 17.
+- The baseline projects each statistic as the average of a player's games this season and
+  last, weighted towards the latest, pulled towards the average for his position, and
+  scaled by up to 10% for the points the betting lines expect from his team.
+- The spread is the typical miss (root mean square) of the baseline's own past projections,
+  by position and projection size. It is measured under each league's scoring, projecting
+  each earlier week from only what was known before it.
+- The baseline's settings were compared on 25 weeks, from week 4 of 2025 to week 13 of
+  2026, with half a point per reception. They matter little: for players projected for 5
+  points or more, the typical miss was between 6.8 and 6.9 points whatever the setting. The
+  adjustment for expected team points helped only when it was limited to 10%.
+
+What the baseline leaves out:
+
+- Snap counts, injuries and the opposing defence, so it is slow to notice a change in a
+  player's role.
+- Team defences and individual defenders. None of the owner's leagues uses them.
+- Week 1 before a season starts. It asks nflverse for the season's statistics, which are
+  not published until games are played. This has not been tried, and it needs handling
+  before the 2027 season.
+
+Still to build: the lineup optimizer, the confidence and reasons for each call, the
+handling of injuries and of players whose games have started, and the HTML report.
 
 ### Phase 3: Waiver wire
 
@@ -367,7 +400,14 @@ projection when a player's role changes, and it makes Phase 2 larger. The Fantas
 the backup if the owner accepts the cost and the clause on competing products.
 
 `nflreadpy` 0.1.5 installs and imports on Python 3.15.2 on Windows, with polars 2.2.0. That
-was tested in a throwaway environment, and it is not yet a dependency of this project.
+was tested in a throwaway environment. It became a dependency in Phase 2.
+
+Phase 2 added one more source. nflverse identifies players by their NFL id and Sleeper by
+its own, and Sleeper's player list carries the NFL id for only a small share of players.
+The link comes from DynastyProcess's player id table, which `nflreadpy` reads with
+`load_ff_playerids`. Its repository is licensed GPL-3.0 and states no separate terms for
+the data. That licence puts its conditions on passing a work on, and the table is only
+downloaded and used on the owner's machine: it is never committed or redistributed.
 
 ### Odds providers
 
@@ -505,6 +545,8 @@ When to move a service off its free tier:
 - [Legal Sports Report on Pennsylvania sports betting](https://www.legalsportsreport.com/sports-betting-states/pennsylvania/)
 - [nflreadpy](https://pypi.org/project/nflreadpy/), the Python package for nflverse data,
   and the [nflverse data licence](https://github.com/nflverse/nflverse-data/blob/main/LICENSE.md)
+- [DynastyProcess data](https://github.com/dynastyprocess/data), the source of the player id
+  table, and its [licence](https://github.com/dynastyprocess/data/blob/master/LICENSE)
 - [FantasyPros API terms of use](https://api.fantasypros.com/public/v2/terms-of-use),
   its [API overview](https://www.fantasypros.com/api-data/) and its
   [site terms](https://www.fantasypros.com/about/legal/)

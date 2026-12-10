@@ -4,10 +4,12 @@ Nothing here is a real user, league or player. Real responses are never committe
 """
 
 import json
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
 
+from sports_tools.projections.models import Dataset, Game, GameLog, Schedule
 from sports_tools.sleeper.client import BASE_URL, SleeperClient
 
 USER_ID = "900000000000000001"
@@ -190,3 +192,61 @@ def standard_sleeper() -> FakeSleeper:
         ],
     }
     return fake
+
+
+def game(week: int, home: str, away: str, *, season: int = 2026, **fields: Any) -> Game:
+    return Game(season, week, home, away, **fields)
+
+
+def log(week: int, team: str, opponent: str, *, season: int = 2026, **stats: float) -> GameLog:
+    return GameLog(season, week, team, opponent, stats)
+
+
+def standard_dataset() -> Dataset:
+    """Fourteen finished weeks for the players in `players_json`, and an unplayed week 15.
+
+    Week 15 is the current week in `standard_sleeper`. Each pair of teams meets every week,
+    with the same betting line, so the adjustment for expected team points is neutral. SEA
+    has a bye in week 15. Every game kicks off at 18:00 UTC on a Sunday.
+    """
+
+    def kickoff(week: int) -> datetime:
+        return datetime(2026, 9, 13, 18, tzinfo=UTC) + timedelta(weeks=week - 1)
+
+    pairs = [("KC", "DAL"), ("MIA", "BUF"), ("DET", "GB")]
+    games = [
+        game(
+            week,
+            home,
+            away,
+            kickoff=kickoff(week),
+            home_implied=24.0,
+            away_implied=21.0,
+            played=week < 15,
+        )
+        for week in range(1, 16)
+        for home, away in pairs
+    ]
+    games += [game(week, "SEA", "NYJ", kickoff=kickoff(week), played=True) for week in range(1, 15)]
+    weeks = range(1, 15)
+    logs = {
+        "101": [log(w, "KC", "DAL", pass_yd=250.0 + w, pass_td=2.0, pass_int=1.0) for w in weeks],
+        "102": [
+            log(w, "DAL", "KC", rush_yd=80.0, rush_td=0.5, rec=3.0, rec_yd=20.0) for w in weeks
+        ],
+        "103": [log(w, "MIA", "BUF", rec=6.0, rec_yd=70.0 + 2 * w, rec_td=0.5) for w in weeks],
+        "105": [log(w, "BUF", "MIA", pass_yd=220.0, pass_td=1.5, rush_yd=30.0) for w in weeks],
+        "106": [log(w, "DET", "GB", rec=4.0, rec_yd=45.0, rec_td=0.25) for w in weeks],
+        "107": [log(w, "SEA", "NYJ", rush_yd=60.0, rush_td=0.5) for w in weeks],
+        "108": [log(w, "GB", "DET", rec=5.0, rec_yd=55.0) for w in weeks],
+    }
+    positions = {
+        "101": "QB",
+        "102": "RB",
+        "103": "WR",
+        "105": "QB",
+        "106": "TE",
+        "107": "RB",
+        "108": "WR",
+    }
+    return Dataset(logs, positions, Schedule(games))
