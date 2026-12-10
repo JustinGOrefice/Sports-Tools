@@ -11,6 +11,9 @@ from pathlib import Path
 
 from sports_tools import __version__
 from sports_tools.bets import commands as bets
+from sports_tools.bets.bankroll import find_rules, standing
+from sports_tools.bets.log import read_log
+from sports_tools.bets.models import BetsError
 from sports_tools.config import Settings, load_settings
 from sports_tools.lineup.advice import advise
 from sports_tools.lineup.report import Report, TeamAdvice, render_html, render_text
@@ -51,6 +54,7 @@ from sports_tools.smart_bets.finder import (
 )
 from sports_tools.smart_bets.report import SmartBetReport
 from sports_tools.smart_bets.report import render_text as render_smart_bets
+from sports_tools.smart_bets.rules import StakePlan, plan_from_rules
 from sports_tools.waivers import report as waiver_report
 from sports_tools.waivers.pool import budget_left, free_agents, open_spots
 from sports_tools.waivers.report import TeamWaivers, WaiverReport
@@ -505,14 +509,17 @@ def add_smart_bets_command(commands: argparse._SubParsersAction[argparse.Argumen
         "--bankroll",
         type=amount("an amount above zero", lambda value: value > 0.0),
         metavar="DOLLARS",
-        help="the money you have set aside for betting. With it, stakes are shown in dollars",
+        help="the money you have set aside for betting. With it, stakes are shown in "
+        "dollars. With bankroll rules in bankroll.toml the stakes come from them, and "
+        "this can only lower the budget",
     )
     smart_bets.add_argument(
         "--max-stake",
         type=amount("an amount above zero", lambda value: value > 0.0),
         metavar="DOLLARS",
         help="the most to stake on one game "
-        f"(default: {DEFAULT_MAX_STAKE_SHARE * 100:g}%% of the bankroll)",
+        f"(default: {DEFAULT_MAX_STAKE_SHARE * 100:g}%% of the bankroll, or the maximum "
+        "stake of your bankroll rules, which this can only lower)",
     )
     smart_bets.add_argument(
         "--kelly",
@@ -549,38 +556,63 @@ def add_smart_bets_command(commands: argparse._SubParsersAction[argparse.Argumen
 
 
 def show_smart_bets(
-    args: argparse.Namespace, limits: StakeLimits | None, source: OddsSource, now: datetime
+    args: argparse.Namespace, plan: StakePlan, source: OddsSource, now: datetime
 ) -> int:
     """Read the prices, and print the bets that beat the fair price."""
     events = source.odds(args.sport, sorted(set(args.markets)), CONSENSUS_BOOKS)
     min_edge = args.min_edge / 100.0
     bets = find_bets(events, now, min_edge=min_edge)
-    if limits is not None:
-        bets = size_stakes(bets, limits, args.kelly)
+    if plan.limits is not None:
+        bets = size_stakes(bets, plan.limits, args.kelly)
     games = sum(1 for event in events if event.books and not event.started(now))
-    report = SmartBetReport(now, bets, games, min_edge, args.kelly, limits, source.usage())
+    report = SmartBetReport(
+        now,
+        bets,
+        games,
+        min_edge,
+        args.kelly,
+        plan.limits,
+        source.usage(),
+        plan.withheld,
+        plan.from_rules,
+    )
     print(render_smart_bets(report))
     return 0
 
 
+def stake_plan(args: argparse.Namespace, settings: Settings, now: datetime) -> StakePlan | None:
+    """How the stakes are set. None, with an error printed, when the figures given cannot be.
+
+    The bankroll rules set the stakes when the owner has a rules file, with the bet log
+    counted in. --bankroll and --max-stake can then lower a figure and never raise it.
+    """
+    rules = find_rules(settings.bankroll_file)
+    if rules is not None:
+        log = read_log(settings.bets_file, missing_ok=True)
+        return plan_from_rules(standing(rules, log, now), args.bankroll, args.max_stake)
+    if args.max_stake is not None and args.bankroll is None:
+        print(
+            "error: --max-stake needs --bankroll, which a stake is a share of, or your "
+            "bankroll rules in bankroll.toml.",
+            file=sys.stderr,
+        )
+        return None
+    if args.bankroll is None:
+        return StakePlan()
+    return StakePlan(StakeLimits.for_budget(args.bankroll, args.max_stake))
+
+
 def run_smart_bets(args: argparse.Namespace, settings: Settings, odds: OddsSource | None) -> int:
     """The smart-bets command. It needs an API key for The Odds API and no Sleeper account."""
-    if args.max_stake is not None and args.bankroll is None:
-        print("error: --max-stake needs --bankroll, which a stake is a share of.", file=sys.stderr)
-        return 2
-    limits = None
-    if args.bankroll is not None:
-        limits = StakeLimits.for_budget(args.bankroll, args.max_stake)
     # Eastern time, as the promos command shows, and for the same reason.
     now = current_time().astimezone(PENNSYLVANIA)
     try:
-        if odds is not None:
-            return show_smart_bets(args, limits, odds, now)
-        with TheOddsApiClient(
-            settings.odds_api_key, cache=FileCache(settings.cache_dir), refresh=args.refresh
-        ) as source:
-            return show_smart_bets(args, limits, source, now)
-    except OddsError as error:
+        plan = stake_plan(args, settings, now)
+        if plan is None:
+            return 2
+        with odds_source(settings, odds, args.refresh) as source:
+            return show_smart_bets(args, plan, source, now)
+    except (BetsError, OddsError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
 

@@ -662,7 +662,13 @@ def test_without_a_key_the_commands_that_read_no_prices_still_work(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(cli, "current_time", lambda: THURSDAY)
-    settings = Settings(None, tmp_path / "cache", None, bets_file=tmp_path / "bets.csv")
+    settings = Settings(
+        None,
+        tmp_path / "cache",
+        None,
+        bets_file=tmp_path / "bets.csv",
+        bankroll_file=tmp_path / "bankroll.toml",
+    )
     in_words = ("--book", "fanduel", "--event", "A made-up game", "--market", "h2h")
 
     assert (

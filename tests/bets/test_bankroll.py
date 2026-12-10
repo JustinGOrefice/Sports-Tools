@@ -11,6 +11,7 @@ from sports_tools.bets.bankroll import (
     BankrollError,
     BankrollRules,
     StakeCap,
+    find_rules,
     load_rules,
     parse_rules,
     period_start,
@@ -69,6 +70,19 @@ def test_rules_that_cannot_be_used_are_reported(text: str, problem: str) -> None
 def test_missing_rules_say_how_to_set_them(tmp_path: Path) -> None:
     with pytest.raises(BankrollError, match=r"Copy bankroll\.example\.toml to bankroll\.toml"):
         load_rules(tmp_path / "bankroll.toml")
+
+
+def test_rules_are_looked_for_without_an_error_when_there_are_none(tmp_path: Path) -> None:
+    path = tmp_path / "bankroll.toml"
+
+    assert find_rules(path) is None
+
+    path.write_text("budget = 500\nmax_stake = 25\nloss_limit = 100\n", encoding="utf-8")
+    assert find_rules(path) == RULES
+
+    path.write_text("budget = 500\n", encoding="utf-8")
+    with pytest.raises(BankrollError, match="loss_limit: Field required"):
+        find_rules(path)
 
 
 def test_rules_that_cannot_be_read_are_reported(tmp_path: Path) -> None:
