@@ -3,9 +3,13 @@
 import argparse
 import sys
 from collections.abc import Sequence
+from datetime import UTC, datetime
+from pathlib import Path
 
 from sports_tools import __version__
 from sports_tools.config import Settings, load_settings
+from sports_tools.lineup.advice import advise
+from sports_tools.lineup.report import Report, TeamAdvice, render_html, render_text
 from sports_tools.projections.models import Dataset
 from sports_tools.projections.nflverse import ATTRIBUTION, NflverseError, load_dataset
 from sports_tools.projections.outlook import PlayerOutlook, Projector
@@ -65,8 +69,26 @@ def build_parser() -> argparse.ArgumentParser:
         parents=[shared, one_league],
         help="show projected points for your players under each league's scoring",
     )
-    projections.add_argument("--week", type=int, help="week to project (default: the current one)")
+    start_sit = commands.add_parser(
+        "start-sit",
+        parents=[shared, one_league],
+        help="recommend who to start in each league, with a confidence for each call",
+    )
+    for weekly in (projections, start_sit):
+        weekly.add_argument("--week", type=int, help="week to project (default: the current one)")
+    start_sit.add_argument(
+        "--html",
+        type=Path,
+        metavar="FILE",
+        help="also write the report as one HTML page. It holds real league data, so keep "
+        "it outside the repository or under reports/, which git ignores",
+    )
     return parser
+
+
+def current_time() -> datetime:
+    """The time now, in the local time zone."""
+    return datetime.now(UTC).astimezone()
 
 
 def format_league(league: League) -> str:
@@ -153,12 +175,34 @@ def format_outlooks(entry: LeagueLineup, outlooks: Sequence[PlayerOutlook], week
 
 
 def show_projections(
+    lineups: Sequence[LeagueLineup], outlooks: Sequence[Sequence[PlayerOutlook]], week: int
+) -> int:
+    sections = [
+        format_outlooks(entry, team, week) for entry, team in zip(lineups, outlooks, strict=True)
+    ]
+    print("\n\n".join(sections))
+    print(f"\n{PROJECTION_NOTES}\n{ATTRIBUTION}")
+    return 0
+
+
+def show_start_sit(report: Report, html: Path | None) -> int:
+    print(render_text(report))
+    if html is not None:
+        html.parent.mkdir(parents=True, exist_ok=True)
+        html.write_text(render_html(report), encoding="utf-8")
+        print(f"\nWrote the report to {html}")
+    return 0
+
+
+def run_week(
+    args: argparse.Namespace,
     client: SleeperClient,
     lineups: Sequence[LeagueLineup],
     dataset: Dataset,
     season: int,
-    week: int,
 ) -> int:
+    """The commands that look at one week: projections and start-sit."""
+    week = args.week or client.state().week
     if not dataset.schedule.has_games(season, week):
         print(
             f"error: the schedule has no regular-season games in week {week} of {season}. "
@@ -168,13 +212,22 @@ def show_projections(
         return 1
     projector = Projector(dataset)
     players = client.players()
-    sections = []
-    for entry in lineups:
-        outlooks = projector.outlooks(entry.league, places(entry), players, season, week)
-        sections.append(format_outlooks(entry, outlooks, week))
-    print("\n\n".join(sections))
-    print(f"\n{PROJECTION_NOTES}\n{ATTRIBUTION}")
-    return 0
+    outlooks = [
+        projector.outlooks(entry.league, places(entry), players, season, week) for entry in lineups
+    ]
+    if args.command == "projections":
+        return show_projections(lineups, outlooks, week)
+    now = current_time()
+    teams = [
+        TeamAdvice(
+            entry,
+            advise(entry.lineup, {outlook.player_id: outlook for outlook in team}, now)
+            if entry.lineup
+            else None,
+        )
+        for entry, team in zip(lineups, outlooks, strict=True)
+    ]
+    return show_start_sit(Report(season, week, now, teams), args.html)
 
 
 def show_leagues(user: User, season: str, leagues: Sequence[League]) -> int:
@@ -200,14 +253,13 @@ def run(
     if args.command == "leagues":
         return show_leagues(user, season, leagues)
     lineups = fetch_lineups(client, user, select_leagues(leagues, args.league))
-    if args.command == "projections":
+    if args.command != "lineup":
         year = int(season)
         if dataset is None:
             dataset = load_dataset(
                 [year - 1, year], settings.cache_dir / "nflverse", FileCache(settings.cache_dir)
             )
-        week = args.week or client.state().week
-        return show_projections(client, lineups, dataset, year, week)
+        return run_week(args, client, lineups, dataset, year)
     state = client.state()
     print(f"Week {state.display_week or state.week} of the {state.season} season\n")
     print("\n\n".join(format_lineup(entry) for entry in lineups))

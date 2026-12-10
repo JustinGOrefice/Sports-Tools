@@ -1,0 +1,350 @@
+from datetime import timedelta
+from typing import Any
+
+import pytest
+
+from sports_tools.lineup.advice import Advice, Status, advise, classify
+from sports_tools.lineup.confidence import chance_to_outscore
+from sports_tools.projections.outlook import PlayerOutlook
+from sports_tools.sleeper.lineup import LineupPlayer, LineupSlot, TeamLineup
+from tests.lineup.builders import AFTER, BEFORE, KICKOFF, player, recommend
+
+
+def started(advice: Advice) -> list[tuple[str, str | None]]:
+    return [(call.slot, call.player.name if call.player else None) for call in advice.calls]
+
+
+def test_the_best_lineup_is_left_alone() -> None:
+    advice = recommend(
+        [("QB", player("Passer", "QB", 20.0)), ("RB", player("Runner", "RB", 12.0))],
+        [player("Backup", "RB", 8.0)],
+    )
+
+    assert started(advice) == [("QB", "Passer"), ("RB", "Runner")]
+    assert advice.changes == ()
+    assert advice.moves == ()
+    assert not any(call.changed for call in advice.calls)
+    assert advice.current_points == advice.recommended_points == pytest.approx(32.0)
+    assert advice.gain == 0.0
+
+
+def test_a_better_bench_player_is_started() -> None:
+    runner, backup = player("Runner", "RB", 8.0), player("Backup", "RB", 12.5)
+
+    advice = recommend([("RB", runner)], [backup])
+
+    (call,) = advice.calls
+    assert (call.player, call.was, call.changed) == (backup, runner, True)
+    assert call.reasons[0] == "Replaces Runner, who is projected for 8.0 points."
+    (change,) = advice.changes
+    assert (change.slot, change.start, change.sit) == ("RB", backup, runner)
+    assert change.gain == pytest.approx(4.5)
+    assert (advice.current_points, advice.recommended_points) == (8.0, 12.5)
+    assert advice.gain == pytest.approx(4.5)
+
+
+def test_flex_and_superflex_take_the_best_players_left() -> None:
+    advice = recommend(
+        [
+            ("QB", player("Passer", "QB", 20.0)),
+            ("RB", player("Runner", "RB", 14.0)),
+            ("WR", player("Catcher", "WR", 13.0)),
+            ("FLEX", None),
+            ("SUPER_FLEX", None),
+        ],
+        [
+            player("Second Passer", "QB", 16.0),
+            player("Tight End", "TE", 9.0),
+            player("Second Runner", "RB", 11.0),
+            player("Kicker", "K", 12.0),
+        ],
+    )
+
+    # A quarterback fits the superflex slot but not the flex, and a kicker fits neither.
+    assert started(advice)[3:] == [("FLEX", "Second Runner"), ("SUPER_FLEX", "Second Passer")]
+    assert [call.player.name for call in advice.bench] == ["Tight End", "Kicker"]
+    assert [change.gain for change in advice.changes] == [11.0, 16.0]
+
+
+def test_a_starter_moves_slot_to_make_room() -> None:
+    first, second = player("First", "WR", 10.0), player("Second", "WR", 12.0)
+    tight_end = player("Tight End", "TE", 15.0)
+
+    advice = recommend([("WR", first), ("FLEX", second)], [tight_end])
+
+    # The tight end only fits the flex, so the receiver there takes the other's slot.
+    assert started(advice) == [("WR", "Second"), ("FLEX", "Tight End")]
+    (change,) = advice.changes
+    assert (change.slot, change.start, change.sit) == ("FLEX", tight_end, first)
+    assert change.gain == pytest.approx(5.0)
+    (move,) = advice.moves
+    assert (move.player, move.from_slot, move.to_slot) == (second, "FLEX", "WR")
+    assert advice.calls[1].reasons[0] == "Replaces First, who is projected for 10.0 points."
+
+
+@pytest.mark.parametrize(
+    ("fields", "status", "why"),
+    [
+        ({"points": None, "bye": True, "kickoff": None}, Status.BYE, "is on a bye"),
+        ({"points": 18.0, "injury_status": "Out"}, Status.OUT, "is listed Out"),
+        ({"points": 18.0, "injury_status": "Doubtful"}, Status.OUT, "is listed Doubtful"),
+        ({"points": 18.0, "injury_status": "IR"}, Status.OUT, "is listed IR"),
+    ],
+)
+def test_a_starter_who_will_not_play_is_replaced(
+    fields: dict[str, Any], status: Status, why: str
+) -> None:
+    absent = player("Absent", "RB", **fields)
+    backup = player("Backup", "RB", 6.0)
+
+    advice = recommend([("RB", absent)], [backup])
+
+    assert started(advice) == [("RB", "Backup")]
+    assert advice.calls[0].reasons[0] == f"Replaces Absent, who {why}."
+    # He scores nothing if he does not play, so the whole of the backup's projection is gained.
+    assert advice.current_points == 0.0
+    assert advice.changes[0].gain == pytest.approx(6.0)
+    (sitting,) = advice.bench
+    assert (sitting.player, sitting.status, sitting.chance) == (absent, status, None)
+    assert sitting.reasons == (f"He {why}.",)
+
+
+def test_a_slot_nobody_can_fill_is_left_empty() -> None:
+    resting = player("Resting", "QB", None, bye=True)
+    runner = player("Runner", "RB", 9.0)
+
+    advice = recommend([("QB", resting), ("RB", runner)], [player("Backup", "RB", 4.0)])
+
+    call = advice.calls[0]
+    assert (call.player, call.status, call.was, call.confidence) == (None, None, resting, None)
+    assert call.changed
+    assert call.reasons == ("Nobody available can fill this slot.", "Resting is on a bye.")
+    (change,) = advice.changes
+    assert (change.slot, change.start, change.sit, change.gain) == ("QB", None, resting, 0.0)
+
+
+def test_a_slot_that_is_empty_and_stays_empty() -> None:
+    advice = recommend([("QB", None), ("RB", player("Runner", "RB", 9.0))])
+
+    call = advice.calls[0]
+    assert (call.player, call.was, call.changed) == (None, None, False)
+    assert call.reasons == ("Nobody available can fill this slot.",)
+    assert advice.changes == ()
+
+
+def test_a_questionable_starter_stays_with_a_warning() -> None:
+    doubt = player("Doubt", "WR", 14.0, injury_status="Questionable")
+    backup = player("Backup", "WR", 9.0)
+
+    advice = recommend([("WR", doubt)], [backup])
+
+    call = advice.calls[0]
+    assert (call.player, call.status, call.alternative) == (doubt, Status.AVAILABLE, backup)
+    assert call.reasons[-1] == (
+        "Listed Questionable: check that he is active before kickoff. If he is not, start Backup."
+    )
+
+
+def test_a_questionable_starter_without_a_replacement() -> None:
+    advice = recommend([("WR", player("Doubt", "WR", 14.0, injury_status="Questionable"))])
+
+    assert advice.calls[0].reasons == (
+        "Nobody available on the bench can take his place.",
+        "Listed Questionable: check that he is active before kickoff.",
+    )
+
+
+def test_a_starter_whose_game_has_started_is_locked() -> None:
+    early = player("Early", "RB", 5.0, kickoff=KICKOFF - timedelta(days=3))
+    better = player("Better", "RB", 15.0)
+
+    advice = recommend([("RB", early), ("FLEX", None)], [better])
+
+    locked = advice.calls[0]
+    assert (locked.player, locked.status, locked.confidence) == (early, Status.STARTED, None)
+    assert locked.reasons == ("His game has started, so this slot is locked.",)
+    # The better back cannot take the locked slot, but he fits the open flex.
+    assert started(advice) == [("RB", "Early"), ("FLEX", "Better")]
+    assert advice.recommended_points == pytest.approx(20.0)
+
+
+def test_a_bench_player_whose_game_has_started_cannot_come_in() -> None:
+    runner = player("Runner", "RB", 5.0)
+    early = player("Early", "RB", 15.0, kickoff=KICKOFF - timedelta(days=3))
+
+    advice = recommend([("RB", runner)], [early])
+
+    assert started(advice) == [("RB", "Runner")]
+    assert advice.changes == ()
+    (sitting,) = advice.bench
+    assert sitting.status is Status.STARTED
+    assert sitting.reasons == ("He is locked, because his game has started.",)
+    # A locked player is not an alternative either.
+    assert advice.calls[0].alternative is None
+
+
+def test_once_every_game_has_started_nothing_changes() -> None:
+    advice = recommend(
+        [("RB", player("Runner", "RB", 5.0)), ("FLEX", None)],
+        [player("Better", "RB", 15.0)],
+        now=AFTER,
+    )
+
+    assert started(advice) == [("RB", "Runner"), ("FLEX", None)]
+    assert advice.changes == ()
+    assert advice.gain == 0.0
+
+
+def test_a_game_without_a_kickoff_time_has_not_started() -> None:
+    assert classify(player("Unscheduled", "RB", 5.0, kickoff=None), AFTER) is Status.AVAILABLE
+    assert classify(player("Scheduled", "RB", 5.0), KICKOFF) is Status.STARTED
+
+
+def test_a_starter_without_a_projection_is_left_where_he_is() -> None:
+    defence = player("Defence", "DEF", None)
+    unknown = player("Unknown", "WR", None)
+    proven = player("Proven", "WR", 9.0)
+
+    advice = recommend([("DEF", defence), ("WR", unknown)], [proven])
+
+    assert started(advice) == [("DEF", "Defence"), ("WR", "Unknown")]
+    call = advice.calls[1]
+    assert (call.status, call.alternative, call.confidence) == (Status.UNPROJECTED, None, None)
+    assert call.reasons == ("There is no projection for him, so he is left where you have him.",)
+    assert advice.changes == ()
+    (sitting,) = advice.bench
+    assert sitting.reasons == ("Every slot he could fill is locked or better left as it is.",)
+    assert (sitting.instead_of, sitting.chance) == (None, None)
+
+
+def test_a_bench_player_without_a_projection_only_fills_an_empty_slot() -> None:
+    mystery = player("Mystery", "RB", None)
+    spare = player("Spare", "RB", None)
+
+    advice = recommend([("RB", player("Runner", "RB", 3.0)), ("FLEX", None)], [mystery, spare])
+
+    assert started(advice) == [("RB", "Runner"), ("FLEX", "Mystery")]
+    call = advice.calls[1]
+    assert (call.status, call.confidence) == (Status.UNPROJECTED, None)
+    assert call.reasons == (
+        "There is no projection for him, but the slot would otherwise be empty.",
+    )
+    # He is not counted as an alternative to the projected starter.
+    assert advice.calls[0].alternative is None
+    (change,) = advice.changes
+    assert (change.start, change.sit, change.gain) == (mystery, None, 0.0)
+    (sitting,) = advice.bench
+    assert (sitting.player, sitting.reasons) == (spare, ("He has no projection.",))
+
+
+def test_a_player_without_an_outlook_has_no_projection() -> None:
+    known = LineupPlayer("1", "Known", "RB", "KC")
+    stranger = LineupPlayer("2", "Stranger", "RB", "DAL", "Questionable")
+    lineup = TeamLineup("Synthetic Squad", 0, 0, 0, (LineupSlot("RB", known),), (stranger,), (), ())
+
+    advice = advise(lineup, {}, BEFORE)
+
+    assert advice.calls[0].status is Status.UNPROJECTED
+    assert advice.bench[0].player == PlayerOutlook("2", "Stranger", "RB", "DAL", "Questionable")
+
+
+def test_confidence_is_the_chance_of_outscoring_the_best_alternative() -> None:
+    starter = player("Starter", "RB", 14.0, spread=6.0)
+    backup = player("Backup", "RB", 9.0, spread=4.0)
+    third = player("Third", "RB", 5.0)
+
+    advice = recommend([("RB", starter)], [third, backup])
+
+    call = advice.calls[0]
+    assert call.alternative == backup
+    assert call.confidence == pytest.approx(chance_to_outscore(14.0, 6.0, 9.0, 4.0))
+    assert not call.coin_flip
+    assert call.reasons == (
+        "Projected for 14.0 points, 5.0 more than Backup, who would come into the lineup "
+        "in his place.",
+    )
+    # The bench is listed from the closest call to the least close.
+    assert [item.player.name for item in advice.bench] == ["Backup", "Third"]
+    closest = advice.bench[0]
+    assert (closest.instead_of, closest.slot) == (starter, "RB")
+    assert closest.chance == pytest.approx(1 - call.confidence)
+    assert closest.reasons == ("Projected for 9.0 points, 5.0 fewer than Starter at RB.",)
+
+
+def test_the_alternative_may_reach_the_lineup_through_another_slot() -> None:
+    passer = player("Passer", "QB", 20.0)
+    second = player("Second Passer", "QB", 15.0)
+    tight_end = player("Tight End", "TE", 7.0)
+
+    advice = recommend([("QB", passer), ("SUPER_FLEX", second)], [tight_end])
+
+    # Without the first quarterback the second takes his slot and the tight end comes in.
+    call = advice.calls[0]
+    assert call.alternative == tight_end
+    assert call.confidence == pytest.approx(chance_to_outscore(20.0, 5.0, 7.0, 5.0))
+    sitting = advice.bench[0]
+    assert (sitting.instead_of, sitting.slot) == (second, "SUPER_FLEX")
+
+
+def test_a_close_call_is_a_coin_flip() -> None:
+    starter = player("Starter", "WR", 10.4, spread=6.0)
+    backup = player("Backup", "WR", 10.0, spread=5.5)
+
+    advice = recommend([("WR", starter)], [backup])
+
+    call = advice.calls[0]
+    assert call.confidence == pytest.approx(0.52, abs=0.005)
+    assert call.coin_flip
+    close = (
+        "That gap is small next to how far these projections usually miss "
+        "(about {} and {} points), so this is close to a coin flip."
+    )
+    assert call.reasons[1] == close.format("6.0", "5.5")
+    sitting = advice.bench[0]
+    assert sitting.coin_flip
+    assert sitting.reasons[1] == close.format("5.5", "6.0")
+
+
+def test_calls_without_a_comparison_are_not_coin_flips() -> None:
+    advice = recommend([("WR", player("Starter", "WR", 10.0))], [player("Out", "WR", None)])
+
+    assert not advice.calls[0].coin_flip
+    assert not advice.bench[0].coin_flip
+
+
+@pytest.mark.parametrize(
+    ("games", "reason"),
+    [
+        (1, "His projection rests on only 1 past game."),
+        (3, "His projection rests on only 3 past games."),
+    ],
+)
+def test_a_projection_from_few_games_is_called_out(games: int, reason: str) -> None:
+    advice = recommend([("RB", player("Newcomer", "RB", 8.0, games=games))])
+
+    assert advice.calls[0].reasons[-1] == reason
+
+
+def test_a_starter_stays_eligible_for_the_slot_sleeper_put_him_in() -> None:
+    # Sleeper can list a player at more positions than the one the outlook carries, and
+    # lists starters beyond the league's slots under "?".
+    convert = player("Convert", "QB", 9.0)
+    extra = player("Extra", None, 4.0)
+
+    advice = recommend([("TE", convert), ("?", extra)], [player("Tight End", "TE", 6.0)])
+
+    assert started(advice) == [("TE", "Convert"), ("?", "Extra")]
+    assert advice.changes == ()
+    assert advice.calls[0].alternative == advice.bench[0].player
+
+
+def test_a_player_expected_to_lose_points_sits_behind_one_without_a_projection() -> None:
+    liability = player("Liability", "RB", -1.0)
+    mystery = player("Mystery", "RB", None)
+
+    advice = recommend([("RB", None)], [liability, mystery])
+
+    assert started(advice) == [("RB", "Mystery")]
+    sitting = advice.bench[0]
+    assert (sitting.player, sitting.instead_of, sitting.chance) == (liability, None, None)
+    assert sitting.reasons == ("Every slot he could fill is locked or better left as it is.",)

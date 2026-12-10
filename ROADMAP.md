@@ -6,7 +6,8 @@ confidence figure. It also works out the best use of FanDuel and DraftKings prom
 finds bets priced better than the market. It runs as one web app that installs on a phone.
 
 **Status:** Phases 0 and 1 are done, and Phase 2, the start/sit engine, is under way: its
-projections are built, and the lineup optimizer and the confidence figures are next. On
+projections, its lineup optimizer and its report are built, and the report has yet to be
+run against the owner's leagues. On
 2026-12-10 the template was initialized as `sports-tools`, and the facts the first draft
 could not check were read from the providers' own pages. The owner chose the projection
 source and the odds provider, accepted the reading of Sleeper's terms and read the
@@ -208,8 +209,43 @@ What the baseline leaves out:
   not published until games are played. This has not been tried, and it needs handling
   before the 2027 season.
 
-Still to build: the lineup optimizer, the confidence and reasons for each call, the
-handling of injuries and of players whose games have started, and the HTML report.
+Built on 2026-12-10, in `src/sports_tools/lineup/`:
+
+- `sports-tools start-sit` recommends a lineup for each league, lists the changes from the
+  current one and prints every call with its confidence and reasons. `--html FILE` writes
+  the same report as one HTML page that loads nothing, so it opens from a file on a phone.
+- The optimizer treats the lineup as an assignment problem and solves it exactly, so a
+  flex or superflex slot never takes a player who is worth more in another slot. Lineups
+  worth the same are settled in favour of the one already set.
+- The confidence in a call is the probability that the starter outscores the best
+  alternative: the player who would come into the lineup if the starter were taken out,
+  which is not always a player of the same position. Both scores are treated as normal
+  and independent, with the projection's spread as the standard deviation. A call within
+  5 percentage points of 50% is labelled a coin flip, and the report says the figures
+  have not been checked.
+- The reasons come from the outlook: the gap to the alternative, how that gap compares
+  with the spread, who a new starter replaces and why, an injury status to check before
+  kickoff, and a projection that rests on fewer than four games.
+- A player whose game has kicked off is locked where he is. A player on a bye, or listed
+  as out, doubtful, on injured reserve or suspended, is not started. A questionable
+  player stays eligible at his full projection, with a warning and the player to start
+  if he sits.
+- A starter without a projection, such as a team defence, is left where the owner has
+  him. A bench player without one only fills a slot that would otherwise be empty.
+
+What the lineup engine leaves out:
+
+- Players on the reserve and taxi lists. Starting one takes a roster move first.
+- The chance that a questionable player sits. His projection is not discounted.
+- A second position. The outlook carries one position for each player, so a player
+  Sleeper lists at two is only moved into slots for the first. He is never moved out of
+  a slot Sleeper already has him in.
+- The link between two players in the same game. Their scores are treated as
+  independent, which Phase 7 can test.
+- Reasons from inside the projection, such as a player's recent usage or his team's
+  expected points. The outlook does not carry them yet.
+
+Still to do: run the report against the owner's leagues, and look at the page on a phone.
 
 ### Phase 3: Waiver wire
 

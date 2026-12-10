@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -395,3 +396,224 @@ def test_projections_report_a_failed_download(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == "error: Could not load the nflverse data: offline\n"
+
+
+START_SIT_FOOTER = (
+    "\n"
+    "Confidence is the probability that the starter outscores the best alternative: the "
+    "player who would come into the lineup in his place.\n"
+    "A call within 5 percentage points of 50% is a coin flip.\n"
+    "These figures are estimates. They have not been checked against results yet.\n"
+    "Projections assume the player plays, and do not know about snap counts or the "
+    "opposing defence.\n"
+    "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess.\n"
+)
+
+# Every synthetic game in week 15 kicks off at 18:00 UTC on 20 December 2026.
+FRIDAY = datetime(2026, 12, 18, 12, tzinfo=UTC)
+SUNDAY_NIGHT = datetime(2026, 12, 20, 23, tzinfo=UTC)
+
+
+@pytest.fixture
+def friday(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli, "current_time", lambda: FRIDAY)
+
+
+@pytest.mark.usefixtures("friday")
+def test_start_sit_recommends_a_lineup_for_every_league(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(
+        ["start-sit"], settings=settings, client=sleeper.client(), dataset=standard_dataset()
+    )
+
+    assert code == 0
+    assert capsys.readouterr().out == (
+        "Synthetic League (2026), week 15: Synthetic Squad\n"
+        "  Projected points: 55.3 now, 66.2 with these changes (+10.9).\n"
+        "  Changes from your current lineup\n"
+        "    Start Flex Option (WR, GB) [Questionable] at FLEX, which is empty now (+10.9)\n"
+        "  Recommended lineup\n"
+        "    Slot        Start                                       Opp   Points   +/-"
+        "  Confidence\n"
+        "    QB          Quinn Backer (QB, KC)                       DAL     18.2   0.6  >99%\n"
+        "                  - Projected for 18.2 points, 8.2 more than Tad Ender, who would "
+        "come into the lineup in his place.\n"
+        "    RB          Rush Carrier (RB, DAL)                      @KC      4.7   0.6\n"
+        "                  - Nobody available on the bench can take his place.\n"
+        "    WR          Wade Receiver (WR, MIA)                     BUF     17.4   0.6  >99%\n"
+        "                  - Projected for 17.4 points, 7.4 more than Tad Ender, who would "
+        "come into the lineup in his place.\n"
+        "    FLEX        Flex Option (WR, GB) [Questionable]         @DET    10.9   0.6"
+        "  85%  NEW\n"
+        "                  - Fills a slot that is empty now.\n"
+        "                  - Projected for 10.9 points, 0.9 more than Tad Ender, who would "
+        "come into the lineup in his place.\n"
+        "                  - Listed Questionable: check that he is active before kickoff. "
+        "If he is not, start Tad Ender.\n"
+        "    SUPER_FLEX  Sam Signal (QB, BUF)                        @MIA    15.0   0.6  >99%\n"
+        "                  - Projected for 15.0 points, 5.0 more than Tad Ender, who would "
+        "come into the lineup in his place.\n"
+        "  Bench\n"
+        "    BN          Tad Ender (TE, DET)                         GB      10.0   0.6"
+        "  15% to outscore Flex Option\n"
+        "                  - Projected for 10.0 points, 0.9 fewer than Flex Option at FLEX.\n"
+        "    BN          Unknown player 999\n"
+        "                  - He has no projection.\n"
+        "\n"
+        "Commissioner Only (2026), week 15\n"
+        "  You have no team in this league.\n"
+        f"{START_SIT_FOOTER}"
+    )
+
+
+@pytest.mark.usefixtures("friday")
+def test_start_sit_leaves_reserve_and_taxi_players_out(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    roster = sleeper.routes[f"/league/{LEAGUE_ID}/rosters"][0]
+    roster["taxi"] = ["106"]
+
+    code = main(
+        ["start-sit", "--league", "synthetic"],
+        settings=settings,
+        client=sleeper.client(),
+        dataset=standard_dataset(),
+    )
+
+    out = capsys.readouterr().out
+    assert code == 0
+    # Starting a player from the reserve or taxi list takes a roster move first.
+    assert "Hurt Runner" not in out
+    assert "Tad Ender" not in out
+    assert "Commissioner Only" not in out
+
+
+def test_start_sit_changes_nothing_once_the_games_have_started(
+    sleeper: FakeSleeper,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(cli, "current_time", lambda: SUNDAY_NIGHT)
+
+    code = main(
+        ["start-sit", "--league", LEAGUE_ID],
+        settings=settings,
+        client=sleeper.client(),
+        dataset=standard_dataset(),
+    )
+
+    lines = capsys.readouterr().out.splitlines()
+    assert code == 0
+    assert lines[1] == "  Projected points: 55.3. No changes to make."
+    assert lines[4].endswith("  locked")
+    assert lines[10:12] == [
+        "    FLEX        (nobody available)",
+        "                  - Nobody available can fill this slot.",
+    ]
+    assert "                  - He is locked, because his game has started." in lines
+
+
+@pytest.mark.usefixtures("friday")
+def test_start_sit_for_another_week(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(
+        ["start-sit", "--week", "14", "--league", "synthetic"],
+        settings=settings,
+        client=sleeper.client(),
+        dataset=standard_dataset(),
+    )
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert out.startswith("Synthetic League (2026), week 14: Synthetic Squad\n")
+    # Week 14 was played the Sunday before, so every slot is locked.
+    assert "No changes to make." in out
+
+
+@pytest.mark.usefixtures("friday")
+def test_start_sit_for_a_team_without_players(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    roster = sleeper.routes[f"/league/{LEAGUE_ID}/rosters"][0]
+    roster.update(starters=None, players=None, reserve=None)
+
+    code = main(
+        ["start-sit", "--league", LEAGUE_ID],
+        settings=settings,
+        client=sleeper.client(),
+        dataset=standard_dataset(),
+    )
+
+    assert code == 0
+    assert capsys.readouterr().out == (
+        "Synthetic League (2026), week 15: Synthetic Squad\n"
+        "  This team has no players.\n"
+        f"{START_SIT_FOOTER}"
+    )
+
+
+def test_start_sit_needs_a_week_with_games(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(
+        ["start-sit", "--week", "16"],
+        settings=settings,
+        client=sleeper.client(),
+        dataset=standard_dataset(),
+    )
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    assert "no regular-season games in week 16 of 2026" in captured.err
+
+
+@pytest.mark.usefixtures("friday")
+def test_start_sit_writes_the_html_report(
+    sleeper: FakeSleeper, settings: Settings, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = tmp_path / "reports" / "week15.html"
+
+    code = main(
+        ["start-sit", "--html", str(target)],
+        settings=settings,
+        client=sleeper.client(),
+        dataset=standard_dataset(),
+    )
+
+    assert code == 0
+    assert capsys.readouterr().out.endswith(f"{START_SIT_FOOTER}\nWrote the report to {target}\n")
+    page = target.read_text(encoding="utf-8")
+    assert "<title>Start/sit report: week 15 of 2026</title>" in page
+    assert "Generated 2026-12-18 12:00 UTC." in page
+    assert "<h2>Synthetic League</h2>" in page
+    assert "<h2>Commissioner Only</h2>" in page
+    assert "Start Flex Option (WR, GB) [Questionable] at FLEX, which is empty now (+10.9)" in page
+
+
+def test_start_sit_does_not_write_a_report_unless_asked(
+    sleeper: FakeSleeper,
+    settings: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    code = main(
+        ["start-sit"], settings=settings, client=sleeper.client(), dataset=standard_dataset()
+    )
+
+    assert code == 0
+    assert "Wrote the report" not in capsys.readouterr().out
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_current_time_carries_a_time_zone() -> None:
+    now = cli.current_time()
+
+    assert now.tzinfo is not None
+    assert abs((datetime.now(UTC) - now).total_seconds()) < 60
