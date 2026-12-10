@@ -1,7 +1,7 @@
 """How far projections have missed, which gives each new projection its spread.
 
-The baseline is run against past weeks, using only what was known before each one, and its
-projected points are compared with what the players scored. The spread for a new projection
+A projection source is run against past weeks, using only what was known before each one,
+and its projected points are compared with what the players scored. The spread for a new projection
 is the typical miss for the same position and a similar projection size.
 
 This is version 1 of the confidence figures in ROADMAP.md. Phase 7 checks its calibration.
@@ -13,8 +13,8 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-from sports_tools.projections.baseline import Baseline
-from sports_tools.projections.models import Schedule
+from sports_tools.projections.base import ProjectionSource
+from sports_tools.projections.models import Dataset, Schedule
 from sports_tools.sleeper.models import ScoringSettings
 
 # The upper edges of the projection-size groups, in fantasy points. The last group is open.
@@ -105,17 +105,21 @@ def backtest_weeks(schedule: Schedule, season: int, week: int) -> list[tuple[int
 
 
 def backtest(
-    baseline: Baseline, scoring: ScoringSettings, weeks: Iterable[tuple[int, int]]
+    source: ProjectionSource,
+    results: Dataset,
+    scoring: ScoringSettings,
+    weeks: Iterable[tuple[int, int]],
 ) -> list[Sample]:
-    """Project each past week from what came before it, and pair it with the result.
+    """Project each past week with `source`, and pair it with the result in `results`.
 
-    Only players who then played are counted, because a projection assumes the player plays.
+    The source must project each week from only what was known before it. Only players
+    who then played are counted, because a projection assumes the player plays.
     """
     samples = []
     for season, week in weeks:
-        for player_id, projection in baseline.project(season, week).items():
+        for player_id, projection in source.project_week(season, week).items():
             played = next(
-                (log for log in baseline.dataset.logs[player_id] if log.when == (season, week)),
+                (log for log in results.logs.get(player_id, ()) if log.when == (season, week)),
                 None,
             )
             if played is not None:

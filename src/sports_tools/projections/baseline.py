@@ -17,7 +17,8 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from sports_tools.projections.models import Dataset, Game, GameLog, Projection
+from sports_tools.projections.base import StatProjection
+from sports_tools.projections.models import Dataset, Game, GameLog
 
 # Statistics that do not grow with the points a team is expected to score.
 UNSCALED_STATS = frozenset(
@@ -41,16 +42,19 @@ class BaselineConfig:
 
 
 class Baseline:
-    """Projects every player with past games, for any week the schedule covers."""
+    """Projects every player with past games, for any week the schedule covers.
+
+    It is a `ProjectionSource`.
+    """
 
     def __init__(self, dataset: Dataset, config: BaselineConfig | None = None) -> None:
         self.dataset = dataset
         self.config = config or BaselineConfig()
-        self._cache: dict[tuple[int, int], dict[str, Projection]] = {}
+        self._cache: dict[tuple[int, int], dict[str, StatProjection]] = {}
 
-    def project(
+    def project_week(
         self, season: int, week: int, teams: Mapping[str, str | None] | None = None
-    ) -> dict[str, Projection]:
+    ) -> dict[str, StatProjection]:
         """Projections by player id for the players with a game that week.
 
         `teams` gives each player's current team, which decides his next game. Without
@@ -99,7 +103,7 @@ class Baseline:
         week: int,
         team: str | None,
         priors: Mapping[str, Mapping[str, float]],
-    ) -> Projection | None:
+    ) -> StatProjection | None:
         history = self._history(player_id, season, week)
         if not history:
             return None
@@ -124,7 +128,7 @@ class Baseline:
             )
             expected = (recent + config.prior_games * prior.get(name, 0.0)) / total_weight
             stats[name] = expected if name in UNSCALED_STATS else expected * matchup
-        return Projection(
+        return StatProjection(
             player_id=player_id,
             position=position,
             stats=stats,

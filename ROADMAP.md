@@ -187,6 +187,10 @@ Built so far, on 2026-12-10, in `src/sports_tools/projections/`:
 - The baseline projects each statistic as the average of a player's games this season and
   last, weighted towards the latest, pulled towards the average for his position, and
   scaled by up to 10% for the points the betting lines expect from his team.
+- Every source meets one interface in `projections/base.py`: it projects each player's
+  stat line for a week, and `projections/scoring.py` turns that into expected points and a
+  spread under a league's scoring. The baseline is the only source so far, and the outlook
+  and the spread work with any other.
 - The spread is the typical miss (root mean square) of the baseline's own past projections,
   by position and projection size. It is measured under each league's scoring, projecting
   each earlier week from only what was known before it.
