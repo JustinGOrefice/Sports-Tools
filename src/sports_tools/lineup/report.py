@@ -36,6 +36,8 @@ class TeamAdvice:
     entry: LeagueLineup
     # None when the user has no team in the league.
     advice: Advice | None
+    # More of the team's section of the HTML page, already rendered: the waiver targets.
+    extra_html: str = ""
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,9 @@ class Report:
     week: int
     generated: datetime
     teams: Sequence[TeamAdvice]
+    title: str = "Start/sit report"
+    # Notes for the foot of the HTML page, after the start/sit notes.
+    extra_notes: Sequence[str] = ()
 
 
 def percent(chance: float) -> str:
@@ -111,7 +116,7 @@ def has_players(advice: Advice) -> bool:
     return bool(advice.bench) or any(call.player or call.was for call in advice.calls)
 
 
-def _title(entry: LeagueLineup, week: int) -> str:
+def team_title(entry: LeagueLineup, week: int) -> str:
     team = f": {entry.lineup.team_name}" if entry.lineup else ""
     return f"{entry.league.name} ({entry.league.season}), week {week}{team}"
 
@@ -144,7 +149,7 @@ def _text_bench(call: BenchCall) -> list[str]:
 
 
 def _text_team(team: TeamAdvice, week: int) -> str:
-    lines = [_title(team.entry, week)]
+    lines = [team_title(team.entry, week)]
     advice = team.advice
     if advice is None:
         return "\n".join([*lines, "  You have no team in this league."])
@@ -201,21 +206,21 @@ footer { border-top: 2px solid var(--line); margin-top: 2rem; padding-top: 1rem;
 """.strip()
 
 
-def _tag(text: str, kind: str = "") -> str:
+def html_tag(text: str, kind: str = "") -> str:
     return f'<span class="{f"tag {kind}".strip()}">{escape(text)}</span>'
 
 
-def _html_player(player: PlayerOutlook, tags: Sequence[str]) -> str:
+def html_player(player: PlayerOutlook, tags: Sequence[str]) -> str:
     game = f"vs {player.opponent}" if player.home and player.opponent else opponent(player)
     details = " · ".join(escape(part) for part in (player.position, player.team, game) if part)
-    injury = _tag(player.injury_status, "injury") if player.injury_status else ""
+    injury = html_tag(player.injury_status, "injury") if player.injury_status else ""
     return (
         f'<span class="name">{escape(player.name)} '
         f'<span class="soft">{details}</span> {injury}{"".join(tags)}</span>'
     )
 
 
-def _html_figures(player: PlayerOutlook, verdict: str) -> str:
+def html_figures(player: PlayerOutlook, verdict: str) -> str:
     if player.points is None or player.spread is None:
         figures = ""
     else:
@@ -224,39 +229,39 @@ def _html_figures(player: PlayerOutlook, verdict: str) -> str:
     return f'<span class="figures">{figures}{confidence}</span>'
 
 
-def _html_reasons(reasons: Sequence[str]) -> str:
+def html_reasons(reasons: Sequence[str]) -> str:
     items = "".join(f"<li>{escape(reason)}</li>" for reason in reasons)
     return f'<ul class="reasons">{items}</ul>' if items else ""
 
 
-def _html_card(slot: str, body: str, reasons: Sequence[str], *, changed: bool = False) -> str:
+def html_card(slot: str, body: str, reasons: Sequence[str], *, changed: bool = False) -> str:
     kind = "card changed" if changed else "card"
     return (
         f'<div class="{kind}"><div class="top"><span class="slot">{escape(slot)}</span>'
-        f"{body}</div>{_html_reasons(reasons)}</div>"
+        f"{body}</div>{html_reasons(reasons)}</div>"
     )
 
 
 def _html_call(call: Call) -> str:
     if call.player is None:
         body = '<span class="name">Nobody available</span>'
-        return _html_card(call.slot, body, call.reasons, changed=call.changed)
+        return html_card(call.slot, body, call.reasons, changed=call.changed)
     tags = []
     if call.changed:
-        tags.append(_tag("New", "new"))
+        tags.append(html_tag("New", "new"))
     if call.coin_flip:
-        tags.append(_tag("Coin flip", "flip"))
+        tags.append(html_tag("Coin flip", "flip"))
     verdict = call_verdict(call).removesuffix(" coin flip")
-    body = _html_player(call.player, tags) + _html_figures(call.player, verdict)
-    return _html_card(call.slot, body, call.reasons, changed=call.changed)
+    body = html_player(call.player, tags) + html_figures(call.player, verdict)
+    return html_card(call.slot, body, call.reasons, changed=call.changed)
 
 
 def _html_bench(call: BenchCall) -> str:
-    tags = [_tag("Coin flip", "flip")] if call.coin_flip else []
-    body = _html_player(call.player, tags) + _html_figures(call.player, "")
+    tags = [html_tag("Coin flip", "flip")] if call.coin_flip else []
+    body = html_player(call.player, tags) + html_figures(call.player, "")
     verdict = bench_verdict(call)
     reasons = [f"{verdict}.", *call.reasons] if verdict else call.reasons
-    return _html_card("Bench", body, reasons)
+    return html_card("Bench", body, reasons)
 
 
 def _html_team(team: TeamAdvice, week: int) -> str:
@@ -265,8 +270,9 @@ def _html_team(team: TeamAdvice, week: int) -> str:
     if entry.lineup is None or advice is None:
         return "\n".join([*parts, "<p>You have no team in this league.</p></section>"])
     parts.append(f'<p class="soft">{escape(entry.lineup.team_name)} · week {week}</p>')
+    extra = [team.extra_html] if team.extra_html else []
     if not has_players(advice):
-        return "\n".join([*parts, "<p>This team has no players.</p></section>"])
+        return "\n".join([*parts, "<p>This team has no players.</p>", *extra, "</section>"])
     parts.append(f"<p><strong>{escape(summary(advice))}</strong></p>")
     if advice.changes or advice.moves:
         steps = [describe_change(change) for change in advice.changes]
@@ -278,15 +284,15 @@ def _html_team(team: TeamAdvice, week: int) -> str:
     if advice.bench:
         parts.append("<h3>Bench</h3>")
         parts += [_html_bench(call) for call in advice.bench]
-    parts.append("</section>")
-    return "\n".join(parts)
+    return "\n".join([*parts, *extra, "</section>"])
 
 
 def render_html(report: Report) -> str:
     """The report as one self-contained HTML page."""
-    title = f"Start/sit report: week {report.week} of {report.season}"
+    title = f"{report.title}: week {report.week} of {report.season}"
     teams = "\n".join(_html_team(team, report.week) for team in report.teams)
-    notes = "".join(f"<p>{escape(note)}</p>" for note in (*NOTES, ATTRIBUTION))
+    every_note = (*NOTES, *report.extra_notes, ATTRIBUTION)
+    notes = "".join(f"<p>{escape(note)}</p>" for note in every_note)
     generated = report.generated.strftime("%Y-%m-%d %H:%M %Z").strip()
     return (
         "<!doctype html>\n"
