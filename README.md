@@ -120,6 +120,26 @@ committed or posted anywhere.
 
 The tool only recommends. Sleeper's API is read-only, so you make the changes in Sleeper.
 
+## Odds
+
+The betting tools are not built yet. `src/sports_tools/odds/` holds the two pieces they
+will stand on, and no command uses them so far:
+
+- **Odds maths.** Conversion between American and decimal prices, a book's margin and the
+  fair price with the margin removed, expected value, hedges, arbitrage and Kelly staking.
+  A bonus bet, which pays its profit without the stake, is handled wherever it changes the
+  sum.
+- **A client for [The Odds API](https://the-odds-api.com/).** It lists games for free, and
+  reads prices only for the markets and the books it is asked for, because each market
+  costs a credit. Answers are cached in your user cache directory for ten minutes, every
+  price carries the time the book last showed it, and the credits left are kept between
+  runs.
+
+To use the client, create a key on The Odds API's free plan, which gives 500 credits a
+month, and set `ODDS_API_KEY` in `.env`. The key is sent in a request header, so it never
+appears in a URL, the cache, a log or an error message. The tool only ever reads prices.
+It never logs in to a sportsbook, and every bet is placed by you, by hand.
+
 ## Development
 
 ```bash
@@ -129,11 +149,13 @@ uv run pre-commit run --all-files
 uv run ruff check --fix && uv run ruff format
 uv run mypy
 uv run pytest                 # fails below 80% coverage
-uv run pytest -m integration --no-cov   # the tests that call Sleeper and nflverse
+uv run pytest -m integration --no-cov   # the tests that call Sleeper, nflverse and The Odds API
 ```
 
-Tests run against synthetic data in Sleeper's and nflverse's formats. Real league data and
-provider responses are never committed. The integration tests are skipped unless asked for.
+Tests run against synthetic data in Sleeper's, nflverse's and The Odds API's formats. Real
+league data and provider responses are never committed. The integration tests are skipped
+unless asked for. The ones for The Odds API are also skipped without `ODDS_API_KEY`, and
+one of them costs one credit.
 
 Every check runs again in CI. `main` is protected: changes go through a pull request, the
 checks must pass, and pull requests are squash-merged. Dependabot opens weekly pull
@@ -156,6 +178,7 @@ src/sports_tools/   the package
   sleeper/          the Sleeper client, its models and the lineup view
   projections/      past results from nflverse, the baseline projection and its spread
   lineup/           the lineup optimizer, the confidence in each call and the report
+  odds/             odds maths, and the client for The Odds API
 tests/              pytest tests
 scripts/            maintenance scripts
 .github/            CI workflows, Dependabot, issue and PR templates, rulesets

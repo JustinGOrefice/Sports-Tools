@@ -2,7 +2,7 @@
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 APP_DIR = "sports-tools"
@@ -12,6 +12,8 @@ APP_DIR = "sports-tools"
 class Settings:
     sleeper_username: str | None
     cache_dir: Path
+    # The key for The Odds API. It is a secret, so it is left out of the settings' repr.
+    odds_api_key: str | None = field(default=None, repr=False)
 
 
 def read_env_file(path: Path) -> dict[str, str]:
@@ -52,4 +54,5 @@ def load_settings(
     return Settings(
         sleeper_username=values.get("SLEEPER_USERNAME") or None,
         cache_dir=Path(cache_dir) if cache_dir else default_cache_dir(environ),
+        odds_api_key=values.get("ODDS_API_KEY") or None,
     )

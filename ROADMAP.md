@@ -108,7 +108,7 @@ Sizes are rough, for part-time work: S is a few days, M is one to two weeks, L i
 | 2 | Start/sit engine | M | A weekly report per league gives the recommended lineup with a confidence for each call | [#4](https://github.com/JustinGOrefice/Sports-Tools/issues/4) | In progress |
 | 3 | Waiver wire | S | Each league gets ranked pickups with a drop for each, or "no move this week" | [#5](https://github.com/JustinGOrefice/Sports-Tools/issues/5) | |
 | 4 | Web app | L | The same reports are usable from a phone browser and install to the home screen | [#6](https://github.com/JustinGOrefice/Sports-Tools/issues/6) | |
-| 5 | Odds and promotion maximizer | M | Each active promotion gets a recommended play and its expected value in dollars | [#7](https://github.com/JustinGOrefice/Sports-Tools/issues/7) | |
+| 5 | Odds and promotion maximizer | M | Each active promotion gets a recommended play and its expected value in dollars | [#7](https://github.com/JustinGOrefice/Sports-Tools/issues/7) | In progress |
 | 6 | Smart bets and tracking | M | A list of bets priced better than fair value, with stakes, and a log that scores past bets | [#8](https://github.com/JustinGOrefice/Sports-Tools/issues/8) | |
 | 7 | Model quality | L | Confidence figures are calibrated against past seasons and the results are published in the app | [#9](https://github.com/JustinGOrefice/Sports-Tools/issues/9) | |
 | 8 | Extras | — | See "Other features worth building" | [#10](https://github.com/JustinGOrefice/Sports-Tools/issues/10) | |
@@ -295,6 +295,34 @@ Having accounts at both books is what makes hedging possible. Sportsbooks can li
 that only ever play promotions, so the tool shows the unhedged option as well. The owner read
 both books' Pennsylvania terms on 2026-12-10, which the legal rules required before hedge
 suggestions were built. Each promotion's own terms still apply to it.
+
+Built so far, on 2026-12-10, in `src/sports_tools/odds/`:
+
+- The odds maths: American and decimal prices, a market's margin, fair chances and prices
+  with the margin removed, expected value, hedges, arbitrage and Kelly staking. The margin
+  is removed either by scaling every implied chance alike or by the power method, which
+  takes more of it from the longer prices. Expected value and hedges also cover a bonus
+  bet, whose stake is not returned.
+- A client for The Odds API behind an `OddsSource` interface, so the provider can be
+  swapped. It lists events, reads the featured markets for every game, and reads any
+  market, player props included, one game at a time. It names the markets and the books
+  in every call and gives the most a call can cost. Answers are cached for ten minutes,
+  each market carries the time the book last showed its prices, and the credits the API
+  reports are kept between runs. A used-up quota and a rejected key are reported as such
+  and never retried.
+- The API key is read from `ODDS_API_KEY` in `.env` and sent in the `x-api-key` header,
+  which the usage guide documents, so it stays out of URLs, the cache, logs and errors.
+- The Odds API's terms, last updated 2026-08-31, were read again and say what "Phase 0
+  findings" records: storing and showing the data is allowed, reselling it as a data
+  product is not, and the key must be kept private.
+
+The client has only been run against synthetic answers, because the owner has not created
+a key yet. Two things wait for one: the header and the error format have not been seen
+from the real API, and the free plan's player props are still untested. The tests behind
+the `integration` marker check the first once `ODDS_API_KEY` is set.
+
+Still to build: promotion entry, the valuation of each promotion type, the optimizer with
+its optional hedge, and a command that shows them.
 
 ### Phase 6: Smart bets and tracking
 

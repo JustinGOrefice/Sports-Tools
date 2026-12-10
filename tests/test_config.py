@@ -86,3 +86,18 @@ def test_default_cache_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
         tmp_path / "xdg" / "sports-tools"
     )
     assert default_cache_dir({}) == tmp_path / "home" / ".cache" / "sports-tools"
+
+
+def test_the_odds_api_key_is_read_and_kept_out_of_the_repr(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("ODDS_API_KEY=synthetic-key\n", encoding="utf-8")
+
+    settings = load_settings({}, env_file)
+
+    assert settings.odds_api_key == "synthetic-key"
+    assert "synthetic-key" not in repr(settings)
+
+
+def test_the_odds_api_key_is_optional(tmp_path: Path) -> None:
+    assert load_settings({}, tmp_path / "absent.env").odds_api_key is None
+    assert load_settings({"ODDS_API_KEY": ""}, tmp_path / "absent.env").odds_api_key is None
