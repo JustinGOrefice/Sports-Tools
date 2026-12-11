@@ -7,6 +7,7 @@ import type {
   BetsPage,
   Item,
   LineupPage,
+  MatchupPage,
   Notice,
   Overview,
   Player,
@@ -217,6 +218,100 @@ export const noMovePage: WaiversPage = {
     keeper_note: null,
     watched: [],
   },
+};
+
+export const matchupPage: MatchupPage = {
+  league,
+  season: 2026,
+  week: 15,
+  ...weeks,
+  generated: "2026-12-19T15:00:00Z",
+  matchup: {
+    opponent: "Rival Squad",
+    headline: [
+      "Chance to win: 20% with your lineup as set, 35% with the start/sit changes.",
+      "Projected score: 51.3 ± 15.5 as set and 60.7 ± 17.0 with the changes, against 69.6 ± 15.5.",
+    ],
+    chance: 0.202,
+    chance_text: "20%",
+    recommended_chance: 0.349,
+    recommended_chance_text: "35%",
+    changes: [
+      {
+        text: "Start Spare Back (RB, KC) at FLEX in place of Hurt Runner (RB, SEA) [Out] (+9.4)",
+        room: [],
+      },
+    ],
+    risk: [
+      "No bench player raises the chance to win by 0.5 percentage points or more, so the " +
+        "lineup with the most expected points also gives the best chance.",
+    ],
+    mine: {
+      team_name: "Synthetic Squad",
+      title: "Your starters as set",
+      points: 51.3,
+      spread: 15.5,
+      starters: [
+        {
+          slot: "QB",
+          player: player("Quinn Backer", {
+            position: "QB",
+            team: "KC",
+            game: "DAL",
+            points: 19.6,
+            spread: 8.3,
+          }),
+          points: 19.6,
+          spread: 8.3,
+          label: "",
+        },
+        {
+          slot: "FLEX",
+          player: player("Hurt Runner", {
+            position: "RB",
+            team: "SEA",
+            game: "NYJ",
+            injury_status: "Out",
+          }),
+          points: 0,
+          spread: null,
+          label: "ruled out",
+        },
+        { slot: "SUPER_FLEX", player: null, points: 0, spread: null, label: "" },
+      ],
+    },
+    theirs: {
+      team_name: "Rival Squad",
+      title: "Starters for Rival Squad",
+      points: 69.6,
+      spread: 15.5,
+      starters: [
+        {
+          slot: "FLEX",
+          player: player("Early Bird", { team: "NE", game: "MIN" }),
+          points: 17.4,
+          spread: null,
+          label: "scored",
+        },
+        {
+          slot: "WR",
+          player: player("Late Show", { team: "MIA", game: "@BUF" }),
+          points: 11.8,
+          spread: 3.5,
+          label: "4.2 so far, game on",
+        },
+      ],
+    },
+    cautions: [
+      "Games on now, counted at the points so far and the share of each projection for the " +
+        "time left, which is rough: Late Show (WR, MIA). Run this again once they end.",
+    ],
+  },
+  skipped: null,
+  notes: [
+    "Your opponent's lineup counts as it is set now.",
+    "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess.",
+  ],
 };
 
 export const notice: Notice = {

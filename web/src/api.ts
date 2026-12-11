@@ -76,6 +76,7 @@ export const paths = {
   notice: "/api/notice",
   lineup: (leagueId: string) => `/api/leagues/${encodeURIComponent(leagueId)}/lineup`,
   waivers: (leagueId: string) => `/api/leagues/${encodeURIComponent(leagueId)}/waivers`,
+  matchup: (leagueId: string) => `/api/leagues/${encodeURIComponent(leagueId)}/matchup`,
   promos: "/api/promos",
   promoPrices: "/api/promos/prices",
   smartBets: "/api/smart-bets",

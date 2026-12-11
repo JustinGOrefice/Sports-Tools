@@ -48,6 +48,7 @@ from sports_tools.betting import (
     stake_plan,
 )
 from sports_tools.config import Settings
+from sports_tools.lineup.matchup_report import MatchupReport
 from sports_tools.lineup.report import Report
 from sports_tools.odds import KeptPrices, OddsNotKeptError, OddsSource, TheOddsApiClient
 from sports_tools.odds.consensus import CONSENSUS_BOOKS
@@ -70,7 +71,7 @@ from sports_tools.sleeper.lineup import LeagueLineup, fetch_leagues, fetch_lineu
 from sports_tools.sleeper.models import User
 from sports_tools.sleeper.ratelimit import RateLimiter
 from sports_tools.waivers.report import WaiverReport
-from sports_tools.weekly import Week, start_sit, waiver_targets
+from sports_tools.weekly import Week, matchup_chances, start_sit, waiver_targets
 
 # Opens a Sleeper client for one request. The argument is whether to skip the cache.
 ClientFactory = Callable[[bool], AbstractContextManager[SleeperClient]]
@@ -130,6 +131,14 @@ class WaiverWeek:
     """The waiver targets for a week."""
 
     report: WaiverReport
+    weeks: Weeks
+
+
+@dataclass(frozen=True)
+class MatchupWeek:
+    """The chance to win a week's matchup."""
+
+    report: MatchupReport
     weeks: Weeks
 
 
@@ -222,6 +231,13 @@ class Engine:
         """The waiver targets for one league."""
         with self._week(week, refresh, league_id) as (context, lineups, weeks):
             return WaiverWeek(waiver_targets(context, lineups), weeks)
+
+    def matchup(
+        self, league_id: str, week: int | None = None, *, refresh: bool = False
+    ) -> MatchupWeek:
+        """The chance to win one league's matchup."""
+        with self._week(week, refresh, league_id) as (context, lineups, weeks):
+            return MatchupWeek(matchup_chances(context, lineups), weeks)
 
     def promos(self) -> reports.PromosPage:
         """The best use of each active promotion, from the prices already kept.

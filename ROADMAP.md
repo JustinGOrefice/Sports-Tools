@@ -423,6 +423,17 @@ The README has carried the same notice since Phase 0. The words are the service'
 app asks for them once, when it opens, and shows no notice of its own if the service does
 not answer.
 
+A Matchup tab followed on 2026-12-11, beside the league page's Lineup and Waivers tabs. The
+service answers `/api/leagues/{league_id}/matchup` from the same function as `matchups`,
+and the report module gives it the headline, the notes and each starter's label, so the
+tab and the terminal say the same. The tab shows the chance to win as set and with the
+changes, the changes themselves, the riskier or steadier choice, and both teams' starters
+with their points, spreads and labels. It takes the week picker's week, and a league
+skipped by the command shows the command's reason. It was drawn in a headless browser at a
+phone's width against the owner's leagues: a league with a matchup and a league in which
+the owner has no players, which showed that reason once. No result of that run is recorded
+here.
+
 Left out so far: hosting, the login and a deployed copy, which wait for the owner's choice
 of host; settings that can be changed in the app, which would let a service with no login
 rewrite `.env`, so they wait for the login; adding, settling and closing bets in the app,
@@ -1259,9 +1270,9 @@ rough order of value for the effort:
 
    Left out so far: playoff odds over the rest of the season; the game against the
    league's median, which needs every team's lineup projected; best-ball leagues; a
-   playoff round played over two weeks, which is read one week at a time; a place in the
-   web app; and any check of the figure against past seasons, because the backtest
-   replays made-up leagues without opponents.
+   playoff round played over two weeks, which is read one week at a time; and any check
+   of the figure against past seasons, because the backtest replays made-up leagues
+   without opponents.
 
    It was run against the owner's leagues on 2026-12-11, in a week whose Thursday game
    had been played. The sums held, players in that game counted at their points, and a
@@ -1270,6 +1281,9 @@ rough order of value for the effort:
    none was listed. One fault showed and was fixed the same day: the opponent's table was titled
    with a possessive, which reads badly after a team name ending in "s". No result of
    that run is recorded here.
+
+   The web app gained a Matchup tab on its league page the same day, which Phase 4
+   records. It shows what the command prints, in the command's words.
 3. **Prop lines as projection input.** Player prop markets are a strong signal for the
    start/sit engine. The Phase 5 client can read them, one game at a time, and nothing
    does yet: reading them every day is one of the points where "Decisions" moves the odds

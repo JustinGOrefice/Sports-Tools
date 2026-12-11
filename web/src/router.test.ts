@@ -7,8 +7,13 @@ describe("parse", () => {
     expect(parse(hash)).toEqual({ page: "dashboard" });
   });
 
-  it("reads a league's lineup and its waivers", () => {
+  it("reads a league's lineup, its matchup and its waivers", () => {
     expect(parse("#/leagues/8001")).toEqual({ page: "league", leagueId: "8001", tab: "lineup" });
+    expect(parse("#/leagues/8001/matchup")).toEqual({
+      page: "league",
+      leagueId: "8001",
+      tab: "matchup",
+    });
     expect(parse("#/leagues/8001/waivers")).toEqual({
       page: "league",
       leagueId: "8001",
@@ -64,6 +69,7 @@ describe("parse", () => {
   it.each([
     "#/leagues",
     "#/leagues/8001/trades",
+    "#/leagues/8001/matchup/more",
     "#/settings/more",
     "#/trades",
     "#/promos/more",
@@ -94,6 +100,12 @@ describe("parse", () => {
       week: 3,
     });
     expect(parse(links.waivers("8001"))).toEqual({ page: "league", leagueId: "8001", tab: "waivers" });
+    expect(parse(links.matchup("a/b c", 16))).toEqual({
+      page: "league",
+      leagueId: "a/b c",
+      tab: "matchup",
+      week: 16,
+    });
     expect(parse(links.waivers("8001", 14))).toEqual({
       page: "league",
       leagueId: "8001",
@@ -119,5 +131,7 @@ describe("links", () => {
     expect(links.dashboard(14)).toBe("#/?week=14");
     expect(links.lineup("123")).toBe("#/leagues/123");
     expect(links.waivers("123", 14)).toBe("#/leagues/123/waivers?week=14");
+    expect(links.matchup("123")).toBe("#/leagues/123/matchup");
+    expect(links.matchup("123", 14)).toBe("#/leagues/123/matchup?week=14");
   });
 });

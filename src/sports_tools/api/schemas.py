@@ -10,8 +10,11 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
+from sports_tools.lineup import matchup_report
 from sports_tools.lineup import report as lineup_report
 from sports_tools.lineup.advice import Advice, BenchCall, Call, Change, Status
+from sports_tools.lineup.matchup import Entry, MatchupOutlook, Side
+from sports_tools.lineup.matchup_report import MatchupReport
 from sports_tools.lineup.report import Report, TeamAdvice
 from sports_tools.projections.nflverse import ATTRIBUTION
 from sports_tools.projections.outlook import PlayerOutlook
@@ -168,6 +171,61 @@ class WaiversPage(Schema):
     current_week: int
     # None when the user has no team in the league.
     waivers: WaiversOut | None
+    notes: list[str]
+
+
+class StarterOut(Schema):
+    slot: str
+    # None when the slot is empty.
+    player: PlayerOut | None
+    # The points the slot counts for, and one standard deviation around them. The spread is
+    # None when nothing about them is left to chance: a game over, or a starter who will not
+    # score.
+    points: float
+    spread: float | None
+    # What the points are when they are not the projection, such as "scored", "bye" or
+    # "4.2 so far, game on". Empty when they are the projection.
+    label: str
+
+
+class SideOut(Schema):
+    team_name: str
+    # The title the command line gives this team's starters.
+    title: str
+    points: float
+    spread: float
+    starters: list[StarterOut]
+
+
+class MatchupOut(Schema):
+    opponent: str
+    # The chance to win and the projected scores, as set and with the changes, in words.
+    headline: list[str]
+    chance: float
+    chance_text: str
+    # None, and empty, when the start/sit engine would start the same players.
+    recommended_chance: float | None
+    recommended_chance_text: str
+    # The start/sit changes, as the lineup page words them.
+    changes: list[ChangeOut]
+    # Whether a riskier or a steadier bench player raises the chance to win, in words.
+    risk: list[str]
+    mine: SideOut
+    theirs: SideOut
+    # What the figures leave out or rest on, for this matchup.
+    cautions: list[str]
+
+
+class MatchupPage(Schema):
+    league: LeagueOut
+    season: int
+    week: int
+    weeks: list[int]
+    current_week: int
+    generated: datetime
+    # None when there is no chance to win to give, and `skipped` says why.
+    matchup: MatchupOut | None
+    skipped: str | None
     notes: list[str]
 
 
@@ -350,4 +408,58 @@ def waivers_page(report: waiver_report.WaiverReport, weeks: Weeks) -> WaiversPag
         waivers=waivers_out(team),
         # The notes the command line prints, in its order. One of them credits Sleeper.
         notes=[*waiver_report.FOOTNOTES, ATTRIBUTION],
+    )
+
+
+def starter_out(entry: Entry) -> StarterOut:
+    return StarterOut(
+        slot=entry.slot,
+        player=_optional(entry.player),
+        points=entry.points,
+        spread=entry.spread or None,
+        label=matchup_report.label(entry),
+    )
+
+
+def side_out(side: Side, title: str) -> SideOut:
+    return SideOut(
+        team_name=side.team_name,
+        title=title,
+        points=side.points,
+        spread=side.spread,
+        starters=[starter_out(entry) for entry in side.entries],
+    )
+
+
+def matchup_out(outlook: MatchupOutlook, *, median: bool) -> MatchupOut:
+    later = outlook.recommended_chance
+    theirs = outlook.opponent
+    return MatchupOut(
+        opponent=theirs.team_name,
+        headline=matchup_report.headline(outlook),
+        chance=outlook.chance,
+        chance_text=lineup_report.percent(outlook.chance),
+        recommended_chance=later,
+        recommended_chance_text=lineup_report.percent(later) if later is not None else "",
+        changes=[change_out(change) for change in outlook.changes],
+        risk=matchup_report.risk(outlook),
+        mine=side_out(outlook.mine, matchup_report.MINE_TITLE),
+        theirs=side_out(theirs, matchup_report.their_title(theirs.team_name)),
+        cautions=matchup_report.cautions(outlook, median=median),
+    )
+
+
+def matchup_page(report: MatchupReport, weeks: Weeks) -> MatchupPage:
+    """The page for the one league in the report."""
+    team = report.teams[0]
+    return MatchupPage(
+        league=league_out(team.entry),
+        season=report.season,
+        week=report.week,
+        weeks=list(weeks.choices),
+        current_week=weeks.current,
+        generated=report.generated,
+        matchup=matchup_out(team.outlook, median=team.median) if team.outlook else None,
+        skipped=team.skipped,
+        notes=matchup_report.notes(report),
     )
