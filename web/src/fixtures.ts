@@ -7,6 +7,7 @@ import type {
   BetsPage,
   Item,
   LineupPage,
+  Notice,
   Overview,
   Player,
   PromosPage,
@@ -216,6 +217,13 @@ export const noMovePage: WaiversPage = {
     keeper_note: null,
     watched: [],
   },
+};
+
+export const notice: Notice = {
+  lines: [
+    "This is a made-up project. It is not affiliated with anyone.",
+    "For people aged 21 and over. Call 1-800-GAMBLER.",
+  ],
 };
 
 export const settings: Settings = {

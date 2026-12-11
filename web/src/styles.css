@@ -274,6 +274,14 @@ footer {
   padding-top: 1rem;
 }
 
+/* The notice under every page, as wide as the page above it. */
+.notice {
+  box-sizing: border-box;
+  margin: 0 auto;
+  max-width: 44rem;
+  padding: 1rem 1rem max(1rem, env(safe-area-inset-bottom));
+}
+
 /* A report laid out as the command line lays it out: a card for each indented block. */
 .outline .card h3 {
   font-size: 1rem;
