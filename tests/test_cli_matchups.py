@@ -201,10 +201,14 @@ def test_a_game_on_now_counts_the_points_so_far_and_the_share_still_to_come(
     out = capsys.readouterr().out
     # 11.0 and 5/7 of a projection of about 18.1 is about 24.0; 6.5 and 5/7 of 4.8 is 9.9.
     rows = [
-        "    QB          Quinn Backer (QB, KC)                       DAL     24.0   0.3  "
-        "11.0 so far, game on",
-        "    RB          Rush Carrier (RB, DAL)                      @KC      9.9   0.3  "
-        "6.5 so far, game on",
+        (
+            "    QB          Quinn Backer (QB, KC)                       DAL     24.0   0.3  "
+            "11.0 so far, game on"
+        ),
+        (
+            "    RB          Rush Carrier (RB, DAL)                      @KC      9.9   0.3  "
+            "6.5 so far, game on"
+        ),
     ]
     for row in rows:
         assert f"{row}\n" in out

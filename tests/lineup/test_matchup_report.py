@@ -75,9 +75,11 @@ def test_an_underdog_is_told_why_a_riskier_player_helps() -> None:
 
     assert risk(outlook) == [
         UNDERDOG,
-        "Starting Risky (RB, DAL) in place of Steady at RB gives up 1.0 expected points and "
-        "raises the chance to win from 3% to 6%: his projection typically misses by 12.0 "
-        "points, against 3.0.",
+        (
+            "Starting Risky (RB, DAL) in place of Steady at RB gives up 1.0 expected points and "
+            "raises the chance to win from 3% to 6%: his projection typically misses by 12.0 "
+            "points, against 3.0."
+        ),
     ]
 
 
@@ -108,11 +110,15 @@ def test_cautions_name_what_the_figures_rest_on() -> None:
     )
 
     assert cautions(MatchupOutlook(mine, theirs, 0.5), median=True) == [
-        "Rival Squad starts 2 slots that will not score as it stands, so they may still change "
-        "their lineup.",
+        (
+            "Rival Squad starts 2 slots that will not score as it stands, so they may still change "
+            "their lineup."
+        ),
         "No projection, so each counts as 0: Kicker (K, KC), Defence (DEF, KC).",
-        "Games on now, counted at the points so far and the share of each projection for the "
-        "time left, which is rough: Playing (WR, KC). Run this again once they end.",
+        (
+            "Games on now, counted at the points so far and the share of each projection for the "
+            "time left, which is rough: Playing (WR, KC). Run this again once they end."
+        ),
         MEDIAN,
     ]
     assert cautions(MatchupOutlook(MINE, RIVAL, 0.5), median=False) == []
@@ -152,11 +158,15 @@ def test_the_report_lists_both_lineups_and_the_notes() -> None:
             "  Starters for Rival Squad",
             "    Slot        Player                                      Opp   Points   +/-",
             "    QB          Other (WR, KC)                              DAL     18.0   3.0",
-            "    WR          Done (WR, KC)                               @DAL     9.5"
-            "        scored",
+            (
+                "    WR          Done (WR, KC)                               @DAL     9.5"
+                "        scored"
+            ),
             "    FLEX        (nobody)                                             0.0",
-            "  - Rival Squad starts 1 slot that will not score as it stands, so they may still "
-            "change their lineup.",
+            (
+                "  - Rival Squad starts 1 slot that will not score as it stands, so they may still "
+                "change their lineup."
+            ),
             "",
             "Synthetic League (2026), week 15: Synthetic Squad",
             f"  {NO_OPPONENT}",
