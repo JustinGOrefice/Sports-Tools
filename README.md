@@ -400,7 +400,8 @@ Synthetic League (2026): Synthetic Squad
   among what you gave up here, because you lost him too.
 - **Which weeks.** A week counts when its first game kicked off after the trade went
   through. A week of the league's playoffs without a game, and the weeks after a team
-  was eliminated, count for nobody.
+  was eliminated, count for nobody. Once your own team is out of the league, nothing
+  later counts on any measure, and the review says so.
 - **Picks.** A pick of this season's draft is followed to the player taken with it, and
   he counts from the later of the trade and the draft. Any other pick is listed and not
   valued, because that needs a value for each pick. Waiver budget that changed hands is
@@ -436,7 +437,7 @@ Synthetic League (2026): Synthetic Squad
       Pickup                              In the lineup  Weeks started  Since the move  Best free agent at his position since
       Spare Back (RB)                             72.00         8 of 9           81.00  Hot Hand 126.00
 
-  Week 9 waiver claim for $30 that failed. The winning bid was $35 by Rival Manager.
+  Week 9 waiver claim for $30 that failed. Rival Manager's claim for $35 took him.
     Sore Catcher (WR) scored 144.00 since.
     You would have dropped Flex Option (WR), who scored 63.00 since.
 ```
@@ -452,11 +453,12 @@ Synthetic League (2026): Synthetic Squad
   week and went on to score the most, if he scored more than your pickup. Who was free is
   read from the rosters Sleeper shows for that week, once the week's moves were made.
   Hindsight again.
-- **Failed claims** are listed with the bid, the bid that took the player where another
-  claim did and whose it was, Sleeper's note on why, and what the player scored since.
+- **Failed claims** are listed with the bid, the claim that took the player where another
+  did and whose it was, Sleeper's note on why, and what the player scored since.
 - **Which weeks.** A week counts when its first game kicked off after the move went
-  through. A week of the playoffs without a game, and the weeks after your team was
-  eliminated, count for nothing.
+  through. A week of the playoffs without a game counts for nothing. Once your team is out
+  of the league, as in a league that cuts a team each week, nothing later counts on any
+  measure, and the review says from which week Sleeper shows your team without players.
 - **All three measures are results.** An injury after a pickup counts as much as a bad
   choice does. The tool's own waiver call for a past week is not replayed, so there is
   nothing of its own to compare. Team defences and individual defenders have no

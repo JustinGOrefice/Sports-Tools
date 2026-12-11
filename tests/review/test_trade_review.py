@@ -250,6 +250,46 @@ def test_the_weeks_after_a_team_is_eliminated_count_for_nobody(sleeper: FakeSlee
     assert (gave.started, gave.weeks_rostered) == (16.0, 2)
 
 
+def test_nothing_after_the_owners_own_elimination_counts(sleeper: FakeSleeper) -> None:
+    # The owner's roster is empty from week 12, and shows players again in week 14.
+    for week in (12, 13):
+        sleeper.routes[f"/league/{LEAGUE_ID}/matchups/{week}"][0] |= {
+            "players": None,
+            "starters": None,
+        }
+
+    team = my_team(sleeper)
+
+    assert team.out_after == 11
+    swap, trade = team.trades
+    assert trade.weeks == (11,)
+    assert trade.out_after == 11
+    (got,) = trade.got(1)
+    assert (got.started, got.weeks_rostered) == (10.0, 1)
+    assert got.since is not None
+    # Wherever he played, only week 11 counts too.
+    assert got.since.games == 1
+    (gave,) = trade.gave(1)
+    assert (gave.started, gave.weeks_rostered) == (8.0, 1)
+    assert swap.weeks == tuple(range(1, 12))
+
+
+def test_a_trade_after_the_owner_was_out_has_no_week_to_grade(sleeper: FakeSleeper) -> None:
+    for week in (11, 12, 13):
+        sleeper.routes[f"/league/{LEAGUE_ID}/matchups/{week}"][0] |= {
+            "players": None,
+            "starters": None,
+        }
+
+    team = my_team(sleeper)
+
+    assert team.out_after == 10
+    _, trade = team.trades
+    assert (trade.weeks, trade.out_after) == ((), 10)
+    assert team.summary is not None
+    assert team.summary.graded == 1
+
+
 def test_a_week_of_the_playoffs_without_a_game_counts_for_nobody(sleeper: FakeSleeper) -> None:
     league = league_json(settings={"playoff_week_start": 14})
     sleeper.routes[f"/user/{USER_ID}/leagues/nfl/2026"][0] = league
@@ -408,3 +448,20 @@ def test_league_weeks_gives_a_side_only_while_the_team_is_in() -> None:
     gap = LeagueWeeks(league, {2: weeks[2], 3: [], 4: weeks[6]})
     assert gap.side(1, 3) is None
     assert gap.side(1, 4) is not None
+
+
+def test_league_weeks_knows_the_last_week_a_team_was_in() -> None:
+    league = League.model_validate(league_json())
+    out = {
+        1: [Matchup.model_validate(side_json(1, None))],
+        2: [Matchup.model_validate(side_json(1, ["101"]))],
+        3: [Matchup.model_validate(side_json(1, ["101"]))],
+        4: [],
+        5: [Matchup.model_validate(side_json(1, None))],
+        6: [Matchup.model_validate(side_json(1, ["101"]))],
+    }
+
+    assert LeagueWeeks(league, out).last_week(1) == 3
+    assert LeagueWeeks(league, out).last_week(2) is None
+    assert LeagueWeeks(league, {2: out[2], 3: out[3]}).last_week(1) is None
+    assert LeagueWeeks(league, {1: out[1]}).last_week(1) is None

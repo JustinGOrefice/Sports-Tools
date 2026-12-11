@@ -47,6 +47,9 @@ class TeamTrades:
     summary: TradesSummary | None = None
     # Why there is nothing to review, when there is not.
     skipped: str | None = None
+    # The last week the team was in, when the league then put it out. Nothing later is
+    # graded.
+    out_after: int | None = None
 
 
 @dataclass(frozen=True)
@@ -117,6 +120,33 @@ class LeagueWeeks:
                     return None
                 return mine
         return None
+
+    def last_week(self, roster_id: int) -> int | None:
+        """The last week a team was in, when Sleeper then shows it without players.
+
+        None when the team has players in every week read that has a side for it.
+        """
+        last = None
+        for number in sorted(self.matchups):
+            mine = next(
+                (item for item in self.matchups[number] if item.roster_id == roster_id), None
+            )
+            if mine is None:
+                continue
+            if mine.players:
+                last = number
+            elif last is not None:
+                return last
+        return None
+
+
+def weeks_in_play(moment: datetime | None, results: Results, out_after: int | None) -> list[int]:
+    """The finished weeks after `moment` in which the owner's team was still in the league.
+
+    Once a team is out, nothing that follows counts for it on any measure.
+    """
+    weeks = weeks_after(moment, results)
+    return weeks if out_after is None else [week for week in weeks if week <= out_after]
 
 
 @dataclass(frozen=True)
@@ -219,10 +249,17 @@ class LeagueContext:
     """What every trade of one league is graded with."""
 
     league: League
+    # The owner's roster.
+    roster_id: int
     players: Mapping[str, Player]
     results: Results
     lineups: LeagueWeeks
     drafted: Drafted | None = None
+
+    @property
+    def out_after(self) -> int | None:
+        """The last week the owner's team was in, when the league then put it out."""
+        return self.lineups.last_week(self.roster_id)
 
 
 def _later(first: datetime | None, second: datetime | None) -> datetime | None:
@@ -233,7 +270,8 @@ def _later(first: datetime | None, second: datetime | None) -> datetime | None:
 def grade_trade(transaction: Transaction, context: LeagueContext) -> Trade:
     """One trade, with what each player in it gave the team that got him."""
     league, players, results = context.league, context.players, context.results
-    weeks = weeks_after(transaction.made, results)
+    out_after = context.out_after
+    weeks = weeks_in_play(transaction.made, results, out_after)
     outcomes = season_outcomes(replace(results, weeks=weeks), league.scoring, players)
     others = set(transaction.roster_ids)
     moved: list[Moved] = []
@@ -265,7 +303,7 @@ def grade_trade(transaction: Transaction, context: LeagueContext) -> Trade:
             unused.append(pick)
             continue
         # The player taken with the pick counts from the later of the trade and the draft.
-        after = weeks_after(_later(transaction.made, drafted.draft.ended), results)
+        after = weeks_in_play(_later(transaction.made, drafted.draft.ended), results, out_after)
         scored = season_outcomes(replace(results, weeks=after), league.scoring, players)
         name, listed = _describe(made.player_id, players)
         name = made.metadata.name or name
@@ -290,6 +328,7 @@ def grade_trade(transaction: Transaction, context: LeagueContext) -> Trade:
         released=tuple(released),
         picks=tuple(unused),
         budget=tuple(transaction.waiver_budget),
+        out_after=out_after,
     )
 
 
@@ -317,6 +356,7 @@ def review_team(
     )
     context = LeagueContext(
         league,
+        roster.roster_id,
         players,
         results,
         lineups,
@@ -329,6 +369,7 @@ def review_team(
         trades,
         team_names(rosters, member_names(client, league), roster.roster_id),
         summarize(trades, roster.roster_id),
+        out_after=context.out_after,
     )
 
 

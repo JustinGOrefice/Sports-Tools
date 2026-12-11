@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from sports_tools.review.draft import Outcome
-from sports_tools.review.draft_review import Results, season_outcomes, weeks_after
+from sports_tools.review.draft_review import Results, season_outcomes
 from sports_tools.review.season import NO_TEAM
 from sports_tools.review.trade_review import (
     LeagueWeeks,
@@ -22,6 +22,7 @@ from sports_tools.review.trade_review import (
     member_names,
     outcome_of,
     team_names,
+    weeks_in_play,
 )
 from sports_tools.review.transactions import involving, league_transactions
 from sports_tools.review.waivers import Dropped, Move, Pickup, WaiversSummary, summarize
@@ -44,6 +45,9 @@ class TeamWaivers:
     summary: WaiversSummary | None = None
     # Why there is nothing to review, when there is not.
     skipped: str | None = None
+    # The last week the team was in, when the league then put it out. Nothing later is
+    # graded.
+    out_after: int | None = None
 
 
 @dataclass(frozen=True)
@@ -129,11 +133,17 @@ class LeagueContext:
     lineups: LeagueWeeks
     listed: Mapping[int, Sequence[Transaction]]
 
+    @property
+    def out_after(self) -> int | None:
+        """The last week the owner's team was in, when the league then put it out."""
+        return self.lineups.last_week(self.roster_id)
+
 
 def grade_move(transaction: Transaction, context: LeagueContext) -> Move:
     """One move, with what the players added and dropped did next."""
     league, players, results = context.league, context.players, context.results
-    weeks = weeks_after(transaction.made, results)
+    out_after = context.out_after
+    weeks = weeks_in_play(transaction.made, results, out_after)
     outcomes = season_outcomes(replace(results, weeks=weeks), league.scoring, players)
     failed = transaction.is_failed_claim
     # The free agents of the week: everyone not on a roster in it. The matchups show the
@@ -177,6 +187,7 @@ def grade_move(transaction: Transaction, context: LeagueContext) -> Move:
         notes=transaction.notes if failed else None,
         winning_bid=winner.bid if winner else None,
         winner=winner.roster_ids[0] if winner and winner.roster_ids else None,
+        out_after=out_after,
     )
 
 
@@ -212,6 +223,7 @@ def review_team(
         moves,
         team_names(rosters, member_names(client, league), roster.roster_id),
         summarize(moves),
+        out_after=context.out_after,
     )
 
 

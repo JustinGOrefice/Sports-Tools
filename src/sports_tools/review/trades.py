@@ -80,6 +80,9 @@ class Trade:
     # does not read.
     picks: tuple[TradedPick, ...] = ()
     budget: tuple[BudgetMove, ...] = ()
+    # The last week the owner's team was in, when the league then put it out. The weeks
+    # after it are not graded.
+    out_after: int | None = None
 
     def got(self, roster: int) -> tuple[Moved, ...]:
         """The players a roster got."""

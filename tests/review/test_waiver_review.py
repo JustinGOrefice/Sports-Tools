@@ -225,6 +225,35 @@ def test_the_summary_adds_the_leagues_moves_up(sleeper: FakeSleeper) -> None:
     assert (team.summary.compared, team.summary.unbeaten) == (2, 1)
 
 
+def test_nothing_after_the_owners_elimination_counts(sleeper: FakeSleeper) -> None:
+    # The owner's roster is empty from week 8 on.
+    for week in range(8, 15):
+        sleeper.routes[f"/league/{LEAGUE_ID}/matchups/{week}"][0] |= {
+            "players": None,
+            "starters": None,
+        }
+
+    team = my_team(sleeper)
+
+    assert team.out_after == 7
+    claim, move, failed = team.moves
+    assert claim.weeks == (3, 4, 5, 6, 7)
+    (reserve,) = claim.adds
+    assert (reserve.started, reserve.weeks_rostered) == (14.0, 5)
+    assert reserve.since is not None
+    assert reserve.since.games == 5
+    (back,) = move.adds
+    assert (back.started, back.weeks_started, back.weeks_rostered) == (9.0, 1, 2)
+    # Hot Hand's two weeks, 28 points, still beat Spare Back's 18.
+    assert back.best_available is not None
+    assert back.best_available.points == 28.0
+    # The failed week 9 claim came after the team was out.
+    assert (failed.weeks, failed.out_after) == ((), 7)
+    (catcher,) = failed.adds
+    assert catcher.since is not None
+    assert catcher.since.points == 0.0
+
+
 def test_a_team_with_no_moves(sleeper: FakeSleeper) -> None:
     for week in range(1, 15):
         sleeper.routes[transactions_path(week)] = []

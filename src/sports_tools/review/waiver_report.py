@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from sports_tools.projections.nflverse import ATTRIBUTION
 from sports_tools.review.draft import Outcome
 from sports_tools.review.report import amount, counted
-from sports_tools.review.trade_report import joined, team
+from sports_tools.review.trade_report import joined, nothing_to_grade, out_line, possessive, team
 from sports_tools.review.waiver_review import TeamWaivers, WaiversReview
 from sports_tools.review.waivers import Dropped, Move, Pickup, WaiversSummary
 from sports_tools.waivers.report import KEEPER_TYPES, weeks_label
@@ -27,13 +27,13 @@ NOTES = (
     "week, as Sleeper shows the rosters once the week's moves were made, and went on to "
     "score the most, if he scored more than your pickup. That is hindsight too.",
     "A week counts when its first game kicked off after the move went through. A week of "
-    "the playoffs without a game, and the weeks after your team was eliminated, count for "
-    "nothing.",
+    "the playoffs without a game, and the weeks after your team was out of the league, "
+    "count for nothing on any measure.",
     "All three measures are results. An injury after a pickup counts as much as a bad "
     "choice does. The tool's own waiver call for a past week is not replayed, so there is "
     "nothing of its own to compare.",
-    "A claim that failed is listed with its bid, the bid that took the player where another "
-    "claim did, and what he scored since.",
+    "A claim that failed is listed with its bid, the claim that took the player where "
+    "another did, and what he scored since.",
     "Team defences and individual defenders have no statistics here, so they count only in "
     "the lineup.",
     "Sleeper's transactions are read week by week, from week 1 to the last finished week.",
@@ -64,20 +64,30 @@ def kind(move: Move) -> str:
     return "waiver claim" if move.is_claim else "free-agent move"
 
 
-def heading(move: Move, names: Mapping[int, str]) -> str:
+def taken_by(move: Move, roster: int, names: Mapping[int, str]) -> str | None:
+    """Whose claim took the player a failed claim asked for, and for how much."""
+    if move.winning_bid is None:
+        return None
+    bid = f"claim for ${move.winning_bid} took him."
+    if move.winner == roster:
+        return f"Your other {bid}"
+    if move.winner is None:
+        return f"A {bid}"
+    whose = possessive(team(names, move.winner))
+    return f"{whose[0].upper()}{whose[1:]} {bid}"
+
+
+def heading(move: Move, roster: int, names: Mapping[int, str]) -> str:
     """What the move was, when, for how much, and which weeks count."""
     when = f"Week {move.week} {kind(move)}" if move.week is not None else kind(move).capitalize()
     bid = f" for ${move.bid}" if move.bid is not None else ""
     if move.failed:
-        taken = ""
-        if move.winning_bid is not None:
-            by = f" by {team(names, move.winner)}" if move.winner is not None else ""
-            taken = f" The winning bid was ${move.winning_bid}{by}."
-        notes = f" Sleeper says: {move.notes}" if move.notes else ""
-        return f"{when}{bid} that failed.{taken}{notes}"
-    if not move.weeks:
-        return f"{when}{bid}. No week has finished since, so there is nothing to grade."
-    return f"{when}{bid}, graded on {weeks_label(move.weeks)}."
+        taken = taken_by(move, roster, names)
+        notes = f"Sleeper says: {move.notes}" if move.notes else None
+        return " ".join([f"{when}{bid} that failed.", *(part for part in (taken, notes) if part)])
+    if move.weeks:
+        return f"{when}{bid}, graded on {weeks_label(move.weeks)}."
+    return f"{when}{bid}. {nothing_to_grade(move.out_after)}"
 
 
 def best_free_agent(pickup: Pickup) -> str:
@@ -127,8 +137,8 @@ def drops_line(move: Move) -> str | None:
     return f"You {verb} {joined(described)}."
 
 
-def move_lines(move: Move, names: Mapping[int, str]) -> list[str]:
-    lines = [f"  {heading(move, names)}"]
+def move_lines(move: Move, roster: int, names: Mapping[int, str]) -> list[str]:
+    lines = [f"  {heading(move, roster, names)}"]
     if move.failed:
         extras = [missed_line(move), drops_line(move)]
         return lines + [f"    {line}" for line in extras if line]
@@ -198,11 +208,14 @@ def _text_team(waivers: TeamWaivers) -> str:
     entry = waivers.entry
     name = f": {entry.lineup.team_name}" if entry.lineup else ""
     lines = [f"{entry.league.name} ({entry.league.season}){name}"]
-    if waivers.skipped is not None or waivers.summary is None:
+    if waivers.skipped is not None or waivers.summary is None or waivers.roster is None:
         return "\n".join([*lines, f"  {waivers.skipped or ''}"])
     lines += [f"  {line}" for line in summary_lines(waivers.summary)]
+    out = out_line(waivers.out_after)
+    if out:
+        lines.append(f"  {out}")
     for move in waivers.moves:
-        lines += ["", *move_lines(move, waivers.names)]
+        lines += ["", *move_lines(move, waivers.roster, waivers.names)]
     if entry.league.settings.type in KEEPER_TYPES:
         lines += ["", f"  {KEEPER_NOTE}"]
     return "\n".join(lines)

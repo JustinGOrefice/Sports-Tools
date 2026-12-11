@@ -587,7 +587,7 @@ def test_review_waivers_grades_each_move_on_what_followed(
         "      Spare Back (RB)                             72.00         8 of 9           81.00"
         "  Hot Hand 126.00\n"
         "\n"
-        "  Week 9 waiver claim for $30 that failed. The winning bid was $35 by Rival Manager. "
+        "  Week 9 waiver claim for $30 that failed. Rival Manager's claim for $35 took him. "
         "Sleeper says: Another team bid more.\n"
         "    Sore Catcher (WR) scored 144.00 since.\n"
         "    You would have dropped Flex Option (WR), who scored 63.00 since.\n"

@@ -110,6 +110,10 @@ def test_the_heading_says_who_with_and_which_weeks_count() -> None:
     assert heading(trade(week=None, weeks=()), 1, NAMES) == (
         "Trade with Rival Manager. No week has finished since, so there is nothing to grade."
     )
+    assert heading(trade(weeks=(), out_after=9), 1, NAMES) == (
+        "Week 10 trade with Rival Manager. Your team was out of the league after week 9, so "
+        "there is nothing to grade it on."
+    )
 
 
 def test_the_result_line_sets_the_lineup_points_against_each_other() -> None:
@@ -331,6 +335,19 @@ def test_the_whole_report() -> None:
         + "\nPlayer statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess."
     )
     assert KEEPER_NOTE not in text
+
+
+def test_a_team_the_league_put_out_says_so() -> None:
+    mine = TeamTrades(
+        entry(), 1, (trade(FLEX, TAD),), NAMES, summary(trades=1, graded=1), out_after=11
+    )
+
+    text = render_text(TradesReview(2026, list(range(1, 15)), [mine]))
+
+    assert (
+        "\n  Sleeper shows your team without players from week 12 on, so nothing after week 11 "
+        "is graded.\n\n  Week 10 trade"
+    ) in text
 
 
 def test_a_keeper_league_gets_its_note() -> None:

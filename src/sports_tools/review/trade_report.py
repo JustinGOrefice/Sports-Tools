@@ -24,7 +24,7 @@ NOTES = (
     "among what a team gave up there.",
     "A week counts when its first game kicked off after the trade went through. A week of "
     "the playoffs without a game, and the weeks after a team was eliminated, count for "
-    "nobody.",
+    "nobody. Once your team is out of the league, nothing later counts on any measure.",
     "Both measures are results. An injury after a trade counts as much as a bad choice "
     "does. The tool gave no advice on the trade, so it has nothing of its own to compare.",
     "A pick of this season's draft is followed to the player taken with it. Any other pick "
@@ -85,9 +85,29 @@ def player_row(player: Moved) -> str:
 def heading(trade: Trade, roster: int, names: Mapping[int, str]) -> str:
     partners = joined([team(names, other) for other in trade.partners(roster)])
     when = f"Week {trade.week} trade" if trade.week is not None else "Trade"
-    if not trade.weeks:
-        return f"{when} with {partners}. No week has finished since, so there is nothing to grade."
-    return f"{when} with {partners}, graded on {weeks_label(trade.weeks)}."
+    if trade.weeks:
+        return f"{when} with {partners}, graded on {weeks_label(trade.weeks)}."
+    return f"{when} with {partners}. {nothing_to_grade(trade.out_after)}"
+
+
+def nothing_to_grade(out_after: int | None) -> str:
+    """Why a trade or a move has no week to be graded on."""
+    if out_after is not None:
+        return (
+            f"Your team was out of the league after week {out_after}, so there is nothing to "
+            "grade it on."
+        )
+    return "No week has finished since, so there is nothing to grade."
+
+
+def out_line(out_after: int | None) -> str | None:
+    """That the league put the team out, and from when nothing is graded."""
+    if out_after is None:
+        return None
+    return (
+        f"Sleeper shows your team without players from week {out_after + 1} on, so nothing "
+        f"after week {out_after} is graded."
+    )
 
 
 def result_line(trade: Trade, roster: int, names: Mapping[int, str]) -> str:
@@ -239,6 +259,9 @@ def _text_team(trades: TeamTrades) -> str:
     if trades.skipped is not None or trades.summary is None or trades.roster is None:
         return "\n".join([*lines, f"  {trades.skipped or ''}"])
     lines.append(f"  {summary_line(trades.summary)}")
+    out = out_line(trades.out_after)
+    if out:
+        lines.append(f"  {out}")
     for trade in trades.trades:
         lines += ["", *trade_lines(trade, trades.roster, trades.names)]
     if entry.league.settings.type in KEEPER_TYPES:

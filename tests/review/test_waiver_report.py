@@ -16,6 +16,7 @@ from sports_tools.review.waiver_report import (
     pickup_row,
     render_text,
     summary_lines,
+    taken_by,
     title,
 )
 from sports_tools.review.waiver_review import NO_MOVES, TeamWaivers, WaiversReview
@@ -78,27 +79,46 @@ def test_the_title_names_the_season() -> None:
 
 
 def test_the_heading_says_what_when_and_for_how_much() -> None:
-    assert heading(move(), NAMES) == "Week 6 waiver claim for $15, graded on weeks 6 to 14."
-    assert heading(move(kind="free_agent", bid=None, weeks=(14,)), NAMES) == (
+    assert heading(move(), 1, NAMES) == "Week 6 waiver claim for $15, graded on weeks 6 to 14."
+    assert heading(move(kind="free_agent", bid=None, weeks=(14,)), 1, NAMES) == (
         "Week 6 free-agent move, graded on week 14."
     )
-    assert heading(move(week=None, bid=None), NAMES) == ("Waiver claim, graded on weeks 6 to 14.")
-    assert heading(move(weeks=()), NAMES) == (
+    assert heading(move(week=None, bid=None), 1, NAMES) == "Waiver claim, graded on weeks 6 to 14."
+    assert heading(move(weeks=()), 1, NAMES) == (
         "Week 6 waiver claim for $15. No week has finished since, so there is nothing to grade."
+    )
+    assert heading(move(weeks=(), out_after=5), 1, NAMES) == (
+        "Week 6 waiver claim for $15. Your team was out of the league after week 5, so there is "
+        "nothing to grade it on."
     )
 
 
 def test_the_heading_of_a_failed_claim() -> None:
     failed = move(failed=True, bid=30, winning_bid=35, winner=2, notes="Another team bid more.")
 
-    assert heading(failed, NAMES) == (
-        "Week 6 waiver claim for $30 that failed. The winning bid was $35 by Rival Manager. "
+    assert heading(failed, 1, NAMES) == (
+        "Week 6 waiver claim for $30 that failed. Rival Manager's claim for $35 took him. "
         "Sleeper says: Another team bid more."
     )
-    assert heading(move(failed=True, bid=30), NAMES) == "Week 6 waiver claim for $30 that failed."
-    assert heading(move(failed=True, bid=None, winning_bid=35), NAMES) == (
-        "Week 6 waiver claim that failed. The winning bid was $35."
+    assert heading(move(failed=True, bid=30), 1, NAMES) == (
+        "Week 6 waiver claim for $30 that failed."
     )
+    assert heading(move(failed=True, bid=None, winning_bid=35), 1, NAMES) == (
+        "Week 6 waiver claim that failed. A claim for $35 took him."
+    )
+
+
+def test_whose_claim_took_the_player() -> None:
+    assert taken_by(move(failed=True, winning_bid=7, winner=1), 1, NAMES) == (
+        "Your other claim for $7 took him."
+    )
+    assert taken_by(move(failed=True, winning_bid=7, winner=2), 1, NAMES) == (
+        "Rival Manager's claim for $7 took him."
+    )
+    assert taken_by(move(failed=True, winning_bid=7, winner=9), 1, NAMES) == (
+        "Team 9's claim for $7 took him."
+    )
+    assert taken_by(move(failed=True), 1, NAMES) is None
 
 
 def test_the_best_free_agent_since() -> None:
@@ -144,19 +164,19 @@ def test_the_players_dropped() -> None:
 
 
 def test_a_move_as_lines() -> None:
-    assert move_lines(move(BACK, drops=(RUNNER,)), NAMES) == [
+    assert move_lines(move(BACK, drops=(RUNNER,)), 1, NAMES) == [
         "  Week 6 waiver claim for $15, graded on weeks 6 to 14.",
         HEADER,
         pickup_row(BACK),
         "    You dropped Hurt Runner (RB), who scored 0.00 since.",
     ]
-    assert move_lines(move(BACK, drops=()), NAMES) == [
+    assert move_lines(move(BACK, drops=()), 1, NAMES) == [
         "  Week 6 waiver claim for $15, graded on weeks 6 to 14.",
         HEADER,
         pickup_row(BACK),
     ]
     # A drop alone, to open a roster spot.
-    assert move_lines(move(drops=(RUNNER,), kind="free_agent", bid=None), NAMES) == [
+    assert move_lines(move(drops=(RUNNER,), kind="free_agent", bid=None), 1, NAMES) == [
         "  Week 6 free-agent move, graded on weeks 6 to 14.",
         "    You dropped Hurt Runner (RB), who scored 0.00 since.",
     ]
@@ -166,8 +186,8 @@ def test_a_failed_claim_as_lines() -> None:
     catcher = Pickup("204", "Sore Catcher", "WR", Outcome("204", "Sore Catcher", "WR", 144.0, 6))
     failed = move(catcher, failed=True, bid=30, winning_bid=35, winner=2, drops=(RUNNER,))
 
-    assert move_lines(failed, NAMES) == [
-        "  Week 6 waiver claim for $30 that failed. The winning bid was $35 by Rival Manager.",
+    assert move_lines(failed, 1, NAMES) == [
+        "  Week 6 waiver claim for $30 that failed. Rival Manager's claim for $35 took him.",
         "    Sore Catcher (WR) scored 144.00 since.",
         "    You would have dropped Hurt Runner (RB), who scored 0.00 since.",
     ]
@@ -271,6 +291,17 @@ def test_the_whole_report() -> None:
     )
     assert text.endswith("\n".join((*NOTES, attribution)))
     assert KEEPER_NOTE not in text
+
+
+def test_a_team_the_league_put_out_says_so() -> None:
+    mine = TeamWaivers(entry(), 1, (move(BACK),), NAMES, summary(), out_after=7)
+
+    text = render_text(WaiversReview(2026, list(range(1, 15)), [mine]))
+
+    assert (
+        "\n  Sleeper shows your team without players from week 8 on, so nothing after week 7 "
+        "is graded.\n\n  Week 6 waiver claim"
+    ) in text
 
 
 def test_a_keeper_league_gets_its_note() -> None:

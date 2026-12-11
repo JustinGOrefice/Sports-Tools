@@ -896,7 +896,17 @@ Left out of the review of the waiver moves:
   week counts as taken, wherever he sat.
 - A page in the web app.
 
-It has not been run against the owner's leagues yet. With this, each of the four kinds in
+The owner ran the reviews of the trades and the moves against his leagues of 2025 and 2026
+on 2026-12-11. The trade's sums held. The moves showed three things, fixed the same day:
+a claim that failed because the owner's other claim for the same player went through was
+told that its "winning bid" was the owner's own, and a claim that failed for roster size
+was told it was outbid by a lower bid, so a failed claim now says whose claim took the
+player and for how much; and in a league that cuts a team each week, the weeks after the
+owner's team was out still counted on the "since" measures and were named as graded, so
+once Sleeper shows a team without players nothing later counts on any measure, for the
+trades too, and the review says from which week. No result of those runs is recorded here.
+
+With this, each of the four kinds in
 [#33](https://github.com/JustinGOrefice/Sports-Tools/issues/33) is built, and the last
 item there, draft day against today, waits on the player values of #1.
 

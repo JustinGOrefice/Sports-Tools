@@ -90,6 +90,9 @@ class Move:
     # other claim that week took him, or the league has no waiver budget.
     winning_bid: int | None = None
     winner: int | None = None
+    # The last week the owner's team was in, when the league then put it out. The weeks
+    # after it are not graded.
+    out_after: int | None = None
 
     @property
     def is_claim(self) -> bool:
