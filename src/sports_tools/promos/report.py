@@ -6,13 +6,15 @@ committed.
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, tzinfo
+from datetime import datetime, time, timedelta, tzinfo
 
 from sports_tools.bets.bankroll import Standing
 from sports_tools.odds.consensus import TRUSTED_BOOKS
 from sports_tools.odds.maths import american_from_decimal
 from sports_tools.odds.models import DRAFTKINGS, FANDUEL, MONEYLINE, SPREADS, Usage
 from sports_tools.promos.models import (
+    END_OF_DAY,
+    PENNSYLVANIA,
     AnyPromotion,
     BetAndGet,
     BonusBet,
@@ -178,7 +180,31 @@ def limits(promotion: AnyPromotion) -> list[str]:
         parts.append(f"markets: {', '.join(promotion.markets)}")
     if promotion.games:
         parts.append(f"games with: {', '.join(promotion.games)}")
+    if window := _kickoff_window(promotion):
+        parts.append(window)
+    if len(promotion.sports) > 1:
+        parts.append(f"sports: {', '.join(promotion.sports)}")
     return parts
+
+
+def _edge(moment: datetime, whole_day: time) -> str:
+    """One end of a kickoff window: the day alone when it was given as a day."""
+    local = moment.astimezone(PENNSYLVANIA)
+    if local.time().replace(microsecond=0) == whole_day:
+        return f"{local:%a %b} {local.day}"
+    return when(local, PENNSYLVANIA)
+
+
+def _kickoff_window(promotion: AnyPromotion) -> str | None:
+    """The days the promotion's games must kick off in, as a limit to list. Eastern time."""
+    first, last = promotion.kickoff_from, promotion.kickoff_to
+    if first is None and last is None:
+        return None
+    start = _edge(first, time.min) if first else None
+    end = _edge(last, END_OF_DAY) if last else None
+    if start and end:
+        return f"games that kick off from {start} to {end}"
+    return f"games that kick off from {start}" if start else f"games that kick off by {end}"
 
 
 def _heading(promotion: AnyPromotion, now: datetime) -> list[str]:

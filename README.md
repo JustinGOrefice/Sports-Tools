@@ -574,6 +574,14 @@ Sunday bonus bet: FanDuel bonus bet of $25.00
   A bonus bet's stake is not your money, and a deposit match's wagering is spread over
   many bets, so neither is held against a rule. A rules file or a bet log that cannot be
   read stops the command.
+- **Dates and sports.** `expires` is when the bet has to be placed by, and says nothing
+  about when its game is played. A promotion for the games of certain days takes
+  `kickoff_from`, `kickoff_to` or both, as in `kickoff_to = 2026-12-12` for "any fight on
+  December 11th and 12th", and games outside them are left out. `sport` is The Odds API's
+  name for a sport, and a promotion that covers several takes a list, as in
+  `sport = ["mma_mixed_martial_arts", "boxing_boxing"]`. A parlay can then take its legs
+  from more than one of them. Each sport is read apart, so each costs a credit for each
+  market: name the markets a promotion can use, as in `markets = ["h2h"]` for fights.
 - Only moneylines, spreads and totals are priced, each market a promotion needs costs one
   credit, and a promotion's own terms still decide what qualifies. Read them before you bet.
 

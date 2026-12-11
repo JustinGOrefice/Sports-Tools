@@ -89,6 +89,68 @@ def test_a_time_with_a_zone_is_kept() -> None:
     assert entry.expires == datetime(2026, 12, 21, 3, 0, tzinfo=UTC)
 
 
+BONUS = '[[promotion]]\nname = "A"\nbook = "fanduel"\nkind = "bonus_bet"\namount = 5\n'
+
+
+def test_a_kickoff_window_given_in_days_runs_from_the_first_to_the_end_of_the_last() -> None:
+    (entry,) = parse_promotions(BONUS + "kickoff_from = 2026-12-11\nkickoff_to = 2026-12-12\n")
+
+    first = datetime(2026, 12, 11, tzinfo=EASTERN)
+    last = datetime(2026, 12, 12, 23, 59, 59, tzinfo=EASTERN)
+    assert (entry.kickoff_from, entry.kickoff_to) == (first, last)
+    assert entry.covers(first)
+    assert entry.covers(last)
+    assert not entry.covers(first - timedelta(seconds=1))
+    assert not entry.covers(last + timedelta(seconds=1))
+
+
+def test_a_kickoff_window_takes_a_time_and_either_end_alone() -> None:
+    (late,) = parse_promotions(BONUS + "kickoff_to = 2026-12-13T03:00:00\n")
+    (early,) = parse_promotions(BONUS + "kickoff_from = 2026-12-19T12:00:00-08:00\n")
+    (anything,) = parse_promotions(BONUS)
+
+    assert late.kickoff_to == datetime(2026, 12, 13, 3, 0, tzinfo=EASTERN)
+    assert late.covers(datetime(2026, 12, 13, 2, 30, tzinfo=EASTERN))
+    assert not late.covers(datetime(2026, 12, 13, 3, 30, tzinfo=EASTERN))
+    assert early.kickoff_from == datetime(2026, 12, 19, 20, 0, tzinfo=UTC)
+    assert not early.covers(datetime(2026, 12, 19, 19, 0, tzinfo=UTC))
+    assert anything.covers(datetime(2030, 1, 1, tzinfo=UTC))
+
+
+def test_a_kickoff_window_that_ends_before_it_starts_is_a_problem() -> None:
+    with pytest.raises(PromoFileError, match="kickoff_from is after kickoff_to"):
+        parse_promotions(BONUS + "kickoff_from = 2026-12-13\nkickoff_to = 2026-12-12\n")
+
+
+def test_a_kickoff_that_is_not_a_day_or_a_time_is_a_problem() -> None:
+    with pytest.raises(PromoFileError, match="kickoff_from"):
+        parse_promotions(BONUS + 'kickoff_from = "this weekend"\n')
+
+
+def test_a_promotion_can_cover_more_than_one_sport() -> None:
+    (one,) = parse_promotions(BONUS)
+    (named,) = parse_promotions(BONUS + 'sport = "icehockey_nhl"\n')
+    (both,) = parse_promotions(BONUS + 'sport = ["mma_mixed_martial_arts", "boxing_boxing"]\n')
+
+    assert one.sports == ("americanfootball_nfl",)
+    assert named.sports == ("icehockey_nhl",)
+    assert both.sports == ("mma_mixed_martial_arts", "boxing_boxing")
+
+
+@pytest.mark.parametrize(
+    ("setting", "problem"),
+    [
+        ("sport = []", "a sport needs a name"),
+        ('sport = ["boxing_boxing", " "]', "a sport needs a name"),
+        ('sport = ""', "a sport needs a name"),
+        ('sport = ["boxing_boxing", "boxing_boxing"]', "a sport is named twice"),
+    ],
+)
+def test_a_sport_needs_a_name_and_is_named_once(setting: str, problem: str) -> None:
+    with pytest.raises(PromoFileError, match=problem):
+        parse_promotions(BONUS + setting + "\n")
+
+
 def test_odds_limits_are_american_odds() -> None:
     entry = promotion("bonus_bet", amount=25, min_odds=-200, max_odds=400)
 

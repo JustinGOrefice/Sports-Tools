@@ -115,8 +115,11 @@ def recommend(
             continue
         games = [
             event
-            for event in events.get(promotion.sport, ())
-            if not event.started(now) and _in_games(promotion, event)
+            for sport in promotion.sports
+            for event in events.get(sport, ())
+            if not event.started(now)
+            and _in_games(promotion, event)
+            and promotion.covers(event.kickoff)
         ]
         chances = fair_chances(games, method)
         legs = _legs(promotion, games, chances)

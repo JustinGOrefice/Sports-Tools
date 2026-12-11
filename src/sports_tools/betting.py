@@ -47,11 +47,11 @@ def promo_markets(active: Sequence[AnyPromotion]) -> dict[str, list[str]]:
             {
                 market
                 for promotion in active
-                if promotion.sport == sport
+                if sport in promotion.sports
                 for market in promotion.markets
             }
         )
-        for sport in sorted({promotion.sport for promotion in active})
+        for sport in sorted({sport for promotion in active for sport in promotion.sports})
     }
 
 

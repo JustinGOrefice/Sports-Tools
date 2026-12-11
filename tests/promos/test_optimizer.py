@@ -133,6 +133,67 @@ def test_markets_are_kept() -> None:
     assert (leg.outcome.name, leg.outcome.point) == ("Over", 44.5)
 
 
+def test_only_games_inside_the_kickoff_window_count() -> None:
+    # The second game kicks off three hours after the others.
+    early = promotion("bonus_bet", amount=25, kickoff_to=KICKOFF + timedelta(hours=1))
+    late = promotion("bonus_bet", amount=25, kickoff_from=KICKOFF + timedelta(hours=1))
+    never = promotion("bonus_bet", amount=25, kickoff_to=KICKOFF - timedelta(days=1))
+
+    assert only_leg(one(early)).event.event_id == "game-3"
+    assert only_leg(one(late)).event.event_id == "game-2"
+    assert one(never).unhedged is None
+
+
+def test_a_parlay_takes_no_leg_from_a_game_outside_the_window() -> None:
+    boost = promotion("parlay_boost", boost=30, legs=2, max_stake=10)
+    windowed = promotion(
+        "parlay_boost", boost=30, legs=2, max_stake=10, kickoff_to=KICKOFF + timedelta(hours=1)
+    )
+
+    anywhere = one(boost).unhedged
+    inside = one(windowed).unhedged
+    assert anywhere is not None
+    assert inside is not None
+    assert {leg.event.event_id for leg in inside.legs} == {"game-1", "game-3"}
+    # With only one game left in the window there is no parlay of two to make.
+    alone = promotion(
+        "parlay_boost", boost=30, legs=2, max_stake=10, kickoff_from=KICKOFF + timedelta(hours=1)
+    )
+    assert one(alone).unhedged is None
+
+
+def test_a_promotion_for_two_sports_takes_its_legs_from_both() -> None:
+    fights = [
+        event(
+            book("fanduel", moneyline(-150, 125)),
+            book("draftkings", moneyline(-145, 120)),
+            event_id="fight-1",
+            sport="mma_mixed_martial_arts",
+        )
+    ]
+    bouts = [
+        event(
+            book("fanduel", moneyline(-120, 100)),
+            book("draftkings", moneyline(-118, 102)),
+            event_id="bout-1",
+            sport="boxing_boxing",
+        )
+    ]
+    both = promotion(
+        "parlay_boost",
+        boost=30,
+        legs=2,
+        max_stake=10,
+        sport=["mma_mixed_martial_arts", "boxing_boxing"],
+    )
+    events = {"mma_mixed_martial_arts": fights, "boxing_boxing": bouts, NFL: slate()}
+
+    (recommendation,) = recommend([both], events, NOW)
+
+    assert recommendation.unhedged is not None
+    assert {leg.event.event_id for leg in recommendation.unhedged.legs} == {"fight-1", "bout-1"}
+
+
 def test_games_are_kept() -> None:
     games = slate()
     games[1] = event(

@@ -491,7 +491,10 @@ Built so far, on 2026-12-10, in `src/sports_tools/odds/`:
 The owner has created a key. On 2026-12-11 the tests behind the `integration` marker
 passed against the real API: listing events cost nothing, and one market at one book cost
 one credit, read from the header the usage guide documents. The error format has still
-not been seen from the real API, and the free plan's player props are still untested.
+not been seen from the real API. The free plan does return player props: on 2026-12-11
+one game's player points and its alternate lines were read, for two credits, and six of
+the ten books answered. Five of them gave the alternate lines, which are one-sided: an
+over at each line and no under.
 
 Built on 2026-12-10 in `src/sports_tools/promos/`, with `sports-tools promos` to show it:
 
@@ -506,8 +509,8 @@ Built on 2026-12-10 in `src/sports_tools/promos/`, with `sports-tools promos` to
   and, for single bets, the play with the most profit locked in by a hedge at the
   owner's other book.
 
-Left out so far: player props, same-game parlays, and other sports until a promotion
-names one. A bonus bet won from a promotion counts at 70% of face value unless the
+Left out so far: player props and same-game parlays. Another sport is read when a
+promotion names one. A bonus bet won from a promotion counts at 70% of face value unless the
 promotion says otherwise, which is an assumption to replace with the owner's own results.
 
 The owner ran `promos` against real prices on 2026-12-11, with the example promotions and
@@ -546,7 +549,42 @@ A stake and a hedge over the rules were each marked with the rule that binds, a 
 bet's stake and a deposit match were not, and a hedge was held to what the budget left
 once the first bet was counted. The read cost three credits again.
 
-Still to do: run it with the owner's own promotions.
+The owner's first real promotions were entered on 2026-12-11, from the terms he read in
+his own accounts: two tokens for a boost on a parlay, one for any fight in boxing or mixed
+martial arts on two named days, and one for any soccer match over three. Neither could be
+entered as the terms read, so two settings were built that day:
+
+- `kickoff_from` and `kickoff_to` keep a promotion to the games that kick off between
+  them. `expires` only says when the bet has to be placed by, and the free list of events
+  showed as many fights after the two days as on them, any of which the best parlay could
+  have taken a leg from.
+- `sport` takes a list, for a promotion that covers more than one. Each sport is read
+  apart, at a credit for each market, and a parlay can take its legs from any of them.
+
+Both tokens were then priced against real prices: two sports for the fights and five
+leagues for the soccer, one market each, for seven credits. The soccer moneylines have
+three sides, the draw among them, and the consensus and the parlay search took them as
+they are. Each parlay's price, fair chance and expected value follow from its legs. No
+price from that run is recorded here.
+
+The same day's promotions showed what the tool cannot value yet. Each is left for the
+owner to choose among, because each is a piece of work and some cost credits to run:
+
+- **Player props.** A boosted price on a player's points, and a profit boost on any NBA
+  player prop. The client reads props and the free plan returns them. What is missing is
+  a kind of promotion for a boosted price on one named outcome, a search over a slate's
+  props, which costs a credit for each market in each game, and a fair chance for a
+  one-sided alternate line, which has no under to take the margin from.
+- **Futures.** A profit boost on a college football futures bet, at both books. Only
+  moneylines, spreads and totals are priced.
+- **Same-game parlays.** Every parlay token also covers them. Legs from one game move
+  together, so their separate chances cannot price them, and no book's price for one is
+  in the data.
+- **A reward that is not money.** A bet-and-get that pays in a subscription. It can be
+  entered as a bet-and-get once the owner puts a dollar value on the reward.
+
+Still to do: run it with the owner's own promotions from his `promos.toml`, which holds
+the examples until these settings are merged.
 
 ### Phase 6: Smart bets and tracking
 
