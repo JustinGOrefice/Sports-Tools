@@ -7,6 +7,9 @@ and each band's share of right calls is set against the average confidence state
 Calls from one week are not independent: the same players appear on many made-up teams,
 and one unusual game moves them all. So the margin of error on each band treats a week,
 not a call, as the unit that varies.
+
+The confidence also rests on a link between two players in the same game, which is
+measured from every such pair who could have met in a call.
 """
 
 import bisect
@@ -16,7 +19,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
-from sports_tools.backtest.models import GradedCall, GradedPlayer
+from sports_tools.backtest.models import GradedCall, GradedPair, GradedPlayer
 from sports_tools.lineup.confidence import chance_to_outscore
 from sports_tools.projections.models import POSITIONS
 
@@ -90,14 +93,27 @@ def summarize(calls: Sequence[GradedCall], low: float = 0.0, high: float = 1.0) 
 
 def _margin(calls: Sequence[GradedCall], difference: float) -> float | None:
     """The 95% margin of error on a band's difference, with each week as one unit."""
+    return _weekly_margin(
+        ((call.when, call.outcome - call.confidence - difference) for call in calls), len(calls)
+    )
+
+
+def _weekly_margin(
+    residuals: Iterable[tuple[tuple[int, int], float]], count: float
+) -> float | None:
+    """The 95% margin of error on an average over `count`, with each week as one unit.
+
+    Each residual is how far one item sat from the average, with the week it came from.
+    None with too few weeks.
+    """
     by_week: dict[tuple[int, int], float] = defaultdict(float)
-    for call in calls:
-        by_week[call.when] += call.outcome - call.confidence - difference
+    for when, residual in residuals:
+        by_week[when] += residual
     weeks = len(by_week)
     if weeks < _MIN_WEEKS:
         return None
     variance = weeks / (weeks - 1) * sum(total * total for total in by_week.values())
-    return _MARGIN_ERRORS * math.sqrt(variance) / len(calls)
+    return _MARGIN_ERRORS * math.sqrt(variance) / count
 
 
 def bands(calls: Iterable[GradedCall], edges: Sequence[float] = BAND_EDGES) -> list[Band]:
@@ -176,6 +192,55 @@ def best_spread_scale(calls: Sequence[GradedCall]) -> float | None:
             second = low + _GOLDEN * (high - low)
             second_loss = loss(second)
     return math.exp((low + high) / 2.0)
+
+
+@dataclass(frozen=True)
+class Link:
+    """How far the scores of two players in the same game rose and fell together."""
+
+    pairs: int
+    # The correlation between the two misses, from -1 to 1. See `measure_link`.
+    value: float
+    # The 95% margin of error on it, by week. None with too few weeks.
+    margin: float | None
+
+    def fits(self, setting: float, tolerance: float = 0.0) -> bool | None:
+        """Whether a link of `setting` is within the margin, or the tolerance, of this one.
+
+        None when there are too few weeks to give a margin.
+        """
+        if self.margin is None:
+            return None
+        return abs(self.value - setting) <= max(self.margin, tolerance)
+
+
+def measure_link(pairs: Sequence[GradedPair]) -> Link | None:
+    """The link between the misses of two players in the same game, across `pairs`.
+
+    Each miss is a multiple of the player's spread. The link is the share of the squared
+    misses that the two players have in common: the sum of the two misses multiplied
+    together, over half the sum of their squares. That is the correlation the confidence
+    would need between the two scores for the spread of their difference to come out
+    right, whether or not the spreads themselves are the right size. 0 is no link, 1 is
+    two scores that rise and fall as one, and below 0 one player's gain is the other's
+    loss. None when no pair has a miss to measure.
+    """
+    size = sum(pair.first * pair.first + pair.second * pair.second for pair in pairs) / 2.0
+    if size == 0.0:
+        return None
+    value = sum(pair.first * pair.second for pair in pairs) / size
+    margin = _weekly_margin(
+        (
+            (
+                pair.when,
+                pair.first * pair.second
+                - value * (pair.first * pair.first + pair.second * pair.second) / 2.0,
+            )
+            for pair in pairs
+        ),
+        size,
+    )
+    return Link(len(pairs), value, margin)
 
 
 @dataclass(frozen=True)

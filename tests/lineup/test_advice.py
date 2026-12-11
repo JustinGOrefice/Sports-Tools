@@ -271,6 +271,46 @@ def test_confidence_is_the_chance_of_outscoring_the_best_alternative() -> None:
     assert closest.reasons == ("Projected for 9.0 points, 5.0 fewer than Starter at RB.",)
 
 
+@pytest.mark.parametrize(
+    ("team", "opponent"),
+    [
+        # A teammate, then a player on the other side of the same game.
+        ("KC", "DAL"),
+        ("DAL", "KC"),
+    ],
+)
+def test_two_players_in_the_same_game_are_linked_by_the_setting(
+    monkeypatch: pytest.MonkeyPatch, team: str, opponent: str
+) -> None:
+    starter = player("Starter", "RB", 14.0, spread=6.0, opponent="DAL")
+    backup = player("Backup", "RB", 9.0, spread=4.0, team=team, opponent=opponent)
+    independent = chance_to_outscore(14.0, 6.0, 9.0, 4.0)
+
+    # The setting is zero, so a call inside one game is what it would be across two.
+    assert recommend([("RB", starter)], [backup]).calls[0].confidence == independent
+
+    monkeypatch.setattr("sports_tools.lineup.advice.SAME_GAME_LINK", 0.4)
+    advice = recommend([("RB", starter)], [backup])
+
+    linked = chance_to_outscore(14.0, 6.0, 9.0, 4.0, 0.4)
+    assert linked > independent
+    assert advice.calls[0].confidence == pytest.approx(linked)
+    assert advice.bench[0].chance == pytest.approx(1 - linked)
+
+
+def test_the_setting_leaves_players_in_different_games_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    starter = player("Starter", "RB", 14.0, spread=6.0, opponent="DAL")
+    backup = player("Backup", "RB", 9.0, spread=4.0, team="MIA", opponent="BUF")
+    monkeypatch.setattr("sports_tools.lineup.advice.SAME_GAME_LINK", 0.4)
+
+    advice = recommend([("RB", starter)], [backup])
+
+    assert advice.calls[0].confidence == chance_to_outscore(14.0, 6.0, 9.0, 4.0)
+    assert advice.bench[0].chance == chance_to_outscore(9.0, 4.0, 14.0, 6.0)
+
+
 def test_the_alternative_may_reach_the_lineup_through_another_slot() -> None:
     passer = player("Passer", "QB", 20.0)
     second = player("Second Passer", "QB", 15.0)

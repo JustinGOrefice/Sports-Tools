@@ -6,6 +6,7 @@ from sports_tools.backtest.models import GradedCall
 from sports_tools.backtest.scores import (
     ALL_POSITIONS,
     Band,
+    Link,
     Verdict,
     accuracy,
     bands,
@@ -13,10 +14,11 @@ from sports_tools.backtest.scores import (
     brier_score,
     calibration_gap,
     log_loss,
+    measure_link,
     summarize,
 )
 from sports_tools.lineup.confidence import chance_to_outscore
-from tests.backtest.builders import call, graded
+from tests.backtest.builders import call, graded, pair
 
 
 def test_a_band_is_the_average_stated_and_the_share_right() -> None:
@@ -151,6 +153,82 @@ def test_the_best_spread_scale_stops_at_its_limits() -> None:
     assert best_spread_scale([call(0.9, 1.0, gap=9.0), call(0.9, 0.0, gap=9.0)] * 20) == (
         pytest.approx(4.0, rel=0.01)
     )
+
+
+def test_misses_that_rise_and_fall_as_one_are_fully_linked() -> None:
+    link = measure_link([pair(1.0, 1.0, 5), pair(-2.0, -2.0, 6)])
+
+    assert link is not None
+    assert (link.pairs, link.value, link.margin) == (2, 1.0, 0.0)
+
+
+def test_one_player_s_gain_being_the_other_s_loss_is_a_link_below_zero() -> None:
+    link = measure_link([pair(1.0, -1.0, 5), pair(-0.5, 0.5, 6)])
+
+    assert link is not None
+    assert link.value == -1.0
+
+
+def test_misses_with_nothing_in_common_have_no_link() -> None:
+    # Week 5 moved together and week 6 moved apart, by as much.
+    link = measure_link([pair(1.0, 1.0, 5), pair(1.0, -1.0, 6)])
+
+    assert link is not None
+    assert link.value == 0.0
+    # Each week is one unit: the two sit 1 either side of the average, over a size of 2.
+    assert link.margin == pytest.approx(1.96 * math.sqrt(2 * (1.0 + 1.0)) / 2.0)
+
+
+def test_the_link_is_the_share_of_the_misses_the_two_have_in_common() -> None:
+    link = measure_link([pair(2.0, 1.0, 5), pair(1.0, 0.0, 6), pair(-1.0, -1.0, 6)])
+
+    assert link is not None
+    # The misses multiplied come to 3, and half the sum of their squares to 4.
+    assert link.value == pytest.approx(0.75)
+    assert link.pairs == 3
+
+
+def test_the_link_does_not_depend_on_the_size_of_the_spreads() -> None:
+    # Every miss doubled, as if every spread were half the size it should be.
+    pairs = [pair(1.0, 0.5, 5), pair(-1.0, 0.25, 6), pair(0.5, 1.5, 7)]
+    doubled = [pair(2 * item.first, 2 * item.second, item.week) for item in pairs]
+    link, wider = measure_link(pairs), measure_link(doubled)
+
+    assert link is not None
+    assert wider is not None
+    assert wider.value == pytest.approx(link.value)
+    assert wider.margin == pytest.approx(link.margin)
+
+
+def test_a_link_needs_a_miss_to_measure_and_two_weeks_for_a_margin() -> None:
+    assert measure_link([]) is None
+    assert measure_link([pair(0.0, 0.0)]) is None
+    one_week = measure_link([pair(1.0, 0.5), pair(0.5, 1.0)])
+    assert one_week is not None
+    assert one_week.margin is None
+
+
+@pytest.mark.parametrize(
+    ("setting", "tolerance", "expected"),
+    [
+        # Inside the margin of 0.02 either way, and outside it.
+        (0.0, 0.0, False),
+        (0.09, 0.0, True),
+        (0.12, 0.0, True),
+        (0.13, 0.0, False),
+        # A tolerance wider than the margin counts too.
+        (0.05, 0.05, True),
+        (0.0, 0.05, False),
+    ],
+)
+def test_a_setting_fits_a_link_inside_its_margin_or_the_tolerance(
+    setting: float, tolerance: float, expected: bool
+) -> None:
+    assert Link(500, 0.1, 0.021).fits(setting, tolerance) is expected
+
+
+def test_a_link_without_a_margin_cannot_say_whether_a_setting_fits() -> None:
+    assert Link(5, 0.1, None).fits(0.1) is None
 
 
 def test_accuracy_for_each_position_and_for_all() -> None:

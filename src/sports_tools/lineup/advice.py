@@ -14,6 +14,7 @@ Four things limit the choice:
 
 The confidence in a call is the probability that the starter outscores the best
 alternative: the player who would come into the lineup if the starter were taken out.
+Two players in the same game are linked by `SAME_GAME_LINK`.
 """
 
 from collections.abc import Mapping
@@ -21,7 +22,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
 
-from sports_tools.lineup.confidence import chance_to_outscore, is_coin_flip
+from sports_tools.lineup.confidence import SAME_GAME_LINK, chance_to_outscore, is_coin_flip
 from sports_tools.lineup.optimizer import Option, best_lineup
 from sports_tools.projections.outlook import PlayerOutlook
 from sports_tools.sleeper.lineup import LineupPlayer, TeamLineup
@@ -222,7 +223,11 @@ def _unavailable(candidate: Candidate) -> str | None:
 def _chance(first: Candidate, second: Candidate) -> float:
     """The probability the first player outscores the second. Both must be available."""
     return chance_to_outscore(
-        first.expected, first.outlook.spread or 0.0, second.expected, second.outlook.spread or 0.0
+        first.expected,
+        first.outlook.spread or 0.0,
+        second.expected,
+        second.outlook.spread or 0.0,
+        SAME_GAME_LINK if first.outlook.same_game(second.outlook) else 0.0,
     )
 
 

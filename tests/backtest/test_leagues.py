@@ -5,14 +5,17 @@ import pytest
 
 from sports_tools.backtest.leagues import (
     DEFAULT_SLOTS,
+    call_groups,
     deal,
     grade,
     playable_slots,
     roster_counts,
+    rostered,
+    same_game_pairs,
     team_calls,
 )
-from sports_tools.backtest.models import WeekReplay
-from sports_tools.lineup.confidence import chance_to_outscore
+from sports_tools.backtest.models import GradedPair, WeekReplay
+from sports_tools.lineup.confidence import chance_to_outscore, combined_spread
 from sports_tools.sleeper.models import RosterSlots
 from tests.backtest.builders import graded
 
@@ -75,6 +78,22 @@ def test_deal_shares_the_best_projected_players_at_each_position() -> None:
     assert dealt == {"qb0", "qb1", "rb0", "rb1", "rb2", "rb3"}
 
 
+def test_rostered_keeps_the_best_projected_at_each_position_the_league_holds() -> None:
+    slots = RosterSlots(("QB", "RB"), bench=1)
+    quarterbacks = [graded(f"qb{n}", "QB", projected=20.0 - n) for n in range(5)]
+    backs = [graded(f"rb{n}", "RB", projected=15.0) for n in (3, 1, 2, 0, 4)]
+
+    pools = rostered([*backs, *quarterbacks, graded("wr0", "WR")], slots, 2)
+
+    # Two teams hold a quarterback and two backs each. Backs projected alike go by id.
+    assert {
+        position: [player.player_id for player in pool] for position, pool in pools.items()
+    } == {
+        "QB": ["qb0", "qb1"],
+        "RB": ["rb0", "rb1", "rb2", "rb3"],
+    }
+
+
 def test_deal_is_settled_by_the_random_numbers() -> None:
     slots = RosterSlots(("RB",), bench=0)
     backs = [graded(f"rb{n}", projected=15.0) for n in range(8)]
@@ -125,6 +144,29 @@ def test_a_call_is_graded_against_what_the_two_players_scored() -> None:
     assert flex.when == (2026, 5)
 
 
+def test_a_same_game_call_is_graded_with_the_link_between_its_players(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    slots = RosterSlots(("RB", "RB"), bench=2)
+    roster = [
+        graded("rb1", projected=14.0, spread=6.0, team="KC", opponent="DAL"),
+        graded("rb2", projected=12.0, spread=5.0, team="MIA", opponent="BUF"),
+        graded("rb3", projected=9.0, spread=4.0, team="DAL", opponent="KC"),
+    ]
+    monkeypatch.setattr("sports_tools.backtest.leagues.SAME_GAME_LINK", 0.4)
+    monkeypatch.setattr("sports_tools.lineup.advice.SAME_GAME_LINK", 0.4)
+
+    same, other = team_calls(roster, slots)
+
+    # The spread around the gap is the one the confidence was stated with.
+    assert same.same_game is True
+    assert same.spread == pytest.approx(combined_spread(6.0, 4.0, 0.4))
+    assert same.confidence == pytest.approx(chance_to_outscore(14.0, same.spread, 9.0, 0.0))
+    assert other.same_game is False
+    assert other.spread == pytest.approx(math.hypot(5.0, 4.0))
+    assert other.confidence == pytest.approx(chance_to_outscore(12.0, 5.0, 9.0, 4.0))
+
+
 @pytest.mark.parametrize(("scored", "outcome"), [(12.0, 1.0), (8.0, 0.5), (2.0, 0.0)])
 def test_a_tie_counts_as_half_right(scored: float, outcome: float) -> None:
     roster = [graded("rb1", projected=14.0, actual=scored), graded("rb2", actual=8.0)]
@@ -173,3 +215,82 @@ def test_the_seed_settles_the_leagues_whatever_else_is_replayed() -> None:
 
 def test_a_week_with_nobody_to_grade_gives_no_calls() -> None:
     assert grade([WeekReplay(2026, 1, ())]) == []
+
+
+@pytest.mark.parametrize(
+    ("starting", "together", "apart"),
+    [
+        # A flex joins backs, receivers and tight ends. Nothing joins a quarterback or a kicker.
+        (
+            DEFAULT_SLOTS.starting,
+            [("RB", "WR"), ("RB", "TE"), ("WR", "TE")],
+            [("QB", "RB"), ("K", "TE")],
+        ),
+        # A superflex joins the quarterbacks to them.
+        (("QB", "RB", "SUPER_FLEX"), [("QB", "RB"), ("QB", "TE")], [("QB", "K")]),
+        # Two flexes join three positions through the receivers they both take.
+        (("WRRB_FLEX", "REC_FLEX"), [("RB", "TE"), ("RB", "WR")], [("QB", "RB")]),
+        # Without a flex every position stands alone.
+        (("QB", "RB", "WR", "TE"), [], [("RB", "WR"), ("WR", "TE")]),
+    ],
+)
+def test_call_groups_join_the_positions_a_call_can_set_against_each_other(
+    starting: tuple[str, ...], together: list[tuple[str, str]], apart: list[tuple[str, str]]
+) -> None:
+    groups = call_groups(RosterSlots(starting, bench=0))
+
+    assert all(groups[first] == groups[second] for first, second in together)
+    assert all(groups[first] != groups[second] for first, second in apart)
+
+
+def week_of_two_games() -> WeekReplay:
+    kc, dal, mia = (
+        {"team": "KC", "opponent": "DAL"},
+        {"team": "DAL", "opponent": "KC"},
+        {"team": "MIA", "opponent": "BUF"},
+    )
+    players = (
+        graded("qb1", "QB", projected=20.0, **kc),
+        graded("qb2", "QB", projected=19.0, **dal),
+        graded("rb1", projected=15.0, spread=5.0, actual=20.0, **kc),
+        graded("rb2", projected=14.0, spread=4.0, actual=10.0, **kc),
+        graded("wr1", "WR", projected=13.0, spread=6.0, actual=16.0, **dal),
+        graded("rb3", projected=12.0, spread=5.0, actual=2.0, **mia),
+        graded("k1", "K", projected=8.0, **kc),
+        graded("k2", "K", projected=8.0, **dal),
+    )
+    return WeekReplay(2026, 5, players)
+
+
+def test_same_game_pairs_are_the_rostered_players_who_could_meet_in_a_call() -> None:
+    slots = RosterSlots(("QB", "RB", "FLEX", "K"), bench=1)
+
+    pairs = same_game_pairs([week_of_two_games()], slots, teams=2)
+
+    # The two backs are teammates and the receiver is their opponent. The back in the
+    # other game pairs with nobody, a quarterback meets no back, and a league that holds
+    # one quarterback and one kicker a team never chooses between two of either.
+    assert pairs == [
+        GradedPair(2026, 5, first=1.0, second=-1.0, teammates=True),
+        GradedPair(2026, 5, first=1.0, second=0.5, teammates=False),
+        GradedPair(2026, 5, first=-1.0, second=0.5, teammates=False),
+    ]
+    assert pairs[0].when == (2026, 5)
+
+
+def test_same_game_pairs_leave_out_what_the_league_does_not_roster_or_cannot_measure() -> None:
+    slots = RosterSlots(("RB",), bench=1)
+    backs = (
+        graded("rb1", projected=15.0, actual=20.0),
+        graded("rb2", projected=14.0, spread=0.0),
+        graded("rb3", projected=13.0, actual=8.0),
+        graded("rb4", projected=12.0, actual=2.0),
+        graded("rb5", projected=1.0, actual=30.0),
+    )
+
+    pairs = same_game_pairs([WeekReplay(2026, 5, backs)], slots, teams=2)
+
+    # Two teams hold four backs, so the fifth is nobody's. The second has no spread to
+    # measure a miss against.
+    assert [(pair.first, pair.second) for pair in pairs] == [(1.0, -1.0), (1.0, -2.0), (-1.0, -2.0)]
+    assert same_game_pairs([WeekReplay(2026, 1, ())]) == []

@@ -5,15 +5,20 @@ if they were. So each replayed week is dealt into made-up teams: the best-projec
 at each position, as many as a league of that shape would roster, shared out at random.
 The lineup engine then picks each team's starters exactly as `sports-tools start-sit` does,
 and each call's confidence is graded against what the two players went on to score.
+
+The same players, before they are dealt, give every pair in one game who could meet in a
+call. Those pairs test the link the confidence puts between two players in the same game.
 """
 
-import math
 import random
+from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
+from itertools import combinations
 
-from sports_tools.backtest.models import GradedCall, GradedPlayer, WeekReplay
+from sports_tools.backtest.models import GradedCall, GradedPair, GradedPlayer, WeekReplay
 from sports_tools.lineup.advice import advise
+from sports_tools.lineup.confidence import SAME_GAME_LINK, combined_spread
 from sports_tools.projections.models import POSITIONS
 from sports_tools.projections.outlook import PlayerOutlook
 from sports_tools.sleeper.lineup import LineupPlayer, LineupSlot, TeamLineup
@@ -72,18 +77,27 @@ def roster_counts(slots: RosterSlots) -> dict[str, int]:
     return {position: count for position, count in counts.items() if count}
 
 
-def deal(
-    players: Iterable[GradedPlayer], slots: RosterSlots, teams: int, rng: random.Random
-) -> list[list[GradedPlayer]]:
-    """Share the best-projected players at each position out at random between the teams."""
+def rostered(
+    players: Iterable[GradedPlayer], slots: RosterSlots, teams: int
+) -> dict[str, list[GradedPlayer]]:
+    """The players a made-up league holds, by position: the best-projected at each."""
     everyone = list(players)
-    rosters: list[list[GradedPlayer]] = [[] for _ in range(teams)]
+    pools = {}
     for position, count in roster_counts(slots).items():
         ranked = sorted(
             (player for player in everyone if player.position == position),
             key=lambda player: (-player.projected, player.player_id),
         )
-        pool = ranked[: teams * count]
+        pools[position] = ranked[: teams * count]
+    return pools
+
+
+def deal(
+    players: Iterable[GradedPlayer], slots: RosterSlots, teams: int, rng: random.Random
+) -> list[list[GradedPlayer]]:
+    """Share the best-projected players at each position out at random between the teams."""
+    rosters: list[list[GradedPlayer]] = [[] for _ in range(teams)]
+    for pool in rostered(players, slots, teams).values():
         rng.shuffle(pool)
         for index, player in enumerate(pool):
             rosters[index % teams].append(player)
@@ -135,6 +149,7 @@ def team_calls(roster: Sequence[GradedPlayer], slots: RosterSlots) -> list[Grade
         if call.player is None or call.alternative is None or call.confidence is None:
             continue
         starter, other = by_id[call.player.player_id], by_id[call.alternative.player_id]
+        same_game = starter.same_game(other)
         calls.append(
             GradedCall(
                 season=starter.season,
@@ -143,9 +158,11 @@ def team_calls(roster: Sequence[GradedPlayer], slots: RosterSlots) -> list[Grade
                 position=starter.position,
                 confidence=call.confidence,
                 gap=starter.projected - other.projected,
-                spread=math.hypot(starter.spread, other.spread),
+                spread=combined_spread(
+                    starter.spread, other.spread, SAME_GAME_LINK if same_game else 0.0
+                ),
                 outcome=_outcome(starter.actual, other.actual),
-                same_game=starter.same_game(other),
+                same_game=same_game,
             )
         )
     return calls
@@ -171,3 +188,60 @@ def grade(
             for roster in deal(week.players, slots, teams, rng):
                 calls += team_calls(roster, slots)
     return calls
+
+
+def call_groups(slots: RosterSlots) -> dict[str, int]:
+    """Which positions a start/sit call can set against each other, as a group for each.
+
+    Two positions share a group when a starting slot takes both, or when a chain of such
+    slots joins them: taking a starter out can move another starter into his slot and
+    bring a player of a third position in.
+    """
+    group = {position: index for index, position in enumerate(POSITIONS)}
+    for slot in playable_slots(slots):
+        merged = {
+            group[position]
+            for position in RosterSlots.eligible_positions(slot)
+            if position in group
+        }
+        group = {
+            position: min(merged) if index in merged else index for position, index in group.items()
+        }
+    return group
+
+
+def same_game_pairs(
+    weeks: Iterable[WeekReplay], slots: RosterSlots = DEFAULT_SLOTS, *, teams: int = DEFAULT_TEAMS
+) -> list[GradedPair]:
+    """Every two rostered players in one game who could have met in one start/sit call.
+
+    The players are the ones a made-up league of this shape holds each week. Two of them
+    can meet in a call when a slot, or a chain of slots, takes both positions, and when
+    one team can hold both: a league that rosters one kicker never chooses between two.
+    Unlike the calls, the pairs do not depend on how the teams were dealt.
+    """
+    groups = call_groups(slots)
+    counts = roster_counts(slots)
+    pairs = []
+    for week in weeks:
+        games: dict[frozenset[str], list[GradedPlayer]] = defaultdict(list)
+        for pool in rostered(week.players, slots, teams).values():
+            for player in pool:
+                if player.spread > 0.0:
+                    games[frozenset((player.team, player.opponent))].append(player)
+        for game in games.values():
+            for first, second in combinations(game, 2):
+                if groups[first.position] != groups[second.position]:
+                    continue
+                if first.position == second.position and counts[first.position] <= 1:
+                    continue
+                pairs.append(
+                    GradedPair(
+                        season=week.season,
+                        week=week.week,
+                        first=first.miss / first.spread,
+                        second=second.miss / second.spread,
+                        teammates=first.team == second.team,
+                    )
+                )
+    return pairs
