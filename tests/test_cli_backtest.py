@@ -81,6 +81,9 @@ def test_backtest_replays_the_latest_season_and_the_one_before(
     assert "The spreads used already hold the setting of 1.06" in captured.out
     assert "  All calls " in captured.out
     assert "  Brier score: " in captured.out
+    assert "  Two players in the same game: " in captured.out
+    assert "  Link between two players in the same game: " in captured.out
+    assert "The calls use a link of 0.00 (SAME_GAME_LINK)" in captured.out
     assert "Projections against results, for players projected for 5 points or more" in captured.out
     assert lines[-1] == (
         "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess."

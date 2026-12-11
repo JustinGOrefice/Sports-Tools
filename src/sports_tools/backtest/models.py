@@ -62,3 +62,20 @@ class GradedCall:
     @property
     def when(self) -> tuple[int, int]:
         return (self.season, self.week)
+
+
+@dataclass(frozen=True)
+class GradedPair:
+    """Two players in the same game who could have met in one start/sit call."""
+
+    season: int
+    week: int
+    # How far each player's score was from his projection, as a multiple of his spread.
+    first: float
+    second: float
+    # Whether the two were on the same team. They were opponents when not.
+    teammates: bool
+
+    @property
+    def when(self) -> tuple[int, int]:
+        return (self.season, self.week)
