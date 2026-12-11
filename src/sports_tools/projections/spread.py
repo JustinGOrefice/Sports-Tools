@@ -32,8 +32,14 @@ FIRST_TEST_WEEK = 4
 
 # How much wider every spread is than the typical miss it is measured from. The start/sit
 # calls of the 2025 and 2026 seasons fitted best with every spread 6% wider than the
-# typical miss: `sports-tools backtest`, run on 2026-12-10. That command reports the
-# setting that fits best, so a later run can update this figure.
+# typical miss: `sports-tools backtest`, run on 2026-12-10.
+#
+# The fit rests on the weeks replayed, not on the number of calls. Those two seasons are
+# 31 finished weeks, which cannot tell a setting near 0.98 from one near 1.17. The same
+# measure over the 2016 to 2026 seasons, 188 weeks, came out between 1.07 and 1.08, with
+# 1.02 to 1.12 fitting about as well: measured with the backtest's code on 2026-12-11. So
+# 1.06 stands. The backtest reports the setting that fits best and the range around it,
+# and a later run should move this figure only when it falls outside that range.
 SPREAD_SCALE = 1.06
 
 

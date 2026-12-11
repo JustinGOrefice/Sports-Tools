@@ -370,6 +370,7 @@ league and needs no key or username unless you pass `--league`.
 ```bash
 uv run sports-tools backtest                          # the latest season and the one before
 uv run sports-tools backtest --seasons 2024 2025      # other seasons
+uv run sports-tools backtest --seasons 2021 2022 2023 2024 2025 2026   # more weeks, steadier figures
 uv run sports-tools backtest --league dynasty         # under one league's scoring and lineup
 uv run sports-tools backtest --html reports/backtest.html   # with a calibration chart
 ```
@@ -390,7 +391,8 @@ Start/sit calls: 1,190 graded
   All calls       1,190     71.5%    78.9%   +7.4 ± 3.6      too cautious
 
   Brier score: 0.169. A 50% guess on every call scores 0.250, and lower is better.
-  Best-fitting spread: 0.82 times the spreads used, so the calls would have fitted best with every spread 18% narrower. The spreads used already hold the setting of 1.06, so the setting that fits these calls best is 0.87.
+  Best-fitting spread: 0.82 times the spreads used. Anything from 0.71 to 0.96 fits these 17 weeks about as well, so the calls would have fitted better with narrower spreads. The spreads used already hold the setting of 1.06 (SPREAD_SCALE), so the setting that fits best is 0.87, and 0.75 to 1.02 would do about as well. That range is wide because the weeks are few: more seasons narrow it, and more leagues hardly do.
+  Calls stated at 80% or more: across 289 calls the starter was projected 6.1 points ahead and finished 6.0 ahead (-0.1 ± 0.6), which is inside its margin, so the projected gaps held up.
   Two players in the same game: 499 calls, stated 71.7%, right 78.6% (+6.9 ± 5.6, too cautious).
   Link between two players in the same game: -0.02 ± 0.03 across 1,564 pairs who could meet in one call (teammates -0.11 and opponents +0.05). 0 is no link, and 1 is two scores that rise and fall as one. The calls use a link of 0.00 (SAME_GAME_LINK), which fits the pairs taken together but not the teammates and opponents alone, so one setting may not be enough for both.
 
@@ -405,13 +407,31 @@ Projections against results, for players projected for 5 points or more
   the verdict says whether the difference is outside it.
 - **Scores.** The Brier score and the log loss put one number on all the calls, to compare
   one projection model with another. The best-fitting spread is the one multiplier on
-  every +/- figure that would have made the calls fit best.
+  every +/- figure that would have made the calls fit best, with the range of multipliers
+  that fit the weeks replayed about as well.
+- **What the figures rest on.** Every margin and range counts a week as one unit, because
+  the made-up leagues of one week share its players. So the figures rest on the finished
+  weeks replayed, not on the number of calls. More `--leagues` deal the same weeks again
+  and steady the figures only a little. More `--seasons` are what narrow a margin: two
+  seasons are about 30 weeks, and a setting fitted on them is good to about one part in
+  ten either way.
 - **The spread setting.** Every +/- figure is the typical past miss times `SPREAD_SCALE`,
   a named setting in `src/sports_tools/projections/spread.py`. It is 1.06, because a run
   over the 2025 and 2026 seasons on 2026-12-10 fitted best with every spread 6% wider.
-  The backtest grades the spreads with that setting in them, so a best-fitting spread
-  near 1.00 means the setting still fits. The same line gives the setting that would fit
-  best, which is the figure to put in `SPREAD_SCALE` after a later run.
+  Those two seasons are 31 weeks, which could not tell 1.06 from 1.08. The same measure
+  over the 2016 to 2026 seasons, 188 weeks, came out between 1.07 and 1.08, with 1.02 to
+  1.12 fitting about as well, so 1.06 stands. The backtest grades the spreads with that
+  setting in them, so a range that holds 1.00 means the setting still fits. The same line
+  gives the setting that would fit best and the range around it. Change `SPREAD_SCALE`
+  only when it falls outside that range on a run over many seasons.
+- **The gaps behind the confident calls.** A call is confident when the starter is
+  projected well ahead of the other player. For the calls stated at 80% or more, the
+  backtest compares that projected gap with the gap the two players finished with. When
+  the starters fall short of their projections by more than the margin, the calls are
+  too confident because the gaps were projected too wide, and no spread setting cures
+  that: it is a matter for the projections. Over the 2016 to 2026 seasons the calls
+  stated above 90% were right about 88% of the time, and this was the cause: the starter
+  was projected 16 points ahead and finished 14 ahead.
 - **Same game.** Two players in one game might score well or badly together, which
   would make a call between them surer or less sure than their +/- figures say. The
   confidence holds that as `SAME_GAME_LINK`, a named setting in

@@ -10,6 +10,11 @@ not a call, as the unit that varies.
 
 The confidence also rests on a link between two players in the same game, which is
 measured from every such pair who could have met in a call.
+
+A fitted figure is only as steady as the weeks behind it, so the best-fitting spread comes
+with the range of spreads that fit those weeks about as well. And a call can be wrong
+because of its gap and not its spread, so the gap the confident calls projected is set
+against the gap the players finished with.
 """
 
 import bisect
@@ -32,6 +37,15 @@ EVEN_LOG_LOSS = math.log(2.0)
 
 # The widest and the narrowest the spreads are tried at, as a multiple of what they are.
 SCALE_LOW, SCALE_HIGH = 0.25, 4.0
+
+# The step, on the logarithm of the multiple, over which the fit's steadiness is measured.
+_SCALE_STEP = 0.01
+
+# A fit within this multiple of either end of the range tried counts as at that end.
+_NEAR_LIMIT = 1.01
+
+# The lowest stated confidence of the calls whose projected gap is checked.
+CONFIDENT = 0.8
 
 # Two standard errors either way, which covers about 95% of what chance alone does.
 _MARGIN_ERRORS = 1.96
@@ -172,10 +186,7 @@ def best_spread_scale(calls: Sequence[GradedCall]) -> float | None:
 
     def loss(log_scale: float) -> float:
         scale = math.exp(log_scale)
-        return sum(
-            _loss(chance_to_outscore(call.gap, call.spread * scale, 0.0, 0.0), call.outcome)
-            for call in scalable
-        )
+        return sum(_scale_loss(call, scale) for call in scalable)
 
     # A golden-section search, on the logarithm so that halving and doubling are alike.
     low, high = math.log(SCALE_LOW), math.log(SCALE_HIGH)
@@ -192,6 +203,128 @@ def best_spread_scale(calls: Sequence[GradedCall]) -> float | None:
             second = low + _GOLDEN * (high - low)
             second_loss = loss(second)
     return math.exp((low + high) / 2.0)
+
+
+def _scale_loss(call: GradedCall, scale: float) -> float:
+    """How surprising a call's result is with its spread at `scale` times what it was."""
+    return _loss(chance_to_outscore(call.gap, call.spread * scale, 0.0, 0.0), call.outcome)
+
+
+@dataclass(frozen=True)
+class SpreadFit:
+    """The multiple of every spread that fitted the calls best, and how steady it is."""
+
+    scale: float
+    # How far the fit could sit from `scale` by chance, as a multiple either way: 95% of
+    # the time between `scale / margin` and `scale * margin`. None when it cannot be told.
+    margin: float | None
+    # The weeks the calls came from, which is what the margin rests on.
+    weeks: int
+
+    @property
+    def low(self) -> float | None:
+        return None if self.margin is None else self.scale / self.margin
+
+    @property
+    def high(self) -> float | None:
+        return None if self.margin is None else self.scale * self.margin
+
+    def fits(self, scale: float = 1.0) -> bool | None:
+        """Whether `scale` is inside the range. None when there is no range to give."""
+        if self.margin is None:
+            return None
+        return self.scale / self.margin <= scale <= self.scale * self.margin
+
+
+def fit_spread_scale(calls: Sequence[GradedCall]) -> SpreadFit | None:
+    """The best-fitting multiple of every spread, with the range that chance allows it.
+
+    The multiple is `best_spread_scale`. Its margin treats a week as one unit, as the
+    bands do: it asks how far each week alone pulls the fit, and how sharply the calls as
+    a whole hold it in place. More made-up leagues deal the same weeks again, so they
+    narrow the margin little. None when no call has a spread to scale.
+    """
+    scale = best_spread_scale(calls)
+    if scale is None:
+        return None
+    # Each week's loss just below the fit, at it and just above, on the logarithm.
+    steps = [scale * math.exp(shift) for shift in (-_SCALE_STEP, 0.0, _SCALE_STEP)]
+    by_week: dict[tuple[int, int], list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
+    for call in calls:
+        if call.spread > 0.0:
+            losses = by_week[call.when]
+            for index, step in enumerate(steps):
+                losses[index] += _scale_loss(call, step)
+    weeks = len(by_week)
+    # How hard each week pulls the fit one way, and how curved the whole loss is at it.
+    pulls = [(above - below) / (2.0 * _SCALE_STEP) for below, _, above in by_week.values()]
+    curve = sum(
+        (above - 2.0 * at + below) / (_SCALE_STEP * _SCALE_STEP)
+        for below, at, above in by_week.values()
+    )
+    # A fit at either end of the range tried is a limit, not a best fit to measure around.
+    at_limit = not SCALE_LOW * _NEAR_LIMIT < scale < SCALE_HIGH / _NEAR_LIMIT
+    if weeks < _MIN_WEEKS or at_limit or curve <= 0.0:
+        return SpreadFit(scale, None, weeks)
+    variance = weeks / (weeks - 1) * sum(pull * pull for pull in pulls) / (curve * curve)
+    return SpreadFit(scale, math.exp(_MARGIN_ERRORS * math.sqrt(variance)), weeks)
+
+
+@dataclass(frozen=True)
+class GapCheck:
+    """Whether the gaps the confident calls projected were there in the results."""
+
+    # The lowest stated confidence of the calls checked.
+    floor: float
+    calls: int
+    # The average gap projected between the starter and the alternative, in points.
+    projected: float
+    # How far each player's score was from his projection, on average.
+    starter_miss: float
+    other_miss: float
+    # The 95% margin of error on the shortfall, by week. None with too few weeks.
+    margin: float | None
+
+    @property
+    def shortfall(self) -> float:
+        """How much wider the gap finished than it was projected. Below 0 it was narrower."""
+        return self.starter_miss - self.other_miss
+
+    @property
+    def finished(self) -> float:
+        """The average gap the two players finished with."""
+        return self.projected + self.shortfall
+
+    @property
+    def held(self) -> bool | None:
+        """Whether the shortfall is inside its margin. None with too few weeks."""
+        if self.margin is None:
+            return None
+        return abs(self.shortfall) <= self.margin
+
+
+def check_gap(calls: Sequence[GradedCall], floor: float = CONFIDENT) -> GapCheck | None:
+    """The projected gap against the finished one, in the calls stated at `floor` or more.
+
+    A projection that is right on average leaves no shortfall, however the starters were
+    chosen. So a shortfall says the projections of the players these calls favour ran
+    high, or those of the players they sat ran low, which no spread can put right. None
+    when no call is that confident.
+    """
+    confident = [call for call in calls if call.confidence >= floor]
+    if not confident:
+        return None
+    count = len(confident)
+    starter = sum(call.starter_miss for call in confident) / count
+    other = sum(call.other_miss for call in confident) / count
+    shortfall = starter - other
+    margin = _weekly_margin(
+        ((call.when, call.starter_miss - call.other_miss - shortfall) for call in confident),
+        count,
+    )
+    return GapCheck(
+        floor, count, sum(call.gap for call in confident) / count, starter, other, margin
+    )
 
 
 @dataclass(frozen=True)

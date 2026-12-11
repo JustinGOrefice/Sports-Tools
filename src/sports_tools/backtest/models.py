@@ -58,6 +58,10 @@ class GradedCall:
     outcome: float
     # Whether the two players were in the same game.
     same_game: bool = False
+    # How far each player's score was from his projection: the starter's, then the
+    # alternative's.
+    starter_miss: float = 0.0
+    other_miss: float = 0.0
 
     @property
     def when(self) -> tuple[int, int]:

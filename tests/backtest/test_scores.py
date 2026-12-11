@@ -13,6 +13,8 @@ from sports_tools.backtest.scores import (
     best_spread_scale,
     brier_score,
     calibration_gap,
+    check_gap,
+    fit_spread_scale,
     log_loss,
     measure_link,
     summarize,
@@ -153,6 +155,125 @@ def test_the_best_spread_scale_stops_at_its_limits() -> None:
     assert best_spread_scale([call(0.9, 1.0, gap=9.0), call(0.9, 0.0, gap=9.0)] * 20) == (
         pytest.approx(4.0, rel=0.01)
     )
+
+
+def week_fitting(scale: float, week: int, copies: int = 1) -> list[GradedCall]:
+    """One week of calls whose results are split as spreads `scale` times as wide would have it."""
+    calls = []
+    for gap in (1.0, 3.0, 6.0):
+        stated = chance_to_outscore(gap, 7.0, 0.0, 0.0)
+        right = round(chance_to_outscore(gap, 7.0 * scale, 0.0, 0.0) * 100)
+        calls += [call(stated, 1.0, week, gap=gap)] * right
+        calls += [call(stated, 0.0, week, gap=gap)] * (100 - right)
+    return calls * copies
+
+
+def uneven_weeks(weeks: int, copies: int = 1) -> list[GradedCall]:
+    """Weeks that fit narrower spreads and weeks that fit wider ones, turn about."""
+    return [
+        made
+        for week in range(1, weeks + 1)
+        for made in week_fitting(0.7 if week % 2 else 1.4, week, copies)
+    ]
+
+
+def test_the_spread_fit_comes_with_the_range_the_weeks_allow() -> None:
+    fit = fit_spread_scale(uneven_weeks(8))
+
+    assert fit is not None
+    assert fit.scale == best_spread_scale(uneven_weeks(8))
+    assert fit.weeks == 8
+    assert fit.margin is not None
+    assert fit.low is not None
+    assert fit.high is not None
+    # The weeks pull the fit both ways, so the range runs either side of it.
+    assert fit.low < fit.scale < fit.high
+    assert fit.low == pytest.approx(fit.scale / fit.margin)
+    assert fit.high == pytest.approx(fit.scale * fit.margin)
+    assert fit.fits(fit.scale) is True
+    assert fit.fits(fit.high * 1.01) is False
+    assert fit.fits(fit.low / 1.01) is False
+
+
+def test_more_weeks_narrow_the_spread_fit_and_more_leagues_do_not() -> None:
+    few, many = fit_spread_scale(uneven_weeks(8)), fit_spread_scale(uneven_weeks(32))
+    dealt_again = fit_spread_scale(uneven_weeks(8, copies=3))
+
+    assert few is not None
+    assert many is not None
+    assert dealt_again is not None
+    assert few.margin is not None
+    assert many.margin is not None
+    assert many.scale == pytest.approx(few.scale, rel=0.001)
+    # Four times the weeks halve how far chance can move the fit.
+    assert math.log(many.margin) == pytest.approx(math.log(few.margin) / 2.0, rel=0.1)
+    # The same weeks dealt three times over say nothing new.
+    assert dealt_again.margin == pytest.approx(few.margin)
+
+
+def test_weeks_that_agree_leave_the_spread_fit_no_room() -> None:
+    fit = fit_spread_scale([made for week in (5, 6, 7) for made in week_fitting(1.2, week)])
+
+    assert fit is not None
+    assert fit.scale == pytest.approx(1.2, rel=0.02)
+    assert fit.margin == pytest.approx(1.0, abs=0.001)
+
+
+def test_the_spread_fit_has_no_range_without_two_weeks_or_a_best_fit() -> None:
+    assert fit_spread_scale([]) is None
+    one_week = fit_spread_scale(week_fitting(1.0, 5))
+    assert one_week is not None
+    assert (one_week.margin, one_week.low, one_week.high, one_week.weeks) == (None, None, None, 1)
+    assert one_week.fits(1.0) is None
+    # Calls that were always right want no spread at all, which is a limit and not a fit.
+    at_limit = fit_spread_scale([call(0.6, 1.0, 5)] * 20 + [call(0.6, 1.0, 6)] * 20)
+    assert at_limit is not None
+    assert at_limit.scale == pytest.approx(0.25, rel=0.01)
+    assert (at_limit.margin, at_limit.weeks) == (None, 2)
+
+
+def test_the_gap_check_sets_the_projected_gap_against_the_finished_one() -> None:
+    calls = [
+        call(0.85, 1.0, 5, gap=10.0, starter_miss=-3.0, other_miss=1.0),
+        call(0.9, 0.0, 5, gap=14.0, starter_miss=-5.0, other_miss=1.0),
+        call(0.8, 1.0, 6, gap=9.0, starter_miss=-1.0, other_miss=1.0),
+        # Not confident enough to count.
+        call(0.79, 1.0, 6, gap=8.0, starter_miss=20.0, other_miss=-20.0),
+    ]
+
+    gap = check_gap(calls)
+
+    assert gap is not None
+    assert (gap.floor, gap.calls) == (0.8, 3)
+    assert gap.projected == pytest.approx(11.0)
+    assert gap.starter_miss == pytest.approx(-3.0)
+    assert gap.other_miss == pytest.approx(1.0)
+    assert gap.shortfall == pytest.approx(-4.0)
+    assert gap.finished == pytest.approx(7.0)
+    # Week 5 fell 2 further short than the average over its two calls, and week 6 made 2 up.
+    assert gap.margin == pytest.approx(1.96 * math.sqrt(2.0 * (2.0**2 + 2.0**2)) / 3)
+    assert gap.held is False
+
+
+def test_the_gap_check_holds_when_the_shortfall_is_inside_its_margin() -> None:
+    calls = [
+        call(0.85, 1.0, 5, starter_miss=-3.0, other_miss=0.0),
+        call(0.85, 1.0, 6, starter_miss=2.0, other_miss=0.0),
+    ]
+
+    gap = check_gap(calls)
+
+    assert gap is not None
+    assert gap.shortfall == pytest.approx(-0.5)
+    assert gap.held is True
+
+
+def test_the_gap_check_needs_confident_calls_and_two_weeks() -> None:
+    assert check_gap([call(0.6, 1.0)]) is None
+    assert check_gap([call(0.6, 1.0)], floor=0.6) is not None
+    one_week = check_gap([call(0.9, 1.0, starter_miss=-2.0)])
+    assert one_week is not None
+    assert (one_week.margin, one_week.held) == (None, None)
 
 
 def test_misses_that_rise_and_fall_as_one_are_fully_linked() -> None:
