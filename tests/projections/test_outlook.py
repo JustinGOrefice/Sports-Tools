@@ -122,6 +122,30 @@ def test_an_outlook_gives_its_points_projection() -> None:
     assert resting.projection is None
 
 
+def test_teammates_and_opponents_play_in_the_same_game() -> None:
+    back = PlayerOutlook("1", "Runner", "RB", "KC", opponent="DAL")
+    teammate = PlayerOutlook("2", "Catcher", "WR", "KC", opponent="DAL")
+    opponent = PlayerOutlook("3", "Rival", "RB", "DAL", opponent="KC")
+    elsewhere = PlayerOutlook("4", "Stranger", "RB", "MIA", opponent="BUF")
+
+    assert back.same_game(teammate)
+    assert back.same_game(opponent)
+    assert opponent.same_game(back)
+    assert not back.same_game(elsewhere)
+    assert not elsewhere.same_game(back)
+
+
+def test_a_player_without_a_team_or_a_game_is_in_nobody_s_game() -> None:
+    back = PlayerOutlook("1", "Runner", "RB", "KC", opponent="DAL")
+    resting = PlayerOutlook("2", "Rester", "RB", "KC", bye=True)
+    unsigned = PlayerOutlook("3", "Free Agent", "RB")
+
+    assert not resting.same_game(back)
+    assert not resting.same_game(resting)
+    assert not unsigned.same_game(back)
+    assert not unsigned.same_game(unsigned)
+
+
 class FixedSource:
     """A projection source that gives one receiver 4 catches every week."""
 

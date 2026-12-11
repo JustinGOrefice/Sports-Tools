@@ -10,12 +10,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from html import escape
 
+from sports_tools.backtest.leagues import same_game_pairs
 from sports_tools.backtest.models import GradedCall, WeekReplay
 from sports_tools.backtest.scores import (
     EVEN_BRIER,
     EVEN_LOG_LOSS,
     Accuracy,
     Band,
+    Link,
     Verdict,
     accuracy,
     bands,
@@ -23,8 +25,10 @@ from sports_tools.backtest.scores import (
     brier_score,
     calibration_gap,
     log_loss,
+    measure_link,
     summarize,
 )
+from sports_tools.lineup.confidence import SAME_GAME_LINK
 from sports_tools.lineup.report import CSS
 from sports_tools.projections.nflverse import ATTRIBUTION
 from sports_tools.projections.spread import SPREAD_SCALE
@@ -34,6 +38,10 @@ TITLE = "Backtest of the projections and the start/sit confidence"
 
 # A best-fitting spread within this of 1 is called about right.
 ABOUT_RIGHT = 0.05
+
+# A measured same-game link within this of the setting fits it, whatever the margin. A
+# link of this size moves the spread of a call by less than 3%.
+LINK_ABOUT_RIGHT = 0.05
 
 NOTES = (
     "Each week is projected from only what was known before it, with the data cut down to "
@@ -65,6 +73,8 @@ class Setup:
     min_points: float = 0.0
     # How much wider the spreads the replay used are than the typical miss.
     applied_scale: float = SPREAD_SCALE
+    # The link the calls put between two players in the same game.
+    applied_link: float = SAME_GAME_LINK
 
 
 @dataclass(frozen=True)
@@ -85,6 +95,11 @@ class BacktestReport:
     calibration_gap: float | None
     spread_scale: float | None
     accuracy: Sequence[Accuracy]
+    # The link measured between two players in the same game: across every pair who could
+    # have met in one call, then across the teammates and the opponents among them.
+    link: Link | None = None
+    teammates: Link | None = None
+    opponents: Link | None = None
 
 
 def build_report(
@@ -93,6 +108,7 @@ def build_report(
     """Score a replay and the calls graded from it."""
     players = [player for week in weeks for player in week.players]
     found = bands(calls)
+    pairs = same_game_pairs(weeks, setup.slots, teams=setup.teams)
     return BacktestReport(
         generated=generated,
         setup=setup,
@@ -107,6 +123,9 @@ def build_report(
         calibration_gap=calibration_gap(found),
         spread_scale=best_spread_scale(calls),
         accuracy=accuracy(players, setup.min_points),
+        link=measure_link(pairs),
+        teammates=measure_link([pair for pair in pairs if pair.teammates]),
+        opponents=measure_link([pair for pair in pairs if not pair.teammates]),
     )
 
 
@@ -180,6 +199,59 @@ def spread_line(scale: float, applied: float = SPREAD_SCALE) -> str:
     )
 
 
+def signed(value: float) -> str:
+    """A link to two decimal places with its sign, and never "-0.00"."""
+    return f"{round(value, 2) + 0.0:+.2f}"
+
+
+def link_line(report: BacktestReport) -> str | None:
+    """What the pairs in one game say about the link the calls put between them.
+
+    The measured link is the setting that would fit best. When it fits the setting in use
+    and the same-game calls are still outside their margin, the line says that the link
+    is not why. None when no pair could be measured.
+    """
+    link = report.link
+    if link is None:
+        return None
+    applied = report.setup.applied_link
+    parts = [
+        (name, part)
+        for name, part in (("teammates", report.teammates), ("opponents", report.opponents))
+        if part is not None
+    ]
+    measured = signed(link.value)
+    if link.margin is not None:
+        measured += f" ± {link.margin:.2f}"
+    split = join([f"{name} {signed(part.value)}" for name, part in parts])
+    start = (
+        f"Link between two players in the same game: {measured} across {link.pairs:,} "
+        f"pair{'' if link.pairs == 1 else 's'} who could meet in one call"
+        f"{f' ({split})' if split else ''}. 0 is no link, and 1 is two scores that "
+        f"rise and fall as one. The calls use a link of {applied:.2f} (SAME_GAME_LINK)"
+    )
+    fits = link.fits(applied, LINK_ABOUT_RIGHT)
+    if fits is None:
+        return f"{start}, and these are too few weeks to say whether that fits."
+    if not fits:
+        return f"{start}, and the setting that fits these pairs best is {signed(link.value)}."
+    apart = [name for name, part in parts if part.fits(applied, LINK_ABOUT_RIGHT) is False]
+    if apart:
+        return (
+            f"{start}, which fits the pairs taken together but not the {join(apart)} "
+            "alone, so one setting may not be enough for both."
+        )
+    line = f"{start}, which fits these pairs."
+    same_game = report.same_game
+    if same_game is not None and same_game.verdict in (Verdict.TOO_CAUTIOUS, Verdict.TOO_CONFIDENT):
+        line += (
+            " So the link is not why the same-game calls above are outside their margin. "
+            "They are few and change with the teams dealt: try more --leagues or another "
+            "--seed before reading much into them."
+        )
+    return line
+
+
 def score_lines(report: BacktestReport) -> list[str]:
     """The scores under the calibration table, one sentence each."""
     lines = []
@@ -208,6 +280,9 @@ def score_lines(report: BacktestReport) -> list[str]:
                 f"{title}: {band.calls:,} calls, stated {band.stated:.1%}, "
                 f"right {band.right:.1%} ({difference(band)}, {band.verdict})."
             )
+    link = link_line(report)
+    if link is not None and report.overall is not None:
+        lines.append(link)
     return lines
 
 

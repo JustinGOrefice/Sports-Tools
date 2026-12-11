@@ -37,6 +37,12 @@ class PlayerOutlook:
             return None
         return PointsProjection(self.player_id, self.points, self.spread)
 
+    def same_game(self, other: PlayerOutlook) -> bool:
+        """Whether the two play in the same game this week, as teammates or as opponents."""
+        if self.team is None or self.opponent is None:
+            return False
+        return self.team in (other.team, other.opponent)
+
 
 class Projector:
     """Projects players and scores the projections under a league's rules.

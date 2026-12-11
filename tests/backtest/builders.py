@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from sports_tools.backtest.models import GradedCall, GradedPlayer
+from sports_tools.backtest.models import GradedCall, GradedPair, GradedPlayer
 from sports_tools.projections.models import Dataset, Game, GameLog, Schedule
 
 TEAMS = ("KC", "DAL", "MIA", "BUF")
@@ -43,6 +43,11 @@ def call(confidence: float, outcome: float, week: int = 5, **fields: Any) -> Gra
         "spread": 7.0,
     }
     return GradedCall(week=week, confidence=confidence, outcome=outcome, **(values | fields))
+
+
+def pair(first: float, second: float, week: int = 5, *, teammates: bool = True) -> GradedPair:
+    """Two made-up players in one game of 2026, each with his miss in spreads."""
+    return GradedPair(2026, week, first, second, teammates)
 
 
 def wobble(player: int, season: int, week: int) -> float:

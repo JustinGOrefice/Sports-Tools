@@ -95,6 +95,9 @@ Every start/sit call carries a percentage, so it needs a definition that can be 
   near 50% is a coin flip and the tool says so.
 - In version 1 the spread comes from how wrong past projections have been, by position and
   projection size, times a setting that the Phase 7 backtest fits. The setting is 1.06.
+- Two players in the same game are linked by a second setting, the correlation between
+  their scores. The Phase 7 backtest measures it, and it is 0: their scores are
+  independent.
 - Phase 7 measures calibration against past seasons: of all the calls labelled 70%, about 70%
   should have been right. The backtest now does this on made-up leagues, for players who went
   on to play. The percentages are still estimates: the owner's own rosters, injuries and late
@@ -222,10 +225,11 @@ Built on 2026-12-10, in `src/sports_tools/lineup/`:
   worth the same are settled in favour of the one already set.
 - The confidence in a call is the probability that the starter outscores the best
   alternative: the player who would come into the lineup if the starter were taken out,
-  which is not always a player of the same position. Both scores are treated as normal
-  and independent, with the projection's spread as the standard deviation. A call within
-  5 percentage points of 50% is labelled a coin flip, and the report says what the
-  Phase 7 backtest checks about the figures and what it does not.
+  which is not always a player of the same position. Both scores are treated as normal,
+  with the projection's spread as the standard deviation. They are independent, except
+  that two players in the same game are linked by `SAME_GAME_LINK`, which is 0. A call
+  within 5 percentage points of 50% is labelled a coin flip, and the report says what
+  the Phase 7 backtest checks about the figures and what it does not.
 - The reasons come from the outlook: the gap to the alternative, how that gap compares
   with the spread, who a new starter replaces and why, an injury status to check before
   kickoff, and a projection that rests on fewer than four games.
@@ -243,8 +247,8 @@ What the lineup engine leaves out:
 - A second position. The outlook carries one position for each player, so a player
   Sleeper lists at two is only moved into slots for the first. He is never moved out of
   a slot Sleeper already has him in.
-- The link between two players in the same game. Their scores are treated as
-  independent, which Phase 7 can test.
+- A link between two players in the same game other than 0. Phase 7 measured it and
+  found none, so `SAME_GAME_LINK` holds the scores independent.
 - Reasons from inside the projection, such as a player's recent usage or his team's
   expected points. The outlook does not carry them yet.
 
@@ -506,8 +510,12 @@ it:
   right, a margin that counts a week as one unit, and a verdict: in line, too confident,
   too cautious or too few weeks to say. Beside them are the Brier score, the log loss and
   the one multiplier on every spread that would have fitted the calls best.
-- Calls between two players in the same game are scored apart from the rest, which is the
-  test of the independence assumption that Phase 2 left open.
+- Calls between two players in the same game are scored apart from the rest. The link
+  between two such players is also measured directly, from every two rostered players in
+  one game who could meet in a call: the correlation between their misses, with a margin
+  that counts a week as one unit, for teammates and for opponents too. The line says
+  whether the link the calls use fits, and names the setting that would fit best. That
+  is the test of the independence assumption that Phase 2 left open.
 - The projections are scored by position: bias, typical miss, and how often a result fell
   inside one spread and two.
 - The results print as text, and `--html` writes one page with a calibration chart that
@@ -528,7 +536,23 @@ every spread 6% wider, and the owner asked for that to be applied:
 - The backtest grades the spreads with the setting in them. Its best-fitting spread is
   measured against the applied one, and the same line names the setting that would fit
   best, which is the figure to put in `SPREAD_SCALE` after a later run.
-- The finding about two players in the same game is not acted on.
+
+In that run the calls between two players in the same game were right more often than
+stated, by more than the margin, and the owner asked for them to be fixed. The cause was
+looked for before any figure was fitted, on 2026-12-10, over the same two seasons:
+
+- The gap came from the teams that run happened to deal. Same-game calls are few, and with
+  other seeds, or with 60 leagues a week in place of 5, they came out in line.
+- The misses of two players in one game had nothing in common: a link of 0.00, give or
+  take 0.01, across about 17,000 pairs who could meet in one call. Teammates came out at
+  -0.03 and opponents at +0.03, which moves no call by as much as half a point. A link
+  near 0.3 would have been needed to explain the gap.
+- So no call moved. `SAME_GAME_LINK` in `src/sports_tools/lineup/confidence.py` is the
+  named setting for the link, and it is 0. The weekly commands and the backtest both use
+  it for two players in the same game, and for no one else.
+- The backtest now reports the measured link beside the same-game calls, and says when
+  the link is not why those calls are outside their margin. The measured link is the
+  figure to put in `SAME_GAME_LINK` after a later run.
 
 The reports used to say that their figures had not been checked. At the owner's request
 they now say what the backtest checks and what it does not, and they hold no results

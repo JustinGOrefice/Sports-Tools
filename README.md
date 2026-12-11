@@ -120,8 +120,10 @@ committed or posted anywhere.
 
 - **Confidence** is the probability that the starter outscores the best alternative, which
   is the player who would come into the lineup if the starter sat. It treats the two
-  scores as independent, each spread around its projection by the +/- figure. A call
-  within 5 percentage points of 50% is a coin flip, and the report says so. The +/-
+  scores as independent, each spread around its projection by the +/- figure. Two players
+  in the same game can be linked by a named setting, which is zero because the
+  [backtest](#backtest) found no link between them. A call within 5 percentage points of
+  50% is a coin flip, and the report says so. The +/-
   figures hold the 6% that the [backtest](#backtest) of the 2025 and 2026 seasons fitted
   best. The confidence figures are estimates. The backtest checks them against past
   seasons on made-up leagues, counting only players who went on to play and using each
@@ -383,6 +385,7 @@ Start/sit calls: 1,190 graded
   Brier score: 0.169. A 50% guess on every call scores 0.250, and lower is better.
   Best-fitting spread: 0.82 times the spreads used, so the calls would have fitted best with every spread 18% narrower. The spreads used already hold the setting of 1.06, so the setting that fits these calls best is 0.87.
   Two players in the same game: 499 calls, stated 71.7%, right 78.6% (+6.9 ± 5.6, too cautious).
+  Link between two players in the same game: -0.02 ± 0.03 across 1,564 pairs who could meet in one call (teammates -0.11 and opponents +0.05). 0 is no link, and 1 is two scores that rise and fall as one. The calls use a link of 0.00 (SAME_GAME_LINK), which fits the pairs taken together but not the teammates and opponents alone, so one setting may not be enough for both.
 
 Projections against results, for players projected for 5 points or more
   Pos   Players  Projected  Scored   Bias  Typical miss  Average miss  Within 1  Within 2
@@ -402,8 +405,18 @@ Projections against results, for players projected for 5 points or more
   The backtest grades the spreads with that setting in them, so a best-fitting spread
   near 1.00 means the setting still fits. The same line gives the setting that would fit
   best, which is the figure to put in `SPREAD_SCALE` after a later run.
-- **Same game.** The confidence treats two players' scores as independent. Calls between
-  two players in the same game are scored apart from the rest, to show what that costs.
+- **Same game.** Two players in one game might score well or badly together, which
+  would make a call between them surer or less sure than their +/- figures say. The
+  confidence holds that as `SAME_GAME_LINK`, a named setting in
+  `src/sports_tools/lineup/confidence.py`: 0 treats the two scores as independent, and 1
+  as rising and falling as one. It is 0, because across the 2025 and 2026 seasons the
+  misses of two players in the same game had nothing in common. The backtest measures
+  the link from every two players in one game who could meet in a call, whichever teams
+  they were dealt to, and gives it for teammates and for opponents too. The measured link
+  is the figure to put in the setting after a later run. Calls between two players in the
+  same game are still scored apart from the rest, but they are few, and they change with
+  the teams dealt. When that line is outside its margin and the link is not, run it again
+  with more `--leagues` or another `--seed` before reading much into it.
 - **Projections against results.** Bias, the typical miss and how often a result fell
   inside one spread and two, by position, for players projected for `--min-points` or more.
 

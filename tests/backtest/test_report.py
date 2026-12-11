@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -11,12 +12,14 @@ from sports_tools.backtest.report import (
     difference,
     headline,
     join,
+    link_line,
     render_html,
     render_text,
     score_lines,
+    signed,
     spread_line,
 )
-from sports_tools.backtest.scores import Band
+from sports_tools.backtest.scores import Band, Link
 from sports_tools.sleeper.models import RosterSlots
 from tests.backtest.builders import call, graded
 
@@ -70,6 +73,11 @@ def test_build_report_scores_the_calls_and_the_projections() -> None:
     assert built.log_loss is not None
     assert built.calibration_gap is not None
     assert built.spread_scale is not None
+    # The back and the receiver are teammates who could meet at the flex, in both weeks.
+    assert built.link is not None
+    assert built.teammates == built.link
+    assert built.link.pairs == 2
+    assert built.opponents is None
     # The receiver projected for 3 points is below the smallest size counted.
     assert [(row.position, row.players) for row in built.accuracy] == [
         ("QB", 2),
@@ -111,6 +119,10 @@ def test_render_text() -> None:
         "(+34.5 ± 1.0, too cautious).\n"
         "  Two players in different games: 4 calls, stated 69.0%, right 50.0% "
         "(-19.0 ± 99.0, in line).\n"
+        "  Link between two players in the same game: -0.32 ± 0.00 across 2 pairs who could "
+        "meet in one call (teammates -0.32). 0 is no link, and 1 is two scores that rise "
+        "and fall as one. The calls use a link of 0.00 (SAME_GAME_LINK), and the setting "
+        "that fits these pairs best is -0.32.\n"
         "\n"
         "Projections against results, for players projected for 5 points or more\n"
         "  Pos   Players  Projected  Scored   Bias  Typical miss  Average miss  Within 1"
@@ -217,6 +229,104 @@ def test_spread_line_gives_the_setting_that_fits_best() -> None:
     )
 
 
+LINK_START = (
+    "Link between two players in the same game: +0.01 ± 0.02 across 1,500 pairs who could "
+    "meet in one call (teammates -0.03 and opponents +0.04). 0 is no link, and 1 is two "
+    "scores that rise and fall as one. The calls use a link of 0.00 (SAME_GAME_LINK)"
+)
+IN_LINE = Band(0.0, 1.0, 700, 0.62, 0.63, 0.03)
+TOO_CAUTIOUS = Band(0.0, 1.0, 700, 0.62, 0.67, 0.03)
+
+
+def linked(same_game: Band | None = IN_LINE, **links: Link | None) -> BacktestReport:
+    """A report whose pairs measured a link close to none, unless other links are given."""
+    measured: dict[str, Link | None] = {
+        "link": Link(1500, 0.012, 0.016),
+        "teammates": Link(700, -0.031, 0.02),
+        "opponents": Link(800, 0.04, 0.02),
+    }
+    return replace(report(), same_game=same_game, **(measured | links))
+
+
+def test_the_link_line_says_when_the_setting_fits() -> None:
+    assert link_line(linked()) == f"{LINK_START}, which fits these pairs."
+    assert link_line(linked(same_game=None)) == f"{LINK_START}, which fits these pairs."
+
+
+@pytest.mark.parametrize("same_game", [TOO_CAUTIOUS, Band(0.0, 1.0, 700, 0.62, 0.57, 0.03)])
+def test_the_link_line_says_when_the_link_is_not_why_same_game_calls_are_off(
+    same_game: Band,
+) -> None:
+    assert link_line(linked(same_game)) == (
+        f"{LINK_START}, which fits these pairs. So the link is not why the same-game calls "
+        "above are outside their margin. They are few and change with the teams dealt: try "
+        "more --leagues or another --seed before reading much into them."
+    )
+
+
+def test_the_link_line_names_the_setting_that_fits_best() -> None:
+    line = link_line(linked(TOO_CAUTIOUS, link=Link(1500, 0.152, 0.03)))
+
+    assert line is not None
+    assert line.startswith("Link between two players in the same game: +0.15 ± 0.03 across")
+    assert line.endswith(
+        "The calls use a link of 0.00 (SAME_GAME_LINK), and the setting that fits these "
+        "pairs best is +0.15."
+    )
+
+
+def test_the_link_line_is_measured_against_the_setting_in_use() -> None:
+    setup = replace(SETUP, applied_link=0.15)
+
+    built = linked(link=Link(1500, 0.152, 0.03), teammates=None, opponents=Link(800, 0.17, 0.03))
+    line = link_line(replace(built, setup=setup))
+
+    assert line is not None
+    assert "one call (opponents +0.17). 0 is no link" in line
+    assert line.endswith("The calls use a link of 0.15 (SAME_GAME_LINK), which fits these pairs.")
+
+
+def test_the_link_line_says_when_teammates_and_opponents_pull_apart() -> None:
+    line = link_line(linked(teammates=Link(700, -0.2, 0.03), opponents=Link(800, 0.21, 0.03)))
+
+    assert line is not None
+    assert "(teammates -0.20 and opponents +0.21)" in line
+    assert line.endswith(
+        "The calls use a link of 0.00 (SAME_GAME_LINK), which fits the pairs taken together "
+        "but not the teammates and opponents alone, so one setting may not be enough for both."
+    )
+    # A part that is only just off, inside the tolerance, is no reason to say so.
+    assert link_line(linked(teammates=Link(700, -0.045, 0.01))) == (
+        f"{LINK_START.replace('-0.03', '-0.04')}, which fits these pairs."
+    )
+
+
+def test_the_link_line_with_too_few_weeks_for_a_margin() -> None:
+    one_week = Link(1, 0.1, None)
+
+    assert link_line(linked(link=one_week, teammates=one_week, opponents=None)) == (
+        "Link between two players in the same game: +0.10 across 1 pair who could meet in "
+        "one call (teammates +0.10). 0 is no link, and 1 is two scores that rise and fall "
+        "as one. The calls use a link of 0.00 (SAME_GAME_LINK), and these are too few weeks "
+        "to say whether that fits."
+    )
+
+
+def test_there_is_no_link_line_without_a_pair_to_measure() -> None:
+    built = linked(link=None, teammates=None, opponents=None)
+
+    assert link_line(built) is None
+    assert not any(line.startswith("Link between") for line in score_lines(built))
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(0.004, "+0.00"), (-0.004, "+0.00"), (-0.028, "-0.03"), (0.3, "+0.30"), (0.0, "+0.00")],
+)
+def test_signed_never_shows_a_zero_below_zero(value: float, expected: str) -> None:
+    assert signed(value) == expected
+
+
 def test_the_chart_places_each_band_against_the_even_line() -> None:
     svg = chart(
         [
@@ -254,6 +364,7 @@ def test_render_html_is_one_page_that_loads_nothing() -> None:
     assert "<td>+34.5 ± 1.0</td><td>too cautious</td>" in page
     assert "<td>All calls</td><td>6</td>" in page
     assert "<li>Brier score: 0.252." in page
+    assert "<li>Link between two players in the same game: -0.32 ± 0.00 across 2 pairs" in page
     assert (
         "<h2>Projections against results, for players projected for 5 points or more</h2>" in page
     )
