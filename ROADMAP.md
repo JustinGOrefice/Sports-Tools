@@ -576,8 +576,9 @@ issue for each, and for the first to be built:
   ([#49](https://github.com/JustinGOrefice/Sports-Tools/issues/49)). It needs a search over a slate's props, which costs a credit for each
   market in each game.
 - **A fair chance for a line with one side**
-  ([#50](https://github.com/JustinGOrefice/Sports-Tools/issues/50)). Books show a player's alternate lines with the over alone, so there
-  is no under to take the margin from, and a milestone bet is usually on one of them.
+  ([#50](https://github.com/JustinGOrefice/Sports-Tools/issues/50)), built that day and described below. Books show a player's alternate
+  lines with the over alone, so there is no under to take the margin from, and a
+  milestone bet is usually on one of them.
 - **Futures** ([#51](https://github.com/JustinGOrefice/Sports-Tools/issues/51)). A profit boost on a futures bet, at both books. Only
   moneylines, spreads and totals are priced.
 - **Same-game parlays** ([#52](https://github.com/JustinGOrefice/Sports-Tools/issues/52)). Every parlay token also covers them. Legs from
@@ -611,7 +612,7 @@ The boosted price was built on 2026-12-11 as a kind of promotion, `boosted_price
 - It always shows what each book pays for the same bet without the boost. When no book
   prices both sides, it says so and gives the chance at which the boosted price breaks
   even beside the chances those prices imply, with the books' margins still in them.
-  That is as far as it goes until #50.
+  That was as far as it went until #50, which follows.
 - The web app's Promotions page shows the same lines. It counts the one game's read in
   the cost it shows before prices are read, and until the list of games is kept it
   counts a boosted price as one game. A list of games holds no price, so its age is no
@@ -625,7 +626,44 @@ with the over alone, and got what the books pay and where it breaks even. A pick
 spelled out in full and only a team is named by a part of its name. No price from that
 run is recorded here.
 
-The owner's `promos.toml` holds his own promotions since 2026-12-11.
+The owner's `promos.toml` holds his own promotions since 2026-12-11, and he ran `promos`
+from it that day: three tokens for a boost on a parlay, in boxing and mixed martial arts,
+in five soccer leagues and in the NFL, and a boosted price, for twelve credits. Each
+parlay's price, fair chance and expected value followed from its legs. By then no book
+priced both sides of the boosted price's line, where two had a few hours before, so it
+got no fair chance. That is the case #50 is for.
+
+The fair chance for a line with one side was built on 2026-12-11, in `odds/consensus.py`:
+
+- A book that shows a line with one side counts by an estimate. `one_sided_chance` finds
+  the nearest line the book prices in full for the same bet, in the same market or its
+  alternate, and takes the same share of the margin out of the one price: with the power
+  method the same exponent, which is what the consensus uses.
+- A boosted price counts each book once: by its full line when it shows one in any
+  market named, or else by the estimate, and not at all when it prices nothing in full
+  for the player. `FairChance` says how many of its books were estimates, and the report
+  says so with the figure below.
+- Two ways were named in the issue. A distribution fitted to a book's ladder of prices
+  was not built: the margin had to come out of the ladder first either way, and with
+  that done the estimate needs no curve.
+- It was checked with the code itself on real prices already kept, at no cost: one
+  game's player points, where 21 lines had the over alone at one book and both sides at
+  another. One book's estimate missed the other books' fair chance by 2.8 percentage
+  points on average and ran 1.0 high. The books' estimates averaged missed by 2.6 and ran
+  0.7 high, on 12 lines. Taking nothing out of the price missed by 4.3, all of it high.
+  Taking the same proportion out, in place of the same exponent, missed by 2.4, which
+  21 lines cannot tell from 2.8, so the consensus's own method was kept. Books that
+  price both sides differ from their own consensus by 0.9. So the estimate is some three
+  times rougher than a full line and a little kind to the over.
+- A book prices its alternate at its main line's number as it prices the main line: the
+  same price in 28 of 40 cases, and within a point of chance in the rest.
+
+Left out so far: one game is a small sample, and all but one of the 21 lines were a
+point from the book's main line. An estimate further out is less sure than the figure
+says, and nothing limits how far out one is made. It should be measured again on more
+games and other markets, which costs a credit for each market in each game. The search
+for the best prop under a profit boost (#49) still reads no props, and the smart bets
+still count a line only when books price both of its sides.
 
 ### Phase 6: Smart bets and tracking
 

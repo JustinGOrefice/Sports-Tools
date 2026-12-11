@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta, tzinfo
 
 from sports_tools.bets.bankroll import Standing
-from sports_tools.odds.consensus import TRUSTED_BOOKS
+from sports_tools.odds.consensus import TRUSTED_BOOKS, TYPICAL_ESTIMATE_MISS, FairChance
 from sports_tools.odds.maths import american_from_decimal
 from sports_tools.odds.models import DRAFTKINGS, FANDUEL, MONEYLINE, SPREADS, Usage
 from sports_tools.promos.models import (
@@ -251,7 +251,24 @@ def _leg_lines(leg: Leg, now: datetime) -> list[str]:
             f"      Only {books} price{'s' if chance.books == 1 else ''} this line, so its fair "
             "chance is a rough estimate, and so is the value worked out from it."
         )
+    if chance.estimated:
+        lines.append(f"      {_estimated(chance)}")
     return lines
+
+
+def _estimated(chance: FairChance) -> str:
+    """What to say of a fair chance that rests, in part or in whole, on lines with one side."""
+    if chance.estimated == chance.books:
+        who = "None of them prices both sides of it" if chance.books > 1 else "It prices one side"
+    elif chance.estimated == 1:
+        who = "1 of them prices one side of it"
+    else:
+        who = f"{chance.estimated} of them price one side of it"
+    return (
+        f"{who}, so the margin on the nearest line that book prices in full was taken out "
+        f"of its one price. Where that could be checked it was about {TYPICAL_ESTIMATE_MISS:g} "
+        "points out on average, and a little high."
+    )
 
 
 def _over_the_rules(

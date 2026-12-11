@@ -75,3 +75,13 @@ def _toml(value: Any) -> str:
     if isinstance(value, datetime):
         return value.isoformat()
     return str(value)
+
+
+def points(
+    player: str, line: float, over: float, under: float | None = None, key: str = "player_points"
+) -> Market:
+    """A player's points at one line, in American odds. Without `under` it has one side."""
+    sides = [Outcome("Over", price(over), line, player)]
+    if under is not None:
+        sides.append(Outcome("Under", price(under), line, player))
+    return Market(key, UPDATED, tuple(sides))

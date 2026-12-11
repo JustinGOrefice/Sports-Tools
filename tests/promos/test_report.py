@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from sports_tools.bets.bankroll import BankrollRules, standing
-from sports_tools.odds.models import Event, Market, Outcome, Usage
+from sports_tools.odds.models import BookOdds, Event, Market, Outcome, Usage
 from sports_tools.odds.the_odds_api import NFL
 from sports_tools.promos.models import AnyPromotion
 from sports_tools.promos.optimizer import Leg, recommend
@@ -22,7 +22,17 @@ from sports_tools.promos.report import (
     render_text,
     when,
 )
-from tests.promos.builders import KICKOFF, NOW, UPDATED, book, event, moneyline, promotion, total
+from tests.promos.builders import (
+    KICKOFF,
+    NOW,
+    UPDATED,
+    book,
+    event,
+    moneyline,
+    points,
+    promotion,
+    total,
+)
 
 EASTERN = ZoneInfo("America/New_York")
 LOCAL_NOW = NOW.astimezone(EASTERN)
@@ -452,6 +462,62 @@ def test_the_rule_that_binds_is_named() -> None:
     text = report(promotion("no_sweat", max_stake=100), rules=careful)
 
     assert "    This stake is over your bankroll rules: the loss limit allows $50.00." in text
+
+
+def boosted_report(*books: BookOdds) -> list[str]:
+    offer = promotion(
+        "boosted_price",
+        book="draftkings",
+        odds=130,
+        max_stake=10,
+        games=["Home"],
+        market=["player_points", "player_points_alternate"],
+        player="Scorer",
+        pick="Over",
+        point=24.5,
+        kickoff_to=KICKOFF,
+    )
+    return report(offer, slate=[event(*books)]).splitlines()
+
+
+def one_sided(key: str) -> BookOdds:
+    """A book with the over alone at 24.5, and both sides of the same player's 25.5."""
+    alternates = points("Star Scorer", 24.5, -150, None, "player_points_alternate")
+    return book(key, alternates, points("Star Scorer", 25.5, -130, -102))
+
+
+ESTIMATE = (
+    "so the margin on the nearest line that book prices in full was taken out of its one "
+    "price. Where that could be checked it was about 2.8 points out on average, and a "
+    "little high."
+)
+
+
+def test_a_fair_chance_that_rests_on_lines_with_one_side_says_so() -> None:
+    full = book("pinnacle", points("Star Scorer", 24.5, -140, 110))
+
+    alone = boosted_report(one_sided("fanduel"))
+    several = boosted_report(*(one_sided(key) for key in ("fanduel", "betmgm", "betrivers")))
+    one_of_four = boosted_report(
+        full, book("betmgm", points("Star Scorer", 24.5, -138, 112)), full, one_sided("fanduel")
+    )
+    two_of_five = boosted_report(
+        full,
+        book("betmgm", points("Star Scorer", 24.5, -138, 112)),
+        book("lowvig", points("Star Scorer", 24.5, -135, 115)),
+        one_sided("fanduel"),
+        one_sided("betrivers"),
+    )
+    none = boosted_report(full, book("betmgm", points("Star Scorer", 24.5, -138, 112)))
+
+    assert f"      It prices one side, {ESTIMATE}" in alone
+    # One book is few, and its one side is an estimate: both are said.
+    assert any(line.startswith("      Only 1 book prices this line") for line in alone)
+    assert f"      None of them prices both sides of it, {ESTIMATE}" in several
+    assert any(line.startswith("      Fair chance") and "from 3 books" in line for line in several)
+    assert f"      1 of them prices one side of it, {ESTIMATE}" in one_of_four
+    assert f"      2 of them price one side of it, {ESTIMATE}" in two_of_five
+    assert not any("one side" in line for line in none)
 
 
 def test_a_promotion_not_worth_using_says_so() -> None:

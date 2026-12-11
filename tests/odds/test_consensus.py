@@ -1,13 +1,18 @@
+import math
 from datetime import UTC, datetime
 
 import pytest
 
 from sports_tools.odds.consensus import (
     CONSENSUS_BOOKS,
+    BookChance,
     FairChance,
     Selection,
+    book_chance,
     fair_chances,
+    family,
     line,
+    one_sided_chance,
     opposite,
     selection,
 )
@@ -158,3 +163,72 @@ def test_a_line_a_book_shows_in_part_has_no_fair_chance() -> None:
     half = market("totals", Outcome("Over", 1.9, 44.5))
 
     assert fair_chances([event(BookOdds("fanduel", "FanDuel", (half,)))]) == {}
+
+
+def over(player: str, point: float, price: float) -> Outcome:
+    return Outcome("Over", price, point, player)
+
+
+def under(player: str, point: float, price: float) -> Outcome:
+    return Outcome("Under", price, point, player)
+
+
+def test_an_alternate_market_belongs_to_the_market_it_is_named_after() -> None:
+    assert family("player_points_alternate") == "player_points"
+    assert family("player_points") == "player_points"
+    assert family("h2h") == "h2h"
+
+
+def test_a_line_with_one_side_takes_the_margin_of_the_book_s_nearest_full_line() -> None:
+    alone = over("Scorer", 24.5, 1.65)
+    main = market("player_points", over("Scorer", 25.5, 1.8), under("Scorer", 25.5, 1.95))
+    far = market("player_points", over("Scorer", 31.5, 3.0), under("Scorer", 31.5, 1.3))
+    alternates = market("player_points_alternate", alone, over("Scorer", 28.5, 2.4))
+    book = BookOdds("fanduel", "FanDuel", (far, alternates, main))
+
+    power = one_sided_chance(book, alternates, alone, "power")
+    share = one_sided_chance(book, alternates, alone, "multiplicative")
+
+    # The line at 25.5 is the nearest in full, and its over holds 1/1.8 where 0.5200 is fair.
+    fair_power = fair_probabilities([1.8, 1.95], "power")[0]
+    fair_share = fair_probabilities([1.8, 1.95], "multiplicative")[0]
+    assert power == pytest.approx((1 / 1.65) ** (math.log(fair_power) / math.log(1 / 1.8)))
+    assert share == pytest.approx((1 / 1.65) * fair_share / (1 / 1.8))
+    # Either way the margin comes out of it, and it stays likelier than the line above it.
+    assert power is not None
+    assert share is not None
+    assert fair_power < power < 1 / 1.65
+    assert fair_share < share < 1 / 1.65
+
+
+def test_a_line_with_one_side_has_no_estimate_without_a_full_line_for_the_same_bet() -> None:
+    alone = over("Scorer", 24.5, 1.65)
+    alternates = market("player_points_alternate", alone)
+    another_player = market("player_points", over("Other", 25.5, 1.8), under("Other", 25.5, 1.95))
+    another_market = market("player_rebounds", over("Scorer", 8.5, 1.8), under("Scorer", 8.5, 1.95))
+    only_the_under = market("player_points", under("Scorer", 25.5, 1.95))
+
+    for other in (another_player, another_market, only_the_under):
+        book = BookOdds("fanduel", "FanDuel", (alternates, other))
+        assert one_sided_chance(book, alternates, alone) is None
+    # A bet with no line, such as a moneyline, has no nearest line to borrow from.
+    moneyline = market("h2h", HOME)
+    assert one_sided_chance(BookOdds("fanduel", "FanDuel", (moneyline,)), moneyline, HOME) is None
+
+
+def test_a_book_s_chance_is_its_full_line_s_or_else_an_estimate() -> None:
+    full = over("Scorer", 25.5, 1.8)
+    alone = over("Scorer", 24.5, 1.65)
+    main = market("player_points", full, under("Scorer", 25.5, 1.95))
+    alternates = market("player_points_alternate", alone)
+    book = BookOdds("fanduel", "FanDuel", (main, alternates))
+
+    assert book_chance(book, main, full) == BookChance(
+        fair_probabilities([1.8, 1.95], "power")[0], estimated=False
+    )
+    estimate = book_chance(book, alternates, alone)
+    assert estimate is not None
+    assert estimate.estimated
+    assert estimate.probability == pytest.approx(one_sided_chance(book, alternates, alone))
+    lonely = BookOdds("fanduel", "FanDuel", (alternates,))
+    assert book_chance(lonely, alternates, alone) is None
