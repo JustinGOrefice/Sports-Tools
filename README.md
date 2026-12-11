@@ -786,7 +786,7 @@ uv run pytest                 # fails below 80% coverage
 uv run pytest -m integration --no-cov   # the tests that call Sleeper, nflverse and The Odds API
 
 npm --prefix web ci           # once, and after web/package-lock.json changes
-npm --prefix web run lint     # eslint, with typescript-eslint's strict rules
+npm --prefix web run lint     # oxlint, with typescript-eslint's strict type-checked rules
 npm --prefix web run typecheck
 npm --prefix web test         # vitest
 npm --prefix web run build    # type check, then write web/dist
