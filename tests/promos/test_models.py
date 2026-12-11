@@ -133,6 +133,7 @@ def test_a_kickoff_that_is_not_a_day_or_a_time_is_a_problem() -> None:
 BOOSTED = (
     '[[promotion]]\nname = "A"\nbook = "draftkings"\nkind = "boosted_price"\nodds = 130\n'
     'max_stake = 25\ngames = ["Home"]\nmarket = "player_points"\npick = "Over"\n'
+    "expires = 2026-12-20\n"
 )
 
 
@@ -158,6 +159,7 @@ def test_a_boosted_price_names_its_bet() -> None:
         (('market = "player_points"', 'market = ["a", "a"]'), "a market is named twice"),
         (("odds = 130", "odds = 50"), "odds"),
         (("odds = 130", 'odds = 130\nsport = ["a", "b"]'), "so it names one sport"),
+        (("expires = 2026-12-20\n", ""), "needs the day of its game or its expiry"),
         (('pick = "Over"', 'pick = ""'), "pick"),
     ],
 )
@@ -168,7 +170,7 @@ def test_a_boosted_price_that_does_not_say_enough_is_a_problem(
         parse_promotions(BOOSTED.replace(*change))
 
 
-def test_a_boosted_price_is_on_the_first_of_its_team_s_games_still_to_kick_off() -> None:
+def test_a_boosted_price_is_on_the_first_of_its_team_s_games() -> None:
     (entry,) = parse_promotions(BOOSTED)
     (later,) = parse_promotions(BOOSTED + "kickoff_from = 2026-12-14\n")
     assert isinstance(entry, BoostedPrice)
@@ -181,12 +183,21 @@ def test_a_boosted_price_is_on_the_first_of_its_team_s_games_still_to_kick_off()
 
     listed = [game("third", 4), game("first", 0), game("other", 0, "Elsewhere"), game("second", 2)]
 
-    assert entry.its_game(listed, friday - timedelta(hours=1)) == listed[1]
-    # Once the first has tipped off, the bet can only be on the next.
-    assert entry.its_game(listed, friday) == listed[3]
-    assert later.its_game(listed, friday - timedelta(hours=1)) == listed[0]
-    assert entry.its_game(listed, friday + timedelta(days=9)) is None
-    assert entry.its_game([], friday) is None
+    first = entry.its_game(listed)
+    assert first == listed[1]
+    # A game in play is still the bet's game: the bet does not pass to the next one.
+    assert first is not None
+    assert first.started(friday + timedelta(hours=1))
+    assert later.its_game(listed) == listed[0]
+    assert entry.its_game([listed[2]]) is None
+    assert entry.its_game([]) is None
+
+
+def test_the_day_of_its_game_is_enough_without_an_expiry() -> None:
+    (entry,) = parse_promotions(BOOSTED.replace("expires = 2026-12-20", "kickoff_to = 2026-12-13"))
+
+    assert isinstance(entry, BoostedPrice)
+    assert entry.expires is None
 
 
 def test_a_promotion_says_which_games_are_its_own() -> None:

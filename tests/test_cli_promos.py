@@ -169,6 +169,7 @@ market = "player_pass_yds"
 player = "backer"
 pick = "over"
 point = 251.5
+expires = 2026-12-27
 """
 
 
@@ -192,7 +193,7 @@ def test_promos_value_a_boosted_price_from_its_one_game(
             "Passing boost: DraftKings boosted price: backer: over 251.5 (player_pass_yds) at "
             "+120, stake up to $20.00"
         ),
-        "  No expiry",
+        "  Expires Sun Dec 27, 11:59 PM EST",
         "  Limits: games with: Chiefs",
         "  The bet, at its boosted price:",
         "    Quinn Backer: Over 251.5 +120 at DraftKings",
@@ -228,6 +229,7 @@ max_stake = 20
 games = ["Chiefs"]
 market = "h2h"
 pick = "Cowboys"
+kickoff_to = 2026-12-13
 """
 
 
@@ -242,7 +244,9 @@ def test_a_boosted_price_on_a_market_already_read_makes_no_read_of_its_own(
     assert [request.partition("?")[0] for request in odds_api.requests] == [ODDS_PATH]
     out = capsys.readouterr().out
     boost = out[out.index("Underdog boost:") :].splitlines()
-    assert boost[3:6] == [
+    assert boost[1:6] == [
+        "  No expiry",
+        "  Limits: games with: Chiefs; games that kick off by Sun Dec 13",
         "  The bet, at its boosted price:",
         "    Dallas Cowboys moneyline +220 at FanDuel",
         "      Dallas Cowboys at Kansas City Chiefs, Sun Dec 13, 1:00 PM EST",
@@ -296,6 +300,51 @@ def test_a_boosted_price_reads_one_game_however_many_its_team_has_to_come(
     assert out.splitlines()[-1].startswith(
         "Prices come from The Odds API, which reported 499 credits left"
     )
+
+
+def test_a_boosted_price_stays_with_its_game_once_it_has_kicked_off(
+    odds_api: FakeOddsApi,
+    settings: Settings,
+    promos: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The team plays again a week on, and the token has not expired. The game in play is
+    # still listed. Reading next week's game would cost a credit and price the wrong game.
+    again = event_json(
+        "0000000000000000000000000000000c",
+        commence_time="2026-12-20T18:00:00Z",
+        away_team="Green Bay Packers",
+    )
+    odds_api.routes[EVENTS_PATH] = [again, *odds_api.routes[EVENTS_PATH]]
+    promos.write_text(BOOSTED, encoding="utf-8")
+    monkeypatch.setattr(cli, "current_time", lambda: NOW + timedelta(days=3))
+
+    assert main(["promos"], settings=settings, odds=odds_api.client()) == 0
+
+    assert [request.partition("?")[0] for request in odds_api.requests] == [EVENTS_PATH]
+    out = capsys.readouterr().out
+    assert "  The bet, at its boosted price:" not in out
+    assert "  No game that is still to kick off matches this promotion." in out
+
+
+def test_a_boosted_price_whose_game_is_in_play_says_so(
+    odds_api: FakeOddsApi,
+    settings: Settings,
+    promos: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The bonus bet has the sport read, and the game in play is in that read.
+    promos.write_text(BONUS_BET + BOOSTED_MONEYLINE, encoding="utf-8")
+    monkeypatch.setattr(cli, "current_time", lambda: NOW + timedelta(days=3))
+
+    assert main(["promos"], settings=settings, odds=odds_api.client()) == 0
+
+    assert [request.partition("?")[0] for request in odds_api.requests] == [ODDS_PATH]
+    out = capsys.readouterr().out
+    boost = out[out.index("Underdog boost:") :].splitlines()
+    assert boost[3] == "  Its game has kicked off, so the boosted price can no longer be taken."
 
 
 def test_two_boosted_prices_on_one_game_read_it_once(

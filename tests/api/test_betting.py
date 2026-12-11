@@ -309,6 +309,7 @@ market = ["player_pass_yds", "player_pass_yds_alternate"]
 player = "backer"
 pick = "over"
 point = 251.5
+kickoff_to = 2026-12-13
 """
 
 
@@ -358,6 +359,7 @@ def test_a_boosted_price_on_a_market_the_sport_is_read_for_adds_nothing_to_the_c
     moneyline = BOOSTED.replace(
         'market = ["player_pass_yds", "player_pass_yds_alternate"]', 'market = "h2h"'
     ).replace('player = "backer"\npick = "over"\npoint = 251.5', 'pick = "Cowboys"')
+    assert "player" not in moneyline
     write_promos(settings, PROMOS + moneyline)
 
     unread = client.get("/api/promos").json()

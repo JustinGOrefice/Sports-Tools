@@ -592,10 +592,14 @@ The boosted price was built on 2026-12-11 as a kind of promotion, `boosted_price
   market by The Odds API's key, the side, the line and, for a prop, the player, and gives
   the boosted odds and the most that can be staked.
 - Its game is found in the free list of the sport's games and read apart, at a credit for
-  each market named. A team's name fits every game it has still to play, so the game is
-  the first of them to kick off, as `bets add --game` takes a team's name, and a kickoff
-  window chooses a later one. No other game is read or priced. Two boosted prices on one
-  game share one read. The other kinds'
+  each market named. A team's name fits every game it has to play, so the game is the
+  first of them, as `bets add --game` takes a team's name, and a kickoff window chooses
+  a later one. No other game is read or priced. The promotion has to give the day of its
+  game or its own expiry, and a game in play is still its game, so the bet does not pass
+  to the team's next game: once its game has kicked off nothing is read, and the report
+  says so. Two boosted prices on one game share one read.
+- Part of a name can fit two players at one line, or both teams. Their prices are not
+  one bet's, so nothing is valued and the report names the bets the name fits. The other kinds'
   reads of a whole sport are as they were, and a market one of them already brings for
   the sport is not read again for the game: what the one-game read adds is joined to the
   game, so that no book's line is counted twice in the consensus.

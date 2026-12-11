@@ -559,8 +559,11 @@ Sunday bonus bet: FanDuel bonus bet of $25.00
   game, the market by The Odds API's key, the side, the line and, for a prop, the player.
   The tool reads that one game, at a credit for each market named, and sets the boosted
   price against the fair chance from the books that price both sides of the line. A
-  team's name fits every game it has still to play, so the game is the first of them to
-  kick off, and `kickoff_from` and `kickoff_to` choose a later one. It
+  team's name fits every game it has to play, so the game is the first of them, and the
+  promotion has to give the day of its game in `kickoff_to`, or its own `expires`: without
+  one, the bet would pass to the team's next game once this one is over. When the game
+  has kicked off, the report says so. Part of a name that fits two players, or both
+  teams, is not guessed at: the report names the bets it fits. It
   also shows what the books pay for the same bet without the boost, and the hedge when
   your other book prices the other side. When no book prices both sides, as with most
   alternate lines such as "25 points or more", it says so, and gives the chance at which

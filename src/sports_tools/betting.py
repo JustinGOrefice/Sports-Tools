@@ -73,7 +73,7 @@ def boosted_reads(
 
     A boosted price names its game, which is found in the list of the sport's games.
     Listing them is free. The one game is then read, at a credit for each market: the
-    first of the named team's games still to kick off, and no other.
+    first of the named team's games, unless it has kicked off, and no other.
 
     A market the sport-wide read already brings for that sport is left out, so a game is
     never read twice for it and no book's line is counted twice. A boosted price whose
@@ -89,8 +89,10 @@ def boosted_reads(
         markets = set(promotion.market_keys) - set(covered.get(sport, ()))
         if not markets:
             continue
-        game = promotion.its_game(source.events(sport), now)
-        if game is not None:
+        game = promotion.its_game(source.events(sport))
+        # A game that has kicked off has only in-play prices, and the bet can no longer
+        # be made. The team's next game is not this bet's game.
+        if game is not None and not game.started(now):
             wanted.setdefault((sport, game.event_id), set()).update(markets)
     return [
         GameRead(sport, event_id, tuple(sorted(markets)))

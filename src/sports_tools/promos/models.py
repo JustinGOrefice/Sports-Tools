@@ -343,16 +343,25 @@ class BoostedPrice(Promotion):
             raise ValueError('a boosted price needs its game: games = ["part of a team\'s name"]')
         if len(self.sports) > 1:
             raise ValueError("a boosted price is on one game, so it names one sport")
+        # A team's name fits its next game as well as this one. Without a day, the bet
+        # would pass to that game once this one is over and off the list.
+        if self.kickoff_to is None and self.expires is None:
+            raise ValueError(
+                "a boosted price needs the day of its game or its expiry: "
+                "kickoff_to = 2026-12-13, or expires"
+            )
         return self
 
-    def its_game(self, events: Iterable[Event], now: datetime) -> Event | None:
+    def its_game(self, events: Iterable[Event]) -> Event | None:
         """The one game the bet is on, among a sport's games. None when there is none.
 
-        A team's name fits every game it has still to play. The bet is on one of them: the
-        first to kick off, which is how `bets add --game` takes a team's name too. A
-        kickoff window chooses a later one.
+        A team's name fits every game it has to play. The bet is on one of them: the first
+        to kick off, which is how `bets add --game` takes a team's name too, and a kickoff
+        window chooses a later one. A game in play is still listed and still the bet's
+        game, so the caller asks whether it has started: the bet does not pass to the
+        team's next game when this one kicks off.
         """
-        games = [event for event in events if self.names(event) and not event.started(now)]
+        games = [event for event in events if self.names(event)]
         return min(games, key=lambda event: event.kickoff, default=None)
 
     @property

@@ -37,11 +37,13 @@ from sports_tools.promos.models import (
 )
 from sports_tools.promos.valuation import Position
 
-# What a boosted price is told when none of the sport's games still to come is its own.
+# What a boosted price is told when none of the sport's games is its own.
 NO_GAME = (
     "No game that is still to kick off matches this promotion. Check the team's name, the "
     "sport and the days it is for."
 )
+# When its game is in play.
+KICKED_OFF = "Its game has kicked off, so the boosted price can no longer be taken."
 # When the game is found and the books read do not show its bet at all.
 NOT_FOUND = (
     "None of the books read shows this bet. Check the game, the market, the side, the line "
@@ -144,10 +146,7 @@ def recommend(
             if not event.started(now) and promotion.names(event)
         ]
         if isinstance(promotion, BoostedPrice):
-            # The bet is on one game, however many of its team's games are listed.
-            game = promotion.its_game(games, now)
-            only = [] if game is None else [game]
-            recommendations.append(_boosted(promotion, only, fair_chances(only, method)))
+            recommendations.append(_boosted_game(promotion, events, now, method))
             continue
         chances = fair_chances(games, method)
         legs = _legs(promotion, games, chances)
@@ -232,6 +231,15 @@ def _best_single(
     return Recommendation(promotion, unhedged, hedged)
 
 
+# What a boosted price is told beside the bets that fit a name given in part.
+AMBIGUOUS = "Give enough of the name to tell them apart."
+
+
+def _named(outcome: Outcome) -> str:
+    """Whose bet an outcome is: the player and the side, or the team."""
+    return f"{outcome.description}: {outcome.name}" if outcome.description else outcome.name
+
+
 # The sides a market spells out. A team is named by any part of its name.
 _SIDES = frozenset({"over", "under", "yes", "no"})
 
@@ -312,15 +320,37 @@ def _break_even(promotion: BoostedPrice, quotes: Sequence[_Quote]) -> str:
     )
 
 
+def _boosted_game(
+    promotion: BoostedPrice,
+    events: Mapping[str, Sequence[Event]],
+    now: datetime,
+    method: MarginMethod,
+) -> Recommendation:
+    """A boosted price on its one game, however many of its team's games are listed."""
+    game = promotion.its_game(
+        [event for sport in promotion.sports for event in events.get(sport, ())]
+    )
+    if game is None:
+        return Recommendation(promotion, remarks=(NO_GAME,))
+    if game.started(now):
+        return Recommendation(promotion, remarks=(KICKED_OFF,))
+    return _boosted(promotion, game, fair_chances([game], method))
+
+
 def _boosted(
-    promotion: BoostedPrice, games: Sequence[Event], chances: Mapping[Selection, FairChance]
+    promotion: BoostedPrice, game: Event, chances: Mapping[Selection, FairChance]
 ) -> Recommendation:
     """The promotion's own bet at its own price, against the books' fair chance for it."""
-    if not games:
-        return Recommendation(promotion, remarks=(NO_GAME,))
-    quotes = _quotes(promotion, games)
+    quotes = _quotes(promotion, [game])
     if not quotes:
         return Recommendation(promotion, remarks=(NOT_FOUND,))
+    # Part of a name can fit two players, or both teams. Their prices are not one bet's.
+    fits = sorted({_named(quote.outcome) for quote in quotes})
+    if len(fits) > 1:
+        return Recommendation(
+            promotion,
+            remarks=(f"More than one bet fits what was entered: {', '.join(fits)}. {AMBIGUOUS}",),
+        )
     elsewhere = _elsewhere(promotion, quotes)
     priced = [
         (chances[key], quote)

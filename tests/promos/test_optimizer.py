@@ -695,6 +695,7 @@ def boosted(**settings: object) -> AnyPromotion:
         "player": "Scorer",
         "pick": "Over",
         "point": 29.5,
+        "expires": NOW + timedelta(days=30),
     }
     # A setting given as None is left out of the file, as a bet on a team has no player.
     entered = {key: value for key, value in (values | settings).items() if value is not None}
@@ -834,6 +835,59 @@ def test_a_boosted_price_is_valued_on_one_game_when_its_team_has_several_to_come
     assert later.hedged.hedge_leg.event.event_id == "game-2"
     assert later.remarks == (
         "Without the boost, the books read pay: Draftkings -160, Fanduel -150.",
+    )
+
+
+def test_a_boosted_price_does_not_pass_to_the_next_game_once_its_own_has_kicked_off() -> None:
+    tonight = event(book("draftkings", points("Star Scorer", 29.5, -120, -106)))
+    next_week = event(
+        book("draftkings", points("Star Scorer", 29.5, -160, 130)),
+        event_id="game-2",
+        kickoff=KICKOFF + timedelta(days=7),
+    )
+    in_play = KICKOFF + timedelta(hours=1)
+
+    (found,) = recommend([boosted()], {NFL: [next_week, tonight]}, in_play)
+
+    # The same player and the same line are priced for next week, and are not this bet.
+    assert (found.unhedged, found.hedged) == (None, None)
+    assert found.remarks == (optimizer.KICKED_OFF,)
+
+
+def test_part_of_a_name_that_fits_two_players_is_not_valued() -> None:
+    game = event(
+        book(
+            "draftkings",
+            points("Jay Brown", 29.5, -120, -106),
+            points("Kay Brown", 29.5, 150, -190),
+        ),
+        book("fanduel", points("Kay Brown", 29.5, 145, -180)),
+    )
+
+    both = one(boosted(player="Brown"), [game])
+    one_of_them = one(boosted(player="jay brown"), [game])
+
+    assert (both.unhedged, both.hedged) == (None, None)
+    assert both.remarks == (
+        "More than one bet fits what was entered: Jay Brown: Over, Kay Brown: Over. "
+        "Give enough of the name to tell them apart.",
+    )
+    leg = only_leg(one_of_them)
+    assert leg.outcome.description == "Jay Brown"
+    assert one_of_them.remarks == ("Without the boost, the books read pay: Draftkings -120.",)
+    # The other player's under at the other book is no hedge for this one.
+    assert one_of_them.hedged is None
+
+
+def test_part_of_a_name_that_fits_both_teams_is_not_valued() -> None:
+    game = event(book("fanduel", moneyline(-150, 125)), book("draftkings", moneyline(-145, 120)))
+
+    found = one(boosted(market="h2h", pick="team", point=None, player=None), [game])
+
+    assert found.unhedged is None
+    assert found.remarks == (
+        "More than one bet fits what was entered: Away Team, Home Team. "
+        "Give enough of the name to tell them apart.",
     )
 
 
