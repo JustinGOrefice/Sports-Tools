@@ -222,7 +222,12 @@ Built on 2026-12-10, in `src/sports_tools/lineup/`:
   the same report as one HTML page that loads nothing, so it opens from a file on a phone.
 - The optimizer treats the lineup as an assignment problem and solves it exactly, so a
   flex or superflex slot never takes a player who is worth more in another slot. Lineups
-  worth the same are settled in favour of the one already set.
+  worth the same are settled in favour of the one that keeps the most current starters
+  starting, and then the one that leaves the most of them in their slots.
+- A change is a player coming into the lineup or going out of it. A starter who stays in
+  it is never a change, whichever slot he ends up in. When the player coming in only
+  fits a slot another starter holds, that starter's move is listed under the change it
+  makes room for, in the reports and in the web app.
 - The confidence in a call is the probability that the starter outscores the best
   alternative: the player who would come into the lineup if the starter were taken out,
   which is not always a player of the same position. Both scores are treated as normal,

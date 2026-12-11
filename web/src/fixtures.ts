@@ -66,7 +66,12 @@ export const lineupPage: LineupPage = {
     recommended_points: 66.6,
     gain: 5.6,
     summary: "Projected points: 61.0 now, 66.6 with these changes (+5.6).",
-    changes: ["Start Flex Option (WR, GB) [Questionable] at FLEX, which is empty now (+5.6)"],
+    changes: [
+      {
+        text: "Start Flex Option (WR, GB) [Questionable] at FLEX, which is empty now (+5.6)",
+        room: [],
+      },
+    ],
     calls: [
       {
         slot: "QB",

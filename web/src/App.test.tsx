@@ -162,6 +162,35 @@ describe("a league's lineup", () => {
     expect(kicker?.textContent).toContain("Nobody available");
   });
 
+  it("puts a starter who only changes slot under the change he makes room for", async () => {
+    const { lineup } = lineupPage;
+    if (lineup === null) throw new Error("the fixture has a lineup");
+    const [quarterback, flex] = lineup.calls;
+    if (quarterback === undefined || flex === undefined) throw new Error("the fixture has calls");
+    const room = "To make room, move Quinn Backer from SUPER_FLEX to QB. He starts either way.";
+    const moved = {
+      ...lineup,
+      changes: [{ text: "Start Flex Option (WR, GB) at SUPER_FLEX (+5.6)", room: [room] }],
+      // The quarterback starts either way, so only the player coming in is marked as new.
+      calls: [{ ...quarterback, reasons: ["Already in your lineup at SUPER_FLEX."] }, flex],
+    };
+    serve({ [`/api/leagues/${LEAGUE}/lineup`]: { ...lineupPage, lineup: moved } });
+
+    open(links.lineup(LEAGUE));
+
+    const step = await screen.findByText(room);
+    expect(step.className).toBe("soft");
+    expect(step.parentElement?.textContent).toContain("Start Flex Option (WR, GB) at SUPER_FLEX");
+    const section = screen.getByRole("heading", { name: "Recommended lineup" }).parentElement;
+    if (section === null) throw new Error("the lineup has a section");
+    const cards = within(section)
+      .getAllByRole("listitem")
+      .filter((item) => item.className.startsWith("card"));
+    expect(cards.map((card) => card.className)).toEqual(["card", "card changed"]);
+    expect(cards[0]?.textContent).toContain("Already in your lineup at SUPER_FLEX.");
+    expect(cards[0]?.textContent).not.toContain("New");
+  });
+
   it("shows the bench and why each player sits", async () => {
     serve({ [`/api/leagues/${LEAGUE}/lineup`]: lineupPage });
 

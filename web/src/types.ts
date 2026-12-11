@@ -37,12 +37,18 @@ export interface BenchCall {
   reasons: string[];
 }
 
+export interface Change {
+  text: string;
+  // Starters who change slot to make room for it. They start either way.
+  room: string[];
+}
+
 export interface Lineup {
   current_points: number;
   recommended_points: number;
   gain: number;
   summary: string;
-  changes: string[];
+  changes: Change[];
   calls: Call[];
   bench: BenchCall[];
 }

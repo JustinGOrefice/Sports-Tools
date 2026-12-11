@@ -129,6 +129,13 @@ committed or posted anywhere.
   seasons on made-up leagues, counting only players who went on to play and using each
   game's betting line as it stood near kickoff. It does not check them on your own
   rosters, and it does not check the waiver percentages or bids at all.
+- A change is a player coming into your lineup or going out of it. A player who starts
+  now and still starts is never listed as a change or marked `NEW`, whichever slot he is
+  in, and the lineup keeps your starters in the slots they are in wherever it can. When
+  the player coming in only fits a slot another starter holds, that starter has to move.
+  The move is listed under the change it makes room for, as
+  `To make room, move Third Back from FLEX to RB. He starts either way.`
+- A starter is never swapped for a bench player projected for the same points.
 - Under each call are the main reasons for it: the gap to the alternative, who a new
   starter replaces and why, and anything to check, such as an injury status or a
   projection that rests on only a few games.
