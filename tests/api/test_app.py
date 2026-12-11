@@ -97,6 +97,34 @@ def test_overview_counts_the_changes_to_make(recorder: Recorder, client: TestCli
     assert "with these changes" in team["summary"]
 
 
+def test_a_starter_who_only_changes_slot_is_not_counted_as_a_change(
+    recorder: Recorder, client: TestClient
+) -> None:
+    # The quarterback slot is empty and the only passer starts at superflex. The receiver
+    # on the bench fits the superflex and not the empty slot, so the passer moves up.
+    roster = recorder.sleeper.routes[f"/league/{LEAGUE_ID}/rosters"][0]
+    roster["starters"] = ["0", "102", "103", "106", "105"]
+    roster["players"] = ["102", "103", "105", "106", "108"]
+
+    lineup = client.get(LINEUP).json()["lineup"]
+    team = client.get("/api/overview").json()["teams"][0]
+
+    (change,) = lineup["changes"]
+    assert change["text"].startswith(
+        "Start Flex Option (WR, GB) [Questionable] at SUPER_FLEX, with nobody going out"
+    )
+    assert change["room"] == [
+        "To make room, move Sam Signal from SUPER_FLEX to QB. He starts either way."
+    ]
+    passer, newcomer = lineup["calls"][0], lineup["calls"][4]
+    assert (passer["player"]["name"], passer["changed"]) == ("Sam Signal", False)
+    assert passer["reasons"][0] == (
+        "Already in your lineup at SUPER_FLEX. He moves here to make room for Flex Option."
+    )
+    assert (newcomer["player"]["name"], newcomer["changed"]) == ("Flex Option", True)
+    assert team["changes"] == 1
+
+
 def test_lineup_gives_each_call_with_its_confidence(client: TestClient) -> None:
     body = client.get(LINEUP).json()
 
@@ -128,8 +156,9 @@ def test_lineup_lists_the_changes_in_words(recorder: Recorder, client: TestClien
 
     lineup = client.get(LINEUP).json()["lineup"]
 
-    assert len(lineup["changes"]) == 1
-    assert lineup["changes"][0].startswith("Start Flex Option (WR, GB) [Questionable] at FLEX")
+    (change,) = lineup["changes"]
+    assert change["text"].startswith("Start Flex Option (WR, GB) [Questionable] at FLEX")
+    assert change["room"] == []
     flex = lineup["calls"][3]
     assert flex["changed"]
     assert flex["was"] is None

@@ -9,7 +9,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict
 
 from sports_tools.lineup import report as lineup_report
-from sports_tools.lineup.advice import Advice, BenchCall, Call, Change, Move, Status
+from sports_tools.lineup.advice import Advice, BenchCall, Call, Change, Status
 from sports_tools.lineup.report import Report, TeamAdvice
 from sports_tools.projections.nflverse import ATTRIBUTION
 from sports_tools.projections.outlook import PlayerOutlook
@@ -63,13 +63,21 @@ class BenchOut(Schema):
     reasons: list[str]
 
 
+class ChangeOut(Schema):
+    # Who to start and who to sit, in words.
+    text: str
+    # The starters who change slot to make room for it, in words and in the order to make
+    # the moves in. They start either way, so none of them is a change.
+    room: list[str]
+
+
 class LineupOut(Schema):
     current_points: float
     recommended_points: float
     gain: float
     summary: str
-    # What to change in Sleeper, in words: who to start, who to sit, who changes slot.
-    changes: list[str]
+    # What to change in Sleeper: who comes into the lineup and who goes out of it.
+    changes: list[ChangeOut]
     calls: list[CallOut]
     bench: list[BenchOut]
 
@@ -199,11 +207,11 @@ def bench_out(call: BenchCall) -> BenchOut:
     )
 
 
-def _steps(changes: tuple[Change, ...], moves: tuple[Move, ...]) -> list[str]:
-    return [
-        *(lineup_report.describe_change(change) for change in changes),
-        *(lineup_report.describe_move(move) for move in moves),
-    ]
+def change_out(change: Change) -> ChangeOut:
+    return ChangeOut(
+        text=lineup_report.describe_change(change),
+        room=[lineup_report.describe_move(move) for move in change.moves],
+    )
 
 
 def lineup_out(advice: Advice | None) -> LineupOut | None:
@@ -214,7 +222,7 @@ def lineup_out(advice: Advice | None) -> LineupOut | None:
         recommended_points=advice.recommended_points,
         gain=advice.gain,
         summary=lineup_report.summary(advice),
-        changes=_steps(advice.changes, advice.moves),
+        changes=[change_out(change) for change in advice.changes],
         calls=[call_out(call) for call in advice.calls],
         bench=[bench_out(call) for call in advice.bench],
     )

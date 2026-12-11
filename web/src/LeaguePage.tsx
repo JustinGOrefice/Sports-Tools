@@ -48,7 +48,15 @@ function LineupSection({ lineup }: { lineup: Lineup }) {
           <h2>Changes from your current lineup</h2>
           <ul>
             {lineup.changes.map((change) => (
-              <li key={change}>{change}</li>
+              <li key={change.text}>
+                {change.text}
+                {change.room.map((step) => (
+                  // A starter changing slot to make room. He starts either way.
+                  <div key={step} className="soft">
+                    {step}
+                  </div>
+                ))}
+              </li>
             ))}
           </ul>
           <p className="soft">The tool cannot change your lineup. Make these in Sleeper.</p>
