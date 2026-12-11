@@ -94,7 +94,7 @@ Every start/sit call carries a percentage, so it needs a definition that can be 
 - The confidence in "start A over B" is the probability that A outscores B that week. A call
   near 50% is a coin flip and the tool says so.
 - In version 1 the spread comes from how wrong past projections have been, by position and
-  projection size.
+  projection size, times a setting that the Phase 7 backtest fits. The setting is 1.06.
 - Phase 7 measures calibration against past seasons: of all the calls labelled 70%, about 70%
   should have been right. Until then the percentages are estimates that have not been checked.
 
@@ -486,10 +486,20 @@ it:
 
 Left out so far: the results in the web app, which waits for Phase 4; the in-house model;
 injuries and late scratches, because nflverse's results only list who played; and the
-owner's real rosters. The best-fitting spread is reported and not applied, and the note
-in the start/sit report that its figures are unchecked stays until the owner has read a
-run. Each replayed game uses the betting line as it stood near kickoff, where the weekly
-commands see an earlier one.
+owner's real rosters. Each replayed game uses the betting line as it stood near kickoff,
+where the weekly commands see an earlier one.
+
+The owner ran it on 2026-12-10 over the 2025 and 2026 seasons. The calls fitted best with
+every spread 6% wider, and the owner asked for that to be applied:
+
+- `SPREAD_SCALE` in `src/sports_tools/projections/spread.py` is 1.06. Every spread is the
+  typical past miss times that setting, so the +/- figures and the confidence in the
+  weekly commands hold it.
+- The backtest grades the spreads with the setting in them. Its best-fitting spread is
+  measured against the applied one, and the same line names the setting that would fit
+  best, which is the figure to put in `SPREAD_SCALE` after a later run.
+- The notes in the reports that their figures have not been checked are left as they
+  were. The finding about two players in the same game is not acted on.
 
 ## Suggested order against the calendar
 

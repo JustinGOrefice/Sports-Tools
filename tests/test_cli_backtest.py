@@ -65,14 +65,20 @@ def test_backtest_replays_the_latest_season_and_the_one_before(
         "Made-up leagues: 5 a week, each of 2 teams starting QB, RB, RB, WR, WR, TE, FLEX, K "
         "with a bench of 6 (seed 1)."
     )
-    assert lines[:4] == [
+    spreads = (
+        "Spreads: the typical past miss times 1.06, the setting the weekly commands use "
+        "(SPREAD_SCALE)."
+    )
+    assert lines[:5] == [
         "Backtest of the projections and the start/sit confidence",
         "Seasons 2025 and 2026: 12 finished weeks replayed, 336 projections graded.",
         "Scoring: standard, with 0.5 points for each reception.",
         leagues,
+        spreads,
     ]
-    assert lines[5].startswith("Start/sit calls: ")
-    assert lines[5].endswith(" graded")
+    assert lines[6].startswith("Start/sit calls: ")
+    assert lines[6].endswith(" graded")
+    assert "The spreads used already hold the setting of 1.06" in captured.out
     assert "  All calls " in captured.out
     assert "  Brier score: " in captured.out
     assert "Projections against results, for players projected for 5 points or more" in captured.out

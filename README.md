@@ -66,8 +66,9 @@ Synthetic League (2026), week 15: Synthetic Squad
   betting lines expect from his team. It does not know about injuries, snap counts or the
   opposing defence, so it is slow to notice a change in a player's role.
 - **+/-** is one standard deviation: how far past projections of that size, for that
-  position, missed under the same scoring. It is measured by projecting each earlier week
-  from only what was known before it.
+  position, missed under the same scoring, made 6% wider. The miss is measured by
+  projecting each earlier week from only what was known before it, and the 6% is the
+  setting that the [backtest](#backtest) fitted best.
 - **Games** is how many past games the projection rests on.
 
 These figures have not been checked for calibration yet, so treat them as estimates.
@@ -116,8 +117,9 @@ committed or posted anywhere.
 - **Confidence** is the probability that the starter outscores the best alternative, which
   is the player who would come into the lineup if the starter sat. It treats the two
   scores as independent, each spread around its projection by the +/- figure. A call
-  within 5 percentage points of 50% is a coin flip, and the report says so. These figures
-  have not been checked against results yet.
+  within 5 percentage points of 50% is a coin flip, and the report says so. The +/-
+  figures hold the 6% that the [backtest](#backtest) of the 2025 and 2026 seasons fitted
+  best. The confidence figures are still estimates.
 - Under each call are the main reasons for it: the gap to the alternative, who a new
   starter replaces and why, and anything to check, such as an injury status or a
   projection that rests on only a few games.
@@ -363,20 +365,21 @@ Backtest of the projections and the start/sit confidence
 Season 2026: 17 finished weeks replayed, 476 projections graded.
 Scoring: standard, with 0.5 points for each reception.
 Made-up leagues: 5 a week, each of 2 teams starting QB, RB, RB, WR, WR, TE, FLEX, K with a bench of 6 (seed 1).
+Spreads: the typical past miss times 1.06, the setting the weekly commands use (SPREAD_SCALE).
 
 Start/sit calls: 1,190 graded
   Stated          Calls   Average    Right   Difference      Verdict
-  60% to 70%        327     65.5%    71.6%   +6.1 ± 5.4      too cautious
-  80% to 90%        243     84.3%    88.9%   +4.6 ± 4.9      in line
-  All calls       1,190     72.5%    78.9%   +6.4 ± 3.6      too cautious
+  60% to 70%        361     65.6%    74.0%   +8.4 ± 6.4      too cautious
+  80% to 90%        227     84.1%    88.5%   +4.5 ± 4.8      in line
+  All calls       1,190     71.5%    78.9%   +7.4 ± 3.6      too cautious
 
-  Brier score: 0.168. A 50% guess on every call scores 0.250, and lower is better.
-  Best-fitting spread: 0.87 times the spreads used, so the calls would have fitted best with every spread 13% narrower.
-  Two players in the same game: 499 calls, stated 72.7%, right 78.6% (+5.9 ± 5.6, too cautious).
+  Brier score: 0.169. A 50% guess on every call scores 0.250, and lower is better.
+  Best-fitting spread: 0.82 times the spreads used, so the calls would have fitted best with every spread 18% narrower. The spreads used already hold the setting of 1.06, so the setting that fits these calls best is 0.87.
+  Two players in the same game: 499 calls, stated 71.7%, right 78.6% (+6.9 ± 5.6, too cautious).
 
 Projections against results, for players projected for 5 points or more
   Pos   Players  Projected  Scored   Bias  Typical miss  Average miss  Within 1  Within 2
-  RB        136       12.2    12.3   +0.1           4.4           3.7       60%       98%
+  RB        136       12.2    12.3   +0.1           4.4           3.7       62%       99%
 ```
 
 - **Stated against right.** The calls are grouped by the confidence they stated. If the
@@ -385,7 +388,13 @@ Projections against results, for players projected for 5 points or more
   the verdict says whether the difference is outside it.
 - **Scores.** The Brier score and the log loss put one number on all the calls, to compare
   one projection model with another. The best-fitting spread is the one multiplier on
-  every +/- figure that would have made the calls fit best. It is reported, not applied.
+  every +/- figure that would have made the calls fit best.
+- **The spread setting.** Every +/- figure is the typical past miss times `SPREAD_SCALE`,
+  a named setting in `src/sports_tools/projections/spread.py`. It is 1.06, because a run
+  over the 2025 and 2026 seasons on 2026-12-10 fitted best with every spread 6% wider.
+  The backtest grades the spreads with that setting in them, so a best-fitting spread
+  near 1.00 means the setting still fits. The same line gives the setting that would fit
+  best, which is the figure to put in `SPREAD_SCALE` after a later run.
 - **Same game.** The confidence treats two players' scores as independent. Calls between
   two players in the same game are scored apart from the rest, to show what that costs.
 - **Projections against results.** Bias, the typical miss and how often a result fell

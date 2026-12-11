@@ -87,6 +87,8 @@ def test_render_text() -> None:
         "Scoring: standard, with 0.5 points for each reception.\n"
         "Made-up leagues: 5 a week, each of 12 teams starting QB, RB, FLEX with a bench of 2 "
         "(seed 1).\n"
+        "Spreads: the typical past miss times 1.06, the setting the weekly commands use "
+        "(SPREAD_SCALE).\n"
         "\n"
         "Start/sit calls: 6 graded\n"
         "  Stated          Calls   Average    Right   Difference      Verdict\n"
@@ -101,7 +103,8 @@ def test_render_text() -> None:
         "  Log loss: 0.731. A 50% guess scores 0.693.\n"
         "  Average gap between stated and right across the bands: 24.2 points.\n"
         "  Best-fitting spread: 0.66 times the spreads used, so the calls would have fitted "
-        "best with every spread 34% narrower.\n"
+        "best with every spread 34% narrower. The spreads used already hold the setting of "
+        "1.06, so the setting that fits these calls best is 0.70.\n"
     )
     assert (
         "  Two players in the same game: 2 calls, stated 65.5%, right 100.0% "
@@ -193,8 +196,24 @@ def test_headline(right: float, margin: float | None, ending: str) -> None:
     ],
 )
 def test_spread_line(scale: float, ending: str) -> None:
-    assert (
-        spread_line(scale) == f"Best-fitting spread: {scale:.2f} times the spreads used, {ending}"
+    assert spread_line(scale, 1.0) == (
+        f"Best-fitting spread: {scale:.2f} times the spreads used, {ending} "
+        "The spreads used already hold the setting of 1.00, so the setting that fits these "
+        f"calls best is {scale:.2f}."
+    )
+
+
+def test_spread_line_gives_the_setting_that_fits_best() -> None:
+    # The fit is measured against spreads that already hold the setting, so the setting
+    # that fits best is the two multiplied.
+    assert spread_line(1.0).endswith(
+        "The spreads used already hold the setting of 1.06, so the setting that fits these "
+        "calls best is 1.06."
+    )
+    assert spread_line(1.1, 1.06).endswith("calls best is 1.17.")
+    assert spread_line(0.9, 1.2).endswith(
+        "The spreads used already hold the setting of 1.20, so the setting that fits these "
+        "calls best is 1.08."
     )
 
 

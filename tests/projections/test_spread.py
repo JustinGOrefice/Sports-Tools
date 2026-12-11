@@ -7,6 +7,7 @@ from sports_tools.projections.models import Dataset, Schedule
 from sports_tools.projections.spread import (
     DEFAULT_SPREAD,
     MIN_SAMPLES,
+    SPREAD_SCALE,
     Sample,
     SpreadModel,
     backtest,
@@ -30,7 +31,7 @@ def test_the_spread_is_the_root_mean_square_miss() -> None:
     model = SpreadModel(history)
 
     assert model.samples == MIN_SAMPLES
-    assert model.spread("WR", 8.0) == pytest.approx(math.sqrt((9 + 16) / 2))
+    assert model.typical_miss("WR", 8.0) == pytest.approx(math.sqrt((9 + 16) / 2))
 
 
 def test_the_spread_depends_on_position_and_projection_size() -> None:
@@ -42,9 +43,9 @@ def test_the_spread_depends_on_position_and_projection_size() -> None:
         ]
     )
 
-    assert model.spread("WR", 4.9) == pytest.approx(2.0)
-    assert model.spread("WR", 10.0) == pytest.approx(6.0)
-    assert model.spread("QB", 14.9) == pytest.approx(9.0)
+    assert model.typical_miss("WR", 4.9) == pytest.approx(2.0)
+    assert model.typical_miss("WR", 10.0) == pytest.approx(6.0)
+    assert model.typical_miss("QB", 14.9) == pytest.approx(9.0)
 
 
 def test_a_thin_group_borrows_from_the_nearest_group_of_its_position() -> None:
@@ -57,9 +58,9 @@ def test_a_thin_group_borrows_from_the_nearest_group_of_its_position() -> None:
     )
 
     # 25 points is nearest the 15 to 20 group, and 12 is as near the small group as the large.
-    assert model.spread("WR", 25.0) == pytest.approx(8.0)
-    assert model.spread("WR", 8.0) == pytest.approx(2.0)
-    assert model.spread("WR", 12.0) == pytest.approx(8.0)
+    assert model.typical_miss("WR", 25.0) == pytest.approx(8.0)
+    assert model.typical_miss("WR", 8.0) == pytest.approx(2.0)
+    assert model.typical_miss("WR", 12.0) == pytest.approx(8.0)
 
 
 def test_a_thin_position_uses_its_own_history_then_everyone_s() -> None:
@@ -69,14 +70,35 @@ def test_a_thin_position_uses_its_own_history_then_everyone_s() -> None:
     model = SpreadModel([*spread_out, *samples("WR", 8.0, 3.0)])
 
     # No tight-end group has enough history, but the position as a whole does.
-    assert model.spread("TE", 8.0) == pytest.approx(5.0)
+    assert model.typical_miss("TE", 8.0) == pytest.approx(5.0)
     # Kickers have no history at all, so they get the typical miss across every position.
-    assert model.spread("K", 8.0) == pytest.approx(math.sqrt((30 * 25 + 30 * 9) / 60))
+    assert model.typical_miss("K", 8.0) == pytest.approx(math.sqrt((30 * 25 + 30 * 9) / 60))
 
 
 def test_the_default_spread_when_there_is_too_little_history() -> None:
-    assert SpreadModel([]).spread("WR", 10.0) == DEFAULT_SPREAD
-    assert SpreadModel(samples("WR", 10.0, 2.0, count=5)).spread("QB", 10.0) == DEFAULT_SPREAD
+    assert SpreadModel([]).typical_miss("WR", 10.0) == DEFAULT_SPREAD
+    assert SpreadModel(samples("WR", 10.0, 2.0, count=5)).typical_miss("QB", 10.0) == DEFAULT_SPREAD
+
+
+def test_every_spread_is_the_typical_miss_widened_by_the_setting() -> None:
+    # The backtest of the 2025 and 2026 seasons fitted best with every spread 6% wider.
+    assert SPREAD_SCALE == 1.06
+    model = SpreadModel([*samples("WR", 3.0, 2.0), *samples("QB", 12.0, 9.0)])
+
+    assert model.scale == SPREAD_SCALE
+    assert model.spread("WR", 3.0) == pytest.approx(2.0 * 1.06)
+    assert model.spread("QB", 12.0) == pytest.approx(9.0 * 1.06)
+    # A position with no history of its own, and a model with none at all, are widened too.
+    assert model.spread("K", 8.0) == pytest.approx(SPREAD_SCALE * model.typical_miss("K", 8.0))
+    assert SpreadModel([]).spread("WR", 10.0) == pytest.approx(SPREAD_SCALE * DEFAULT_SPREAD)
+
+
+def test_a_spread_model_can_be_given_another_scale() -> None:
+    history = samples("WR", 8.0, 3.0)
+
+    assert SpreadModel(history, scale=1.0).spread("WR", 8.0) == pytest.approx(3.0)
+    assert SpreadModel(history, scale=1.5).spread("WR", 8.0) == pytest.approx(4.5)
+    assert SpreadModel(history, scale=1.5).typical_miss("WR", 8.0) == pytest.approx(3.0)
 
 
 def test_backtest_weeks_are_finished_weeks_before_this_one() -> None:
