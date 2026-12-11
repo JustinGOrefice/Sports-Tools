@@ -711,6 +711,64 @@ Left out of the model:
 - The model has not been run against the owner's leagues or checked on a week still to
   be played.
 
+### Performance review
+
+The owner asked on 2026-12-10 for a look back at his own decisions, which
+[#33](https://github.com/JustinGOrefice/Sports-Tools/issues/33) tracks in four kinds:
+start/sit, drafting, trades and waiver moves. The weekly commands advise on what comes
+next, and this grades what was done. It is outside the numbered phases.
+
+- Sleeper's documented API was checked first, on 2026-12-11. Its matchups call answers
+  for past weeks with each team's starters, its whole roster and the points every player
+  scored under the league's rules. It does not say who was on the reserve or taxi list.
+- Grading with hindsight and grading the decision are kept apart. The best lineup there
+  was says what was on the bench. The lineup the tool would have picked beforehand says
+  what could have been known.
+
+Built on 2026-12-11 in `src/sports_tools/review/`, with `sports-tools review` to show it,
+for the first kind:
+
+- Every finished week of a season is reviewed in each league: the lineup the owner set,
+  the best lineup from the same players, and the lineup `start-sit` would have picked
+  from the same lineup and bench. The tool's lineup comes from the lineup engine itself,
+  with each week projected from only the results before it by the backtest's replay,
+  under the league's own scoring and with the projection source in use.
+- Where the owner and the tool started different players who both played, the points
+  they scored settle the call. A season's calls are counted with how often each side was
+  ahead, the probability the tool stated for its picks and how many it rated coin flips.
+- A starter whose team played and who has no statistics for the week is sat, as the
+  engine sits a player listed as out, and what his replacement scored is counted apart
+  from the calls. The replay only knows afterwards that he did not play.
+- A starter on a bye is sat as well, and counted on a line of his own, because the
+  schedule says so before the week and the tool never starts a player on a bye. His team
+  that week is the one he last played for. A team defence, and anyone else the
+  statistics do not follow, is placed by the team Sleeper lists, as the weekly commands
+  place him.
+- The record is given as played, and with the tool's lineups and the best lineups
+  against the same opponents' scores.
+- A week of the league's playoffs without a game is left out, and so is a best-ball
+  league. A regular-season week counts with or without an opponent. In a league that
+  drops a team each week, Sleeper empties the roster of a team that is out and shows
+  players for it again once the league is over, so nothing after a team's first empty
+  week is reviewed.
+
+Left out so far:
+
+- Drafting, trades and waiver moves, the other three kinds in the issue.
+- The reserve and taxi lists of past weeks, which Sleeper does not give. Every player who
+  was not starting counts as bench, so the best lineup can hold a player who could not
+  have been started without a roster move.
+- Injury reports as they stood before each game. A player who was on the field and
+  recorded no statistics also counts as not having played.
+- A page in the web app, and an HTML page.
+- A margin on the calls. One season is a few dozen at most, and the output says that it
+  is too few to judge the stated percentages by.
+
+It was run against the owner's leagues of 2025 and 2026, on 2026-12-11. The sums were
+checked there: each week's differences add up to the gap between the lineups, and no
+lineup scored more than the best one. The 2025 run is what showed the weeks after an
+elimination. No result of those runs is recorded here, because it is real league data.
+
 ## Suggested order against the calendar
 
 - **Now to early January 2027.** The fantasy regular season is ending, and most leagues play
@@ -758,6 +816,7 @@ src/sports_tools/
   projections/   projection sources behind one interface; scoring under league rules
   lineup/        lineup optimizer and start/sit confidence
   waivers/       free-agent ranking, drop candidates, bid suggestions
+  review/        past lineups graded against the best there were and the tool's own
   odds/          odds provider client and odds maths
   promos/        promotion types and the optimizer for each
   smart_bets/    prices that beat the fair price, and the stake for each

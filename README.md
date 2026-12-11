@@ -4,10 +4,12 @@ A personal fantasy football and sports betting assistant: start/sit and waiver c
 
 So far it reads your Sleeper leagues, projects each of your players' points under each
 league's scoring, recommends who to start, with a confidence for each call, and ranks the
-free agents worth picking up, with a drop for each. It also values the sportsbook promotions
-you enter and picks the best play for each, and keeps a log of your bets with their return
-and closing-line value. A web app shows all of it in a browser on your own computer: the
-lineup and waiver calls, the promotions, the smart bets, the bet log and the backtest.
+free agents worth picking up, with a drop for each. It looks back as well, and grades the
+lineups you set against the best there were and against its own. It also values the
+sportsbook promotions you enter and picks the best play for each, and keeps a log of your
+bets with their return and closing-line value. A web app shows most of it in a browser on
+your own computer: the lineup and waiver calls, the promotions, the smart bets, the bet
+log and the backtest.
 [ROADMAP.md](ROADMAP.md) has the plan, the
 phases and the legal and compliance rules that all work here follows.
 
@@ -25,6 +27,7 @@ uv run sports-tools lineup    # your current lineup and bench in every league
 uv run sports-tools projections   # projected points this week for each of your players
 uv run sports-tools start-sit     # who to start in each league, and what to change
 uv run sports-tools waivers       # the free agents worth picking up, and who to drop
+uv run sports-tools review        # how the lineups you set did, week by week
 uv run sports-tools promos        # the best play for each sportsbook promotion you have
 uv run sports-tools smart-bets    # the prices at your books that beat the fair price
 uv run sports-tools bets report   # the return and closing-line value of the bets you log
@@ -34,7 +37,8 @@ scripts/serve.sh                  # the web app at http://127.0.0.1:8000 (needs 
 
 `--league <id or part of the name>` shows one league, `--season 2025` looks at another
 season, and `--username` overrides the setting. `--week 15` on `projections`, `start-sit`
-and `waivers` looks at another week. `uv run sports-tools --help` lists everything.
+and `waivers` looks at another week, and on `review` at that week alone.
+`uv run sports-tools --help` lists everything.
 
 ## Sleeper
 
@@ -217,6 +221,78 @@ Synthetic League (2026), week 15: Synthetic Squad
   not counted, so look at the drop before you make it.
 
 `--html FILE` writes the same page as `start-sit --html`. The trending data is Sleeper's.
+
+## Review
+
+`sports-tools review` looks back at the lineups you set. For every finished week of the
+season it sets your lineup beside two others made from the same players: the best lineup
+there was, picked with the results in hand, and the lineup `start-sit` would have picked
+before the games. With made-up players, and some rows left out:
+
+```
+Review of the lineups you set in weeks 1 to 14 of 2026
+Projections: the baseline, an average of each player's recent games.
+
+Synthetic League (2026): Synthetic Squad
+  3 weeks reviewed, from week 5 to week 14.
+  Your lineups scored 193.58 points. The best lineup there was each week comes to 212.18, so 18.60 points stayed on your bench, 6.20 a week: you got 91% of what was there.
+  The tool's lineups would have scored 196.08, which is 2.50 more than yours, 0.83 a week, and 92% of what was there. That difference is made of:
+    -3.50 from 2 calls between two players who both played. The tool's pick outscored yours 1 time, and yours outscored its pick 1 time. It stated 69% on average for its picks.
+    +6.00 from replacing 1 starter of yours who did not play. The replay only knows that afterwards, where the tool sits a player once Sleeper lists him as out.
+  Record: 1-1 as played. With the tool's lineups against the same opponents' scores: 2-0. With the best lineups: 2-0.
+
+  Week     Yours      Best  On bench      Tool  Tool - yours  Result
+     5     59.00     71.60     12.60     67.50         +8.50  Lost 59.00 to 60.00
+    13     67.42     67.42      0.00     67.42         +0.00  Won 67.42 to 50.00
+
+  Week 5
+    The tool would have started
+      Flex Option (WR, 12.50) at FLEX in place of Tad Ender (TE, 4.00): +8.50. It stated 55%.
+    The best lineup started
+      Hurt Runner (RB, 9.10) at RB in place of Rush Carrier (RB, 5.00): +4.10
+      Flex Option (WR, 12.50) at FLEX in place of Tad Ender (TE, 4.00): +8.50
+  Week 13: you set the best lineup there was, and the tool would have set the same one.
+```
+
+`--week 13` reviews that week alone, `--season 2025` another season, and `--source model`
+picks the tool's lineups with the [usage model](#a-second-source-the-usage-model).
+
+- **Two different questions.** The best lineup is hindsight. It shows what was on your
+  bench, and nobody sets it every week, the tool included. The tool's lineup is the
+  decision: what `start-sit` would have told you, from your lineup and bench as they
+  were, with the week projected from only the results before it. The gap between your
+  lineups and the tool's is the part of the bench points that could have been known.
+- **Points** are Sleeper's own, under the league's rules. Results keep two decimal
+  places here, where the projections in the other reports are estimates and get one.
+- **Calls.** Where you and the tool started different players and both played, the points
+  they scored settle the call. The line counts how often each of you was ahead, and
+  gives the probability the tool stated for its picks and how many of those calls it
+  rated a coin flip. One season is a few dozen calls at most, which is too few to judge
+  the percentages by. The [backtest](#backtest) checks them on thousands.
+- **Starters on a bye** are counted on a line of their own. The schedule says so before
+  the week and the tool never starts a player on a bye, so those points could have been
+  known in full.
+- **Starters who did not play** are counted apart as well. The replay sits a starter
+  whose team played and who has no statistics for the week, and starts the next player,
+  as the tool does once Sleeper lists a player as out. It only knows afterwards that he
+  did not play, so treat that line as what a check of your lineup before kickoff could
+  have saved at most.
+- **Record.** Your results in the weeks with an opponent, and what they would have been
+  with the tool's lineups and with the best lineups against the same opponents' scores.
+- **Which weeks.** Every finished week in which your team had players. A week of the
+  league's playoffs in which you had no game is left out. So is every week after your
+  team was eliminated, in a league that drops a team each week, and so is a best-ball
+  league, where Sleeper picks the lineup.
+
+What it cannot tell you: Sleeper's past weeks do not say who was on the reserve or taxi
+list, so every player who was not starting counts as bench, and the best lineup can hold a
+player you could not have started without a roster move. Positions are the ones Sleeper
+lists now. The replay uses each game's betting line as it stood near kickoff, and knows
+nothing of the injury reports before a game. Drafts, trades and waiver moves are not
+reviewed yet.
+
+The output holds your real league data, like the other reports, so it should not be
+committed or posted anywhere.
 
 ## Promotions
 
@@ -744,6 +820,7 @@ src/sports_tools/   the package
   projections/      past results from nflverse, the baseline, the usage model and the spread
   lineup/           the lineup optimizer, the confidence in each call and the report
   waivers/          the free-agent pool, the ranked targets with drops and bids
+  review/           past weeks' lineups against the best there were and the tool's own
   odds/             odds maths, the client for The Odds API and the consensus fair chance
   promos/           promotion types, their valuation, the best-play search and the report
   smart_bets/       the prices that beat the fair price, their stakes and the list

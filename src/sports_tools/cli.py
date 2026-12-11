@@ -39,6 +39,8 @@ from sports_tools.projections.sources import (
 from sports_tools.promos.models import PENNSYLVANIA, PromoFileError, load_promotions
 from sports_tools.promos.report import PromoReport, render_list
 from sports_tools.promos.report import render_text as render_promos
+from sports_tools.review.command import add_review_command, run_review
+from sports_tools.review.season import past_weeks
 from sports_tools.sleeper import SleeperClient, SleeperError
 from sports_tools.sleeper.cache import FileCache
 from sports_tools.sleeper.lineup import (
@@ -151,6 +153,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="read prices again, which costs credits, instead of reusing recent ones",
     )
+    add_review_command(commands, [shared, one_league])
     add_smart_bets_command(commands)
     bets.add_parser(commands)
     add_backtest_command(commands)
@@ -338,7 +341,11 @@ def run(
             dataset = load_dataset(
                 [year - 1, year], settings.cache_dir / "nflverse", FileCache(settings.cache_dir)
             )
-        source = build_source(args.source or settings.projection_source, dataset)
+        chosen = args.source or settings.projection_source
+        if args.command == "review":
+            past = past_weeks(dataset, year, chosen, args.week)
+            return run_review(args, client, user, lineups, past)
+        source = build_source(chosen, dataset)
         context = week_context(args, client, user, Projector(dataset, source=source), year)
         return 1 if context is None else run_week(args, context, lineups)
     state = client.state()
