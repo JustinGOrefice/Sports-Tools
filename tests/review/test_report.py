@@ -108,6 +108,18 @@ def test_nothing_left_on_the_bench() -> None:
     )
 
 
+def test_a_share_of_nothing_is_still_a_share() -> None:
+    scoreless = summarize([week(1, points=0.0, tool_points=5.0)])
+
+    assert best_line(scoreless).endswith(
+        "so 110.00 points stayed on your bench: you got 0% of what was there."
+    )
+    assert tool_line(scoreless, 1) == (
+        "The tool's lineups would have scored 5.00, which is 5.00 more than yours, and 5% of "
+        "what was there. That difference is made of:"
+    )
+
+
 def test_a_season_without_points_to_take_a_share_of() -> None:
     # A lineup that lost points, when an empty one would have scored none.
     assert best_line(summarize([week(1, points=-2.0, best_points=0.0)])) == (
@@ -133,14 +145,14 @@ def test_the_tool_s_lineups_against_the_owner_s() -> None:
     # Two swaps can cancel out.
     assert tool_line(level, 2) == (
         "The tool's lineups would have scored 100.00, the same as yours, and 91% of what was "
-        "there. That difference is made of:"
+        "there. Its changes cancel out:"
     )
     assert tool_line(level, 0) == (
         "The tool's lineups would have scored 100.00, the same as yours: it would have "
         "started the same players."
     )
     assert tool_line(nothing, 1) == (
-        "The tool's lineups would have scored 0.00, the same as yours. That difference is made of:"
+        "The tool's lineups would have scored 0.00, the same as yours. Its changes cancel out:"
     )
 
 

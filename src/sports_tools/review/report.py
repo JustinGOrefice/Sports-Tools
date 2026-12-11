@@ -103,7 +103,7 @@ def best_line(summary: Summary) -> str:
     left = summary.left_on_bench
     if left <= 0:
         return f"{scored}, and no lineup you could have set would have scored more."
-    share = f": you got {summary.share:.0%} of what was there" if summary.share else ""
+    share = "" if summary.share is None else f": you got {summary.share:.0%} of what was there"
     return (
         f"{scored}. The best lineup there was each week comes to {amount(summary.best_points)}, "
         f"so {amount(left)} points stayed on your bench{_a_week(left, summary.weeks)}{share}."
@@ -115,15 +115,17 @@ def tool_line(summary: Summary, swaps: int) -> str:
     scored = f"The tool's lineups would have scored {amount(summary.tool_points)}"
     if not swaps:
         return f"{scored}, the same as yours: it would have started the same players."
+    share = (
+        "" if summary.tool_share is None else f", and {summary.tool_share:.0%} of what was there"
+    )
     gain = summary.tool_gain
     if gain == 0:
-        against = "the same as yours"
-    else:
-        against = (
-            f"which is {amount(abs(gain))} {'more' if gain > 0 else 'fewer'} than yours"
-            f"{_a_week(abs(gain), summary.weeks)}"
-        )
-    share = f", and {summary.tool_share:.0%} of what was there" if summary.tool_share else ""
+        # It would have changed starters, and what the changes added and cost came out level.
+        return f"{scored}, the same as yours{share}. Its changes cancel out:"
+    against = (
+        f"which is {amount(abs(gain))} {'more' if gain > 0 else 'fewer'} than yours"
+        f"{_a_week(abs(gain), summary.weeks)}"
+    )
     return f"{scored}, {against}{share}. That difference is made of:"
 
 
