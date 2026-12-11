@@ -942,6 +942,25 @@ def test_a_boosted_price_with_no_game_still_to_come_says_so() -> None:
     assert (elsewhere.unhedged, elsewhere.hedged) == (None, None)
 
 
+def test_a_hedge_is_in_the_market_the_other_book_prices_it_in() -> None:
+    alternate = "player_points_alternate"
+    game = event(
+        # The first full line read is among the alternates, so the bet is shown there.
+        book("pinnacle", points("Star Scorer", 29.5, -115, -105, alternate)),
+        # The owner's other book prices the same line in full in the main market.
+        book("fanduel", points("Star Scorer", 29.5, -118, -108)),
+    )
+
+    found = one(boosted(market=["player_points", alternate]), [game])
+
+    assert only_leg(found).market == alternate
+    assert found.hedged is not None
+    assert found.hedged.hedge_leg is not None
+    hedge_leg = found.hedged.hedge_leg
+    assert (hedge_leg.book, hedge_leg.market) == ("fanduel", "player_points")
+    assert (hedge_leg.outcome.name, hedge_leg.price) == ("Under", price(-108))
+
+
 def test_a_boosted_price_can_be_on_a_team() -> None:
     game = event(
         book("fanduel", moneyline(-150, 125)),
