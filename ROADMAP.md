@@ -527,9 +527,9 @@ it:
   loads nothing from the internet. The library takes any projection source, so a new
   model can be scored beside the baseline.
 
-Left out so far: the results in the web app, which waits for Phase 4; the in-house model;
-injuries and late scratches, because nflverse's results only list who played; and the
-owner's real rosters. Each replayed game uses the betting line as it stood near kickoff,
+Left out so far: the results in the web app, which waits for Phase 4; injuries and late
+scratches, because nflverse's results only list who played; and the owner's real rosters.
+The in-house model is described at the end of this phase. Each replayed game uses the betting line as it stood near kickoff,
 where the weekly commands see an earlier one.
 
 The owner ran it on 2026-12-10 over the 2025 and 2026 seasons. The calls fitted best with
@@ -603,6 +603,83 @@ from any run:
   adds that the leagues are made up and are not the owner's rosters.
 - `waivers` says that the backtest checks the projections behind its figures, but not
   the waiver percentages or the bids.
+
+The in-house model was built on 2026-12-11, in `src/sports_tools/projections/model.py`, as
+a second source behind the interface the baseline uses:
+
+- It projects a player's chances and what he does with each one separately. His usage is
+  his share of his team's pass attempts, carries and targets, weighted towards his latest
+  games, blended with his share of the offence's snaps, times the volume expected from
+  his team. His completions, yards and touchdowns for each chance are pulled towards the
+  average for his position, touchdowns hardest.
+- Yards are scaled by what the opposing defence has allowed for each chance, and yards
+  and touchdowns by the points the betting lines expect from his team, each by no more
+  than 20%. The result is blended four parts to one with the baseline, which also
+  supplies kickers and the statistics the model leaves alone.
+- The data is nflverse's: the player statistics and schedules the baseline already reads,
+  and its snap counts, which start in 2012 and are matched through nflverse's own table
+  of players. Both are in the table of sources under "Phase 0 findings". No dependency
+  was added.
+- The baseline stays the default. `SPORTS_TOOLS_PROJECTIONS=model`, or `--source model`
+  on `projections`, `start-sit`, `waivers` and `backtest`, selects the model, and the
+  start/sit report then says which source its projections came from.
+- `sports-tools backtest --compare` replays the same weeks with both sources and scores
+  them on the same players: typical miss, average miss and bias by position, and the
+  points scored by the lineups each source picks from the same made-up rosters. Each
+  margin is on the difference between the two, with a week as one unit. Its result line
+  says the model beat the baseline only when its typical miss is smaller by more than the
+  margin and its lineups do not score fewer points by more than theirs.
+
+The weeks graded were held out. The model's settings were fitted on the 2013 to 2019
+seasons under half-point scoring, and nothing was fitted or changed after the later
+seasons were looked at. The comparison was then run once on the 2020 to 2026 seasons,
+on 2026-12-11, with the repository's code on nflverse's public results. That run was made
+outside the owner's PC, with stand-in ids in place of DynastyProcess's table, and uses
+none of the owner's leagues:
+
+- Across 120 finished weeks and 42,411 projections made by both sources, the typical miss
+  for players either source projected for 5 points or more went from 6.55 points to 6.47:
+  0.08 closer, with a margin of 0.02. The average miss went from 5.07 to 5.02.
+- Every modelled position was closer by more than its margin: quarterbacks by 0.12,
+  running backs by 0.08, receivers by 0.08 and tight ends by 0.10. Kickers are the
+  baseline's, so they are the same.
+- Lineups picked by the model scored 96.18 points against 95.51 for the baseline's, on
+  7,200 made-up rosters: 0.67 more, with a margin of 0.28. The two picked different
+  starters on 68% of the rosters. The best lineup there was, picked with the results in
+  hand, scored 113.40.
+- No points and a full point for each reception gave the same answer: 0.08 closer both
+  ways, and lineups ahead by 0.92 and 0.78.
+- On the seasons it was fitted on, the model was 0.10 closer, so the held-out seasons
+  kept most of the gain.
+- The gaps behind the confident calls held up. In the model's calls stated at 80% or
+  more, the starter was projected 10.6 points ahead and finished 10.2 ahead, inside the
+  margin of 0.7. The baseline's were projected 11.0 ahead and finished 9.5 ahead on the
+  same weeks. That is the fault the earlier run left to this model.
+- The model's calls came out a little too cautious with the spread setting fitted for
+  the baseline: stated 61.4%, right 62.5%. The setting that fitted them best was 0.99,
+  with 0.95 to 1.04 about as good, where `SPREAD_SCALE` is 1.06.
+- The share of start/sit calls that were right did not rise: 62.5% of the model's calls
+  against 62.7% of the baseline's, with Brier scores of 0.226 and 0.225. Each source is
+  graded there on leagues dealt from its own rankings, so those are not the same calls.
+  The gain shows in the projections and in the points the lineups scored.
+
+So the model beat the Phase 2 source on the held-out seasons, by a margin that is real
+and small: about one part in a hundred of the typical miss, and two thirds of a point a
+lineup each week. Switching the default to it is the owner's decision. If it becomes the
+default, `SPREAD_SCALE` should be fitted again for it, on many seasons.
+
+Left out of the model:
+
+- Player prop lines. The roadmap names them, and they need a paid plan with The Odds
+  API, which is the owner's decision.
+- Injuries. The model does not know who is out, so an absent teammate's chances are not
+  handed to anyone. nflverse publishes injury reports, and using them is the next step
+  that could matter.
+- Each replayed game uses the betting line as it stood near kickoff, as the baseline's
+  replay does. The model leans on that line a little more than the baseline, so the
+  earlier line the weekly commands see may give back some of the gain.
+- The model has not been run against the owner's leagues or checked on a week still to
+  be played.
 
 ## Suggested order against the calendar
 

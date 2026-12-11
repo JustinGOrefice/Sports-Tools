@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -469,6 +470,78 @@ def test_start_sit_recommends_a_lineup_for_every_league(
         "  You have no team in this league.\n"
         f"{START_SIT_FOOTER}"
     )
+
+
+MODEL_NOTE = (
+    "Projections are from the usage model. They assume the player plays, and do not know "
+    "who is injured, so an absent teammate's chances are not handed to anyone.\n"
+)
+
+
+@pytest.mark.usefixtures("friday")
+def test_the_weekly_commands_use_the_source_asked_for(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def run(*argv: str, using: Settings = settings) -> str:
+        code = main(list(argv), settings=using, client=sleeper.client(), dataset=standard_dataset())
+        assert code == 0
+        return capsys.readouterr().out
+
+    baseline = run("start-sit")
+    model = run("start-sit", "--source", "model")
+
+    # The usage model projects other points, and the notes say whose projections they are.
+    assert model.splitlines()[1] != baseline.splitlines()[1]
+    assert MODEL_NOTE in model
+    assert "do not know about snap counts" not in model
+    assert MODEL_NOTE not in baseline
+    # The setting chooses the source, and the option outranks it.
+    chosen = replace(settings, projection_source="model")
+    assert run("start-sit", using=chosen) == model
+    assert run("start-sit", "--source", "baseline", using=chosen) == baseline
+    assert run("projections", using=chosen) != run("projections")
+
+
+@pytest.mark.usefixtures("friday")
+def test_the_weekly_page_carries_the_note_for_the_source(
+    sleeper: FakeSleeper, settings: Settings, tmp_path: Path
+) -> None:
+    target = tmp_path / "week15.html"
+    argv = ["waivers", "--source", "model", "--html", str(target)]
+
+    assert main(argv, settings=settings, client=sleeper.client(), dataset=standard_dataset()) == 0
+
+    page = target.read_text(encoding="utf-8")
+    assert "<p>Projections are from the usage model." in page
+    assert "do not know about snap counts" not in page
+
+
+@pytest.mark.parametrize("command", ["leagues", "start-sit", "backtest", "serve"])
+def test_a_projection_source_that_does_not_exist_is_an_error(
+    command: str, sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = replace(settings, projection_source="magic")
+
+    code = main([command], settings=settings, client=sleeper.client(), dataset=standard_dataset())
+
+    assert code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        "error: 'magic' is not a projection source. "
+        "Set SPORTS_TOOLS_PROJECTIONS to baseline or model.\n"
+    )
+    assert sleeper.requests == []
+
+
+def test_a_source_that_is_not_one_of_the_choices_is_refused(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as raised:
+        main(["start-sit", "--source", "magic"])
+
+    assert raised.value.code == 2
+    assert "invalid choice: 'magic'" in capsys.readouterr().err
 
 
 @pytest.mark.usefixtures("friday")

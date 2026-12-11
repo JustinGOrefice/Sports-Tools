@@ -25,6 +25,13 @@ from sports_tools.odds.the_odds_api import NFL
 from sports_tools.projections.models import Dataset
 from sports_tools.projections.nflverse import ATTRIBUTION, NflverseError, load_dataset
 from sports_tools.projections.outlook import PlayerOutlook, Projector
+from sports_tools.projections.sources import (
+    DEFAULT_SOURCE,
+    SOURCES,
+    UnknownSourceError,
+    build_source,
+    source_factory,
+)
 from sports_tools.promos.models import (
     PENNSYLVANIA,
     AnyPromotion,
@@ -117,6 +124,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     for weekly in (projections, start_sit, waivers):
         weekly.add_argument("--week", type=int, help="week to project (default: the current one)")
+        weekly.add_argument(
+            "--source",
+            choices=SOURCES,
+            help="the projections to use for this run (default: SPORTS_TOOLS_PROJECTIONS "
+            f"from the environment, or {DEFAULT_SOURCE})",
+        )
     for reporting in (start_sit, waivers):
         reporting.add_argument(
             "--html",
@@ -281,18 +294,18 @@ def show_week(
 
 
 def week_context(
-    args: argparse.Namespace, client: SleeperClient, user: User, dataset: Dataset, season: int
+    args: argparse.Namespace, client: SleeperClient, user: User, projector: Projector, season: int
 ) -> Week | None:
     """What the weekly commands share. None, with an error printed, for a week without games."""
     week = args.week or client.state().week
-    if not dataset.schedule.has_games(season, week):
+    if not projector.dataset.schedule.has_games(season, week):
         print(
             f"error: the schedule has no regular-season games in week {week} of {season}. "
             "Pass --week to choose another.",
             file=sys.stderr,
         )
         return None
-    return Week(client, user, Projector(dataset), client.players(), season, week, current_time())
+    return Week(client, user, projector, client.players(), season, week, current_time())
 
 
 def run_week(args: argparse.Namespace, context: Week, lineups: Sequence[LeagueLineup]) -> int:
@@ -332,7 +345,8 @@ def run(
             dataset = load_dataset(
                 [year - 1, year], settings.cache_dir / "nflverse", FileCache(settings.cache_dir)
             )
-        context = week_context(args, client, user, dataset, year)
+        source = build_source(args.source or settings.projection_source, dataset)
+        context = week_context(args, client, user, Projector(dataset, source=source), year)
         return 1 if context is None else run_week(args, context, lineups)
     state = client.state()
     print(f"Week {state.display_week or state.week} of the {state.season} season\n")
@@ -559,6 +573,11 @@ def main(
     """Run the command line. `settings`, `client`, `dataset` and `odds` are for tests."""
     args = build_parser().parse_args(argv)
     settings = settings or load_settings()
+    try:
+        source_factory(settings.projection_source)
+    except UnknownSourceError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
     if args.command == "serve":
         return run_serve(args, settings)
     betting = {"promos": run_promos, "smart-bets": run_smart_bets, "bets": run_bets}

@@ -19,6 +19,9 @@ class Settings:
     # The owner's bet log and bankroll rules. Both are real, so git ignores them too.
     bets_file: Path = Path("bets.csv")
     bankroll_file: Path = Path("bankroll.toml")
+    # Which projection source the weekly commands and the web service use, by its name
+    # in `projections/sources.py`.
+    projection_source: str = "baseline"
 
 
 def read_env_file(path: Path) -> dict[str, str]:
@@ -66,4 +69,5 @@ def load_settings(
         promos_file=Path(promos_file) if promos_file else Path("promos.toml"),
         bets_file=Path(bets_file) if bets_file else Path("bets.csv"),
         bankroll_file=Path(bankroll_file) if bankroll_file else Path("bankroll.toml"),
+        projection_source=(values.get("SPORTS_TOOLS_PROJECTIONS") or "baseline").strip().lower(),
     )

@@ -133,3 +133,16 @@ def test_the_bet_log_and_the_bankroll_rules_can_be_moved(tmp_path: Path) -> None
 
     assert settings.bets_file == tmp_path / "log.csv"
     assert settings.bankroll_file == tmp_path / "rules.toml"
+
+
+def test_the_projection_source_is_the_baseline_unless_set(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("SPORTS_TOOLS_PROJECTIONS= Model \n", encoding="utf-8")
+
+    assert load_settings({}, tmp_path / "absent.env").projection_source == "baseline"
+    assert load_settings({"SPORTS_TOOLS_PROJECTIONS": ""}, env_file).projection_source == "baseline"
+    # The name is read whatever its case, and checked where it is used.
+    assert load_settings({}, env_file).projection_source == "model"
+    assert load_settings({"SPORTS_TOOLS_PROJECTIONS": "magic"}, env_file).projection_source == (
+        "magic"
+    )

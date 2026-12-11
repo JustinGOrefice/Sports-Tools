@@ -274,7 +274,7 @@ def lineup_page(report: Report) -> LineupPage:
         week=report.week,
         generated=report.generated,
         lineup=lineup_out(team.advice),
-        notes=[*lineup_report.NOTES, ATTRIBUTION],
+        notes=[*report.notes, ATTRIBUTION],
     )
 
 

@@ -11,6 +11,8 @@ from datetime import datetime
 from html import escape
 
 from sports_tools.lineup.advice import Advice, BenchCall, Call, Change, Move, Status
+from sports_tools.projections.base import ProjectionSource
+from sports_tools.projections.model import UsageModel
 from sports_tools.projections.nflverse import ATTRIBUTION
 from sports_tools.projections.outlook import PlayerOutlook
 from sports_tools.sleeper.lineup import LeagueLineup
@@ -32,6 +34,17 @@ NOTES = (
     "opposing defence.",
 )
 
+# The last note when the usage model made the projections, in place of the baseline's.
+MODEL_NOTE = (
+    "Projections are from the usage model. They assume the player plays, and do not know "
+    "who is injured, so an absent teammate's chances are not handed to anyone."
+)
+
+
+def notes_for(source: ProjectionSource) -> tuple[str, ...]:
+    """The start/sit notes, with what the source of the projections does not know."""
+    return (*NOTES[:-1], MODEL_NOTE) if isinstance(source, UsageModel) else NOTES
+
 
 @dataclass(frozen=True)
 class TeamAdvice:
@@ -49,6 +62,8 @@ class Report:
     generated: datetime
     teams: Sequence[TeamAdvice]
     title: str = "Start/sit report"
+    # The start/sit notes, which depend on the source of the projections.
+    notes: Sequence[str] = NOTES
     # Notes for the foot of the HTML page, after the start/sit notes.
     extra_notes: Sequence[str] = ()
 
@@ -184,7 +199,7 @@ def _text_team(team: TeamAdvice, week: int) -> str:
 def render_text(report: Report) -> str:
     """The report for the terminal."""
     sections = [_text_team(team, report.week) for team in report.teams]
-    notes = "\n".join((*NOTES, ATTRIBUTION))
+    notes = "\n".join((*report.notes, ATTRIBUTION))
     return "\n\n".join([*sections, notes])
 
 
@@ -307,7 +322,7 @@ def render_html(report: Report) -> str:
     """The report as one self-contained HTML page."""
     title = f"{report.title}: week {report.week} of {report.season}"
     teams = "\n".join(_html_team(team, report.week) for team in report.teams)
-    every_note = (*NOTES, *report.extra_notes, ATTRIBUTION)
+    every_note = (*report.notes, *report.extra_notes, ATTRIBUTION)
     notes = "".join(f"<p>{escape(note)}</p>" for note in every_note)
     generated = report.generated.strftime("%Y-%m-%d %H:%M %Z").strip()
     return (

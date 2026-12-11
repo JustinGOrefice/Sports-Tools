@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import timedelta
 from html.parser import HTMLParser
 
@@ -5,17 +6,22 @@ import pytest
 
 from sports_tools.lineup.advice import Change, Move
 from sports_tools.lineup.report import (
+    MODEL_NOTE,
+    NOTES,
     Report,
     TeamAdvice,
     describe_change,
     describe_move,
+    notes_for,
     percent,
     render_html,
     render_text,
 )
+from sports_tools.projections.baseline import Baseline
+from sports_tools.projections.model import UsageModel
 from sports_tools.sleeper.lineup import LeagueLineup
 from sports_tools.sleeper.models import League
-from tests.fakes import league_json
+from tests.fakes import league_json, standard_dataset
 from tests.lineup.builders import BEFORE, KICKOFF, Starters, player, recommend, team_lineup
 
 LEAGUE = League.model_validate(league_json())
@@ -305,3 +311,27 @@ def test_names_are_escaped_in_the_html_report() -> None:
     assert "Tom &amp; &lt;script&gt;alert(1)&lt;/script&gt;" in page
     assert "&lt;b&gt;Passer&lt;/b&gt;" in page
     assert "vs A&amp;M" in page
+
+
+def test_the_notes_say_what_the_source_of_the_projections_does_not_know() -> None:
+    dataset = standard_dataset()
+
+    assert notes_for(Baseline(dataset)) == NOTES
+    assert notes_for(UsageModel(dataset)) == (*NOTES[:3], MODEL_NOTE)
+
+
+def test_a_report_shows_the_notes_it_was_given() -> None:
+    starters = (("QB", player("1", "QB", 20.0)),)
+    shown = replace(report(starters), notes=notes_for(UsageModel(standard_dataset())))
+
+    text = render_text(shown)
+    page = render_html(shown)
+
+    assert text.endswith(
+        "Projections are from the usage model. They assume the player plays, and do not know "
+        "who is injured, so an absent teammate's chances are not handed to anyone.\n"
+        "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess."
+    )
+    assert "do not know about snap counts" not in text
+    assert f"<p>{MODEL_NOTE.replace(chr(39), '&#x27;')}</p>" in page
+    assert "do not know about snap counts" not in page

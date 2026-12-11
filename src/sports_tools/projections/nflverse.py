@@ -10,6 +10,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from datetime import datetime
 from pathlib import Path
+from types import ModuleType
 from zoneinfo import ZoneInfo
 
 from sports_tools.projections.models import POSITIONS, Dataset, Game, GameLog, Schedule
@@ -99,7 +100,16 @@ SCHEDULE_COLUMNS = (
     "total_line",
 )
 
+PLAYER_COLUMNS = ("gsis_id", "pfr_id")
+SNAP_COLUMNS = ("season", "week", "game_type", "pfr_player_id", "offense_pct")
+
+# The first season nflverse has snap counts for.
+SNAP_FIRST_SEASON = 2012
+
 Row = Mapping[str, object]
+
+# A player in one game: his nflverse (GSIS) id, the season and the week.
+SnapKey = tuple[str, int, int]
 
 
 class NflverseError(Exception):
@@ -136,6 +146,29 @@ def player_ids(rows: Iterable[Row]) -> dict[str, str]:
     return ids
 
 
+def snap_shares(snap_rows: Iterable[Row], player_rows: Iterable[Row]) -> dict[SnapKey, float]:
+    """Each player's share of his team's offensive snaps in each regular-season game.
+
+    nflverse's snap counts name players by their Pro Football Reference id, which its
+    player table links to the id its statistics use. A player it cannot link is left out.
+    """
+    ids = {}
+    for row in player_rows:
+        pfr_id, gsis_id = row.get("pfr_id"), row.get("gsis_id")
+        if isinstance(pfr_id, str) and pfr_id.strip() and isinstance(gsis_id, str):
+            ids[pfr_id.strip()] = gsis_id.strip()
+    shares = {}
+    for row in snap_rows:
+        gsis_id = ids.get(str(row.get("pfr_player_id")))
+        share = row.get("offense_pct")
+        if gsis_id is None or row.get("game_type") != "REG":
+            continue
+        if isinstance(share, int | float) and 0.0 <= share <= 1.0:
+            when = (int(_number(row.get("season"))), int(_number(row.get("week"))))
+            shares[(gsis_id, *when)] = float(share)
+    return shares
+
+
 def kickoff(row: Row) -> datetime | None:
     try:
         moment = datetime.fromisoformat(f"{row.get('gameday')}T{row.get('gametime')}")
@@ -163,10 +196,17 @@ def game(row: Row) -> Game:
 
 
 def build_dataset(
-    stat_rows: Iterable[Row], schedule_rows: Iterable[Row], id_rows: Iterable[Row]
+    stat_rows: Iterable[Row],
+    schedule_rows: Iterable[Row],
+    id_rows: Iterable[Row],
+    snaps: Mapping[SnapKey, float] | None = None,
 ) -> Dataset:
-    """Turn nflverse rows into game logs by Sleeper id. Only the regular season is kept."""
+    """Turn nflverse rows into game logs by Sleeper id. Only the regular season is kept.
+
+    `snaps` is what `snap_shares` gives. Without it no game log has a snap share.
+    """
     ids = player_ids(id_rows)
+    snaps = snaps or {}
     logs: dict[str, list[GameLog]] = defaultdict(list)
     positions: dict[str, str] = {}
     unmatched: set[str] = set()
@@ -180,13 +220,15 @@ def build_dataset(
             unmatched.add(nflverse_id)
             continue
         positions[sleeper_id] = position
+        season, week = int(_number(row.get("season"))), int(_number(row.get("week")))
         logs[sleeper_id].append(
             GameLog(
-                season=int(_number(row.get("season"))),
-                week=int(_number(row.get("week"))),
+                season=season,
+                week=week,
                 team=_team(row.get("team")),
                 opponent=_team(row.get("opponent_team")),
                 stats=stat_line(row, position),
+                snap_share=snaps.get((nflverse_id, season, week)),
             )
         )
     for player_logs in logs.values():
@@ -200,7 +242,10 @@ def build_dataset(
 def dataset_to_json(dataset: Dataset) -> dict[str, object]:
     return {
         "logs": {
-            player_id: [[log.season, log.week, log.team, log.opponent, log.stats] for log in logs]
+            player_id: [
+                [log.season, log.week, log.team, log.opponent, log.stats, log.snap_share]
+                for log in logs
+            ]
             for player_id, logs in dataset.logs.items()
         },
         "positions": dataset.positions,
@@ -248,12 +293,31 @@ def dataset_from_json(data: object) -> Dataset | None:
         return None
 
 
+def _load_snap_shares(nflreadpy: ModuleType, seasons: list[int]) -> dict[SnapKey, float]:
+    """The snap shares for these seasons. Empty, with a warning, when they cannot be read.
+
+    Only the usage model reads snap shares, and it works without them, so a season
+    without snap counts does not stop the projections.
+    """
+    wanted = [season for season in seasons if season >= SNAP_FIRST_SEASON]
+    if not wanted:
+        return {}
+    try:
+        snap_counts = nflreadpy.load_snap_counts(wanted).select(SNAP_COLUMNS)
+        players = nflreadpy.load_players().select(PLAYER_COLUMNS)
+    except (OSError, ValueError) as error:
+        logger.warning("Could not load nflverse's snap counts, so none are used: %s", error)
+        return {}
+    return snap_shares(snap_counts.iter_rows(named=True), players.iter_rows(named=True))
+
+
 def load_dataset(seasons: list[int], cache_dir: Path, cache: Cache) -> Dataset:
     """Download, or read from the cache, what the projections need for these seasons.
 
     Raises NflverseError if a download fails or cannot be read.
     """
-    key = f"nflverse-dataset:{','.join(str(season) for season in seasons)}"
+    # The 2 marks the cached shape that holds snap shares.
+    key = f"nflverse-dataset:2:{','.join(str(season) for season in seasons)}"
     cached = dataset_from_json(cache.get(key, DATASET_MAX_AGE))
     if cached is not None:
         return cached
@@ -271,7 +335,10 @@ def load_dataset(seasons: list[int], cache_dir: Path, cache: Cache) -> Dataset:
         # file it cannot read or a season nflverse does not have.
         raise NflverseError(f"Could not load the nflverse data: {error}") from error
     dataset = build_dataset(
-        stats.iter_rows(named=True), schedules.iter_rows(named=True), ids.iter_rows(named=True)
+        stats.iter_rows(named=True),
+        schedules.iter_rows(named=True),
+        ids.iter_rows(named=True),
+        _load_snap_shares(nflreadpy, seasons),
     )
     cache.set(key, dataset_to_json(dataset))
     return dataset

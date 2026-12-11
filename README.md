@@ -79,13 +79,47 @@ near kickoff, so it says nothing about injuries or late scratches.
 Quarterbacks, running backs, receivers, tight ends and kickers are projected. Team
 defences and individual defenders are not.
 
+### A second source: the usage model
+
+`projections`, `start-sit` and `waivers` take `--source model`, and
+`SPORTS_TOOLS_PROJECTIONS=model` in `.env` sets it for every command and for the web
+app's service. The baseline stays the default.
+
+```bash
+uv run sports-tools start-sit --source model
+```
+
+- **Usage.** The model takes a player's share of his team's pass attempts, carries and
+  targets, weighted heavily towards his latest games, and his share of the offence's
+  snaps, which shows a change of role before the statistics do. The share is multiplied
+  by the attempts, carries and targets his team is expected to have.
+- **Efficiency.** Completions, yards and touchdowns for each chance come from his games
+  this season and last, pulled towards the average for his position. Touchdowns are
+  pulled hardest.
+- **Matchup and team totals.** Yards are scaled by what the opposing defence has allowed
+  for each chance, and yards and touchdowns by the points the betting lines expect from
+  his team. Neither moves a statistic by more than 20%.
+- **Blend.** The result is four parts model to one part baseline. Kickers, and the
+  statistics the model leaves alone, such as fumbles, keep the baseline's figures.
+- **What it leaves out.** It does not know who is injured, so an absent teammate's
+  chances are not handed to anyone. It does not use player prop lines, which need a paid
+  odds plan.
+
+Its settings were fitted on the 2013 to 2019 seasons and on no later one.
+`sports-tools backtest --compare` scores it beside the baseline on the same players and
+weeks: see [Backtest](#backtest). The +/- figures are measured from the model's own past
+misses, with the 6% that was fitted for the baseline, and the backtest says whether that
+setting still fits.
+
 The statistics and schedules come from [nflverse](https://github.com/nflverse), which
 publishes them under [CC BY 4.0](https://github.com/nflverse/nflverse-data/blob/main/LICENSE.md),
 and are read with [nflreadpy](https://pypi.org/project/nflreadpy/). The table that links
 nflverse players to Sleeper's comes from
-[DynastyProcess](https://github.com/dynastyprocess/data). The downloads are kept for up to
-a day in your user cache directory, outside the repository, so the first run of a day is
-slower than the rest.
+[DynastyProcess](https://github.com/dynastyprocess/data). The usage model also reads
+nflverse's snap counts, which start in 2012, and nflverse's table of players to match
+them. If the snap counts cannot be loaded, the commands carry on without them. The
+downloads are kept for up to a day in your user cache directory, outside the repository,
+so the first run of a day is slower than the rest.
 
 ## Start/sit
 
@@ -373,6 +407,8 @@ uv run sports-tools backtest --seasons 2024 2025      # other seasons
 uv run sports-tools backtest --seasons 2021 2022 2023 2024 2025 2026   # more weeks, steadier figures
 uv run sports-tools backtest --league dynasty         # under one league's scoring and lineup
 uv run sports-tools backtest --html reports/backtest.html   # with a calibration chart
+uv run sports-tools backtest --source model           # grade the usage model in place of the baseline
+uv run sports-tools backtest --compare --seasons 2020 2021 2022 2023 2024 2025 2026   # the two side by side
 ```
 
 With made-up seasons, and some rows left out:
@@ -447,15 +483,67 @@ Projections against results, for players projected for 5 points or more
 - **Projections against results.** Bias, the typical miss and how often a result fell
   inside one spread and two, by position, for players projected for `--min-points` or more.
 
+### The baseline against the usage model
+
+`--compare` replays the weeks twice, once with each projection source, and prints the two
+side by side. It takes the same options as the rest, apart from `--source` and `--html`.
+With made-up seasons, which are nothing like real ones, and some rows left out:
+
+```
+Backtest of two projection sources, side by side
+Season 2026: 6 finished weeks replayed, 168 projections made by both sources.
+Scoring: standard, with 0.5 points for each reception.
+First source: the baseline, an average of each player's recent games.
+Second source: the usage model, built from snaps, targets, carries, the matchup and team totals.
+
+Typical miss, for players either source projected for 5 points or more
+  Pos   Players  baseline     model  Difference      The model was
+  RB         48      4.40     10.96  +6.55 ± 2.74    further off
+  K          22      2.57      2.57  +0.00 ± 0.00    the same
+  All       162      3.82      9.31  +5.49 ± 0.76    further off
+
+Average miss and bias, for the same players
+       Average miss                          Bias
+  Pos    baseline     model  Difference        baseline     model
+  All        3.13      7.87  +4.73 ± 0.47         +0.03     +7.56
+
+Lineups: 60 picked by each source from the same made-up rosters
+  Made-up leagues: 5 a week, each of 2 teams starting QB, RB, RB, WR, WR, TE, FLEX, K with a bench of 6 (seed 1).
+  Points a lineup scored: the baseline 97.48, the model 97.48. The difference is +0.00 ± 0.00, which is inside the margin, so no difference is shown.
+  The best lineup there was, picked with the results in hand, scored 101.78.
+
+Result: the model did not beat the baseline. Its projections were further off by more than the margin, and its lineups scored no more points.
+```
+
+- **Same players, same weeks.** Only projections both sources made are scored, and a
+  player counts in the tables when either source projected him for `--min-points` or
+  more. A difference is the model's figure less the baseline's, so a miss below 0 is a
+  closer projection.
+- **Margins.** Each margin is on the difference itself, measured week by week, so it is
+  much narrower than the margin on either source alone. A difference inside its margin is
+  what chance alone would do.
+- **Lineups.** Each week the players the two sources together rate best are dealt into
+  made-up rosters. Each source picks its best lineup from the same roster, and the points
+  those lineups went on to score are compared.
+- **The result line.** The model beats the baseline only when its typical miss is smaller
+  by more than the margin and its lineups do not score fewer points by more than theirs.
+  Otherwise the line says that it did not, or that these weeks do not show it either way.
+- **Which seasons.** The model's settings were fitted on the 2013 to 2019 seasons, so
+  those seasons flatter it and the report says so. Replay 2020 or later to grade it
+  fairly. Snap counts start in 2012, so earlier seasons run the model without them.
+
+`--source model` prints the ordinary report for the model alone: its calibration bands,
+the spread that fits its calls best and the check on the gaps behind its confident calls.
+
 `--ppr 1` changes the points for a reception under standard scoring. `--league` takes the
 scoring, the starting slots, the bench and the number of teams from one of your Sleeper
 leagues; it reads that league's rules and none of its rosters. `--teams`, `--leagues` and
 `--seed` change how the made-up leagues are dealt, and the same seed gives the same
 results. `--first-week 4` skips the weeks with little of the season to go on.
 
-The first run of a season downloads nflverse's player statistics and schedules and
-DynastyProcess's table of player ids, through `nflreadpy`, into your user cache
-directory. Nothing is written to the repository unless `--html` points there. With
+The first run of a season downloads nflverse's player statistics, schedules, snap counts
+and table of players, and DynastyProcess's table of player ids, through `nflreadpy`, into
+your user cache directory. Nothing is written to the repository unless `--html` points there. With
 `--league` the page names your league, so keep it under `reports/`, which git ignores.
 
 What it cannot tell you: only players who went on to play are counted, so injuries and
@@ -588,14 +676,15 @@ file, because the action runs only the copy on `main`.
 ```
 src/sports_tools/   the package
   sleeper/          the Sleeper client, its models and the lineup view
-  projections/      past results from nflverse, the baseline projection and its spread
+  projections/      past results from nflverse, the baseline, the usage model and the spread
   lineup/           the lineup optimizer, the confidence in each call and the report
   waivers/          the free-agent pool, the ranked targets with drops and bids
   odds/             odds maths, the client for The Odds API and the consensus fair chance
   promos/           promotion types, their valuation, the best-play search and the report
   smart_bets/       the prices that beat the fair price, their stakes and the list
   bets/             the bet log, closing-line value, bankroll rules and the year-end summary
-  backtest/         past weeks replayed to grade the projections and the confidence figures
+  backtest/         past weeks replayed to grade the projections, the confidence figures and one
+                    projection source against another
   api/              the FastAPI service behind the web app, and the `serve` command
   weekly.py         one week's lineup and waiver work, shared by the CLI and the service
 web/                the web app: React and TypeScript, built by Vite

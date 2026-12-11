@@ -125,6 +125,19 @@ def test_a_starter_who_only_changes_slot_is_not_counted_as_a_change(
     assert team["changes"] == 1
 
 
+def test_the_service_uses_the_projection_source_in_the_settings(
+    recorder: Recorder, tmp_path: Path, client: TestClient
+) -> None:
+    settings = Settings(
+        sleeper_username="test_manager", cache_dir=tmp_path, projection_source="model"
+    )
+
+    body = make_client(make_engine(recorder, settings)).get(LINEUP).json()
+
+    assert body["notes"][-2].startswith("Projections are from the usage model.")
+    assert body["lineup"] != client.get(LINEUP).json()["lineup"]
+
+
 def test_lineup_gives_each_call_with_its_confidence(client: TestClient) -> None:
     body = client.get(LINEUP).json()
 
@@ -147,6 +160,7 @@ def test_lineup_gives_each_call_with_its_confidence(client: TestClient) -> None:
     assert lineup["calls"][1]["confidence_text"] == ""
     assert "Tad Ender" in names(lineup["bench"])
     assert body["notes"][0].startswith("Confidence is the probability")
+    assert body["notes"][-2].startswith("Projections assume the player plays, and do not know")
     assert body["notes"][-1].startswith("Player statistics and schedules: nflverse")
 
 

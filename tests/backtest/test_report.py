@@ -91,6 +91,18 @@ def test_build_report_scores_the_calls_and_the_projections() -> None:
     ]
 
 
+def test_the_report_names_the_projection_source_replayed() -> None:
+    text = render_text(report(replace(SETUP, source="model")))
+
+    assert (
+        "\nProjections: the usage model, built from snaps, targets, carries, the matchup and "
+        "team totals.\n"
+    ) in text
+    assert "<p>Projections: the usage model, built from" in render_html(
+        report(replace(SETUP, source="model"))
+    )
+
+
 def test_render_text() -> None:
     text = render_text(report())
 
@@ -98,6 +110,7 @@ def test_render_text() -> None:
         "Backtest of the projections and the start/sit confidence\n"
         "Seasons 2025 and 2026: 2 finished weeks replayed, 6 projections graded.\n"
         "Scoring: standard, with 0.5 points for each reception.\n"
+        "Projections: the baseline, an average of each player's recent games.\n"
         "Made-up leagues: 5 a week, each of 12 teams starting QB, RB, FLEX with a bench of 2 "
         "(seed 1).\n"
         "Spreads: the typical past miss times 1.06, the setting the weekly commands use "

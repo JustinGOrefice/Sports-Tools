@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
+from sports_tools.backtest import compare
 from sports_tools.backtest.leagues import (
     DEFAULT_LEAGUES,
     DEFAULT_SEED,
@@ -21,11 +22,19 @@ from sports_tools.backtest.leagues import (
     grade,
     playable_slots,
 )
+from sports_tools.backtest.models import WeekReplay
 from sports_tools.backtest.replay import replay
 from sports_tools.backtest.report import Setup, build_report, render_html, render_text
 from sports_tools.config import Settings
 from sports_tools.projections.models import Dataset
 from sports_tools.projections.nflverse import load_dataset
+from sports_tools.projections.sources import (
+    BASELINE,
+    MODEL,
+    SOURCES,
+    UnknownSourceError,
+    source_factory,
+)
 from sports_tools.sleeper.cache import FileCache
 from sports_tools.sleeper.client import SleeperClient
 from sports_tools.sleeper.lineup import fetch_leagues, select_leagues
@@ -187,6 +196,17 @@ def add_backtest_command(commands: argparse._SubParsersAction[argparse.ArgumentP
         help="the smallest projection counted in the accuracy table (default: %(default)g)",
     )
     backtest.add_argument(
+        "--source",
+        choices=SOURCES,
+        help=f"the projection source to replay (default: SPORTS_TOOLS_PROJECTIONS, or {BASELINE})",
+    )
+    backtest.add_argument(
+        "--compare",
+        action="store_true",
+        help=f"replay the weeks with the {BASELINE} and with the {MODEL}, and print how the "
+        "two did on the same players and the same made-up rosters",
+    )
+    backtest.add_argument(
         "--html",
         type=Path,
         metavar="FILE",
@@ -234,6 +254,31 @@ def rules(args: argparse.Namespace, client: SleeperClient, settings: Settings) -
     return found
 
 
+def _checked(args: argparse.Namespace, settings: Settings) -> str:
+    """The name of the source to replay, once the options are known to fit together."""
+    if args.compare and args.source is not None:
+        raise BacktestError(
+            f"--compare replays the {BASELINE} and the {MODEL}, so --source has no say. Pass one."
+        )
+    if args.compare and args.html is not None:
+        raise BacktestError("--compare prints to the terminal only. Leave --html out.")
+    name: str = args.source or settings.projection_source
+    try:
+        source_factory(name)
+    except UnknownSourceError as error:
+        raise BacktestError(str(error)) from None
+    return name
+
+
+def _no_weeks(seasons: Sequence[int]) -> int:
+    print(
+        "error: nflverse has no finished week to replay in "
+        f"{' or '.join(str(season) for season in seasons)}. Pass --seasons to choose others.",
+        file=sys.stderr,
+    )
+    return 1
+
+
 def run_backtest(
     args: argparse.Namespace,
     client: SleeperClient,
@@ -243,6 +288,7 @@ def run_backtest(
 ) -> int:
     """Replay the seasons asked for, and print how the calls and the projections did."""
     try:
+        source = _checked(args, settings)
         chosen = rules(args, client, settings)
     except BacktestError as error:
         print(f"error: {error}", file=sys.stderr)
@@ -252,15 +298,6 @@ def run_backtest(
         dataset = load_dataset(
             seasons_to_load(seasons), settings.cache_dir / "nflverse", FileCache(settings.cache_dir)
         )
-    weeks = replay(dataset, seasons, chosen.scoring, first_week=args.first_week)
-    if not weeks:
-        print(
-            "error: nflverse has no finished week to replay in "
-            f"{' or '.join(str(season) for season in seasons)}. Pass --seasons to choose others.",
-            file=sys.stderr,
-        )
-        return 1
-    calls = grade(weeks, chosen.slots, teams=chosen.teams, leagues=args.leagues, seed=args.seed)
     setup = Setup(
         seasons=seasons,
         scoring=chosen.described,
@@ -270,7 +307,32 @@ def run_backtest(
         seed=args.seed,
         first_week=args.first_week,
         min_points=args.min_points,
+        source=source,
     )
+
+    def replayed(name: str) -> list[WeekReplay]:
+        return replay(
+            dataset,
+            seasons,
+            chosen.scoring,
+            first_week=args.first_week,
+            source=source_factory(name),
+        )
+
+    if args.compare:
+        first, second = replayed(BASELINE), replayed(MODEL)
+        if not first or not second:
+            return _no_weeks(seasons)
+        print(
+            compare.render_text(
+                compare.build_comparison(first, second, setup, now, (BASELINE, MODEL))
+            )
+        )
+        return 0
+    weeks = replayed(source)
+    if not weeks:
+        return _no_weeks(seasons)
+    calls = grade(weeks, chosen.slots, teams=chosen.teams, leagues=args.leagues, seed=args.seed)
     report = build_report(weeks, calls, setup, now)
     print(render_text(report))
     if args.html is not None:
