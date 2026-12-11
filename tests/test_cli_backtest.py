@@ -139,13 +139,16 @@ def test_backtest_compares_the_baseline_and_the_model(
     captured = capsys.readouterr()
     assert captured.err == ""
     lines = captured.out.splitlines()
+    model = (
+        "Second source: the usage model, built from snaps, targets, carries, the matchup and "
+        "team totals."
+    )
     assert lines[:5] == [
         "Backtest of two projection sources, side by side",
         "Season 2026: 6 finished weeks replayed, 168 projections made by both sources.",
         "Scoring: standard, with 0.5 points for each reception.",
         "First source: the baseline, an average of each player's recent games.",
-        "Second source: the usage model, built from snaps, targets, carries, the matchup and "
-        "team totals.",
+        model,
     ]
     assert lines[6:8] == [
         "Typical miss",

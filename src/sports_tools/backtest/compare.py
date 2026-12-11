@@ -510,17 +510,20 @@ def render_text(comparison: Comparison) -> str:
     if comparison.lineups is not None:
         lines += [*_lineup_lines(comparison, comparison.lineups), ""]
     lines.append(verdict(comparison))
-    notes = [
+    differences = (
         "Both sources are scored on the same players in the same weeks. A difference is the "
         f"{second}'s figure less the {first}'s, so a miss below 0 is a closer projection "
-        "and lineup points above 0 are a better lineup.",
+        "and lineup points above 0 are a better lineup."
+    )
+    measures = (
         "Typical miss is the root mean square of the misses, average miss is the average "
-        "size of one, and bias is how much more the players scored than projected.",
-        *NOTES[:3],
+        "size of one, and bias is how much more the players scored than projected."
+    )
+    rosters = (
         "The made-up rosters hold the players the two sources together rate best, dealt at "
-        "random. Your own rosters are not used.",
-        NOTES[4],
-    ]
+        "random. Your own rosters are not used."
+    )
+    notes = [differences, measures, *NOTES[:3], rosters, NOTES[4]]
     fitted = fitted_note(comparison)
     if fitted is not None:
         notes.append(fitted)
