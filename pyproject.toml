@@ -88,6 +88,7 @@ max-complexity = 10
 "src/sports_tools/cli.py" = ["T201"]         # the CLI prints
 "src/sports_tools/backtest/command.py" = ["T201"]  # a command of the CLI, which prints
 "src/sports_tools/api/command.py" = ["T201"]       # a command of the CLI, which prints
+"src/sports_tools/review/command.py" = ["T201"]    # a command of the CLI, which prints
 
 [tool.mypy]
 python_version = "3.15"

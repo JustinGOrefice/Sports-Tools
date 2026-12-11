@@ -1,0 +1,167 @@
+"""A season of the owner's lineups, reviewed league by league.
+
+For each league the finished weeks are replayed under its own scoring, which gives what the
+tool would have projected for every player who went on to play. Sleeper's matchups then
+give the lineup the owner set each week and what every player on the team scored.
+
+The command line calls this, and the web service can call the same function.
+"""
+
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+from sports_tools.backtest.replay import finished_weeks, replay_season
+from sports_tools.projections.models import Dataset
+from sports_tools.projections.sources import source_factory
+from sports_tools.review.lineups import WeekReview, review_week
+from sports_tools.sleeper import SleeperClient
+from sports_tools.sleeper.lineup import LeagueLineup, find_roster
+from sports_tools.sleeper.models import League, Matchup, Player, User
+
+NO_TEAM = "You have no team in this league."
+BEST_BALL = (
+    "This is a best-ball league. Sleeper picks the lineup, so there is no start/sit decision "
+    "to review."
+)
+NO_WEEKS = "No finished week has a lineup of yours to review."
+
+
+@dataclass(frozen=True)
+class TeamReview:
+    entry: LeagueLineup
+    weeks: tuple[WeekReview, ...]
+    # Why there is nothing to review, when there is not.
+    skipped: str | None = None
+
+
+@dataclass(frozen=True)
+class SeasonReview:
+    season: int
+    # The finished weeks looked at, in order.
+    weeks: Sequence[int]
+    # The projection source the tool's lineups came from, by its name.
+    source: str
+    teams: Sequence[TeamReview]
+
+
+def played_by_week(dataset: Dataset, season: int) -> dict[int, set[str]]:
+    """The players with statistics in each week of a season."""
+    played: dict[int, set[str]] = defaultdict(set)
+    for player_id, logs in dataset.logs.items():
+        for log in logs:
+            if log.season == season:
+                played[log.week].add(player_id)
+    return played
+
+
+def counts(league: League, matchup: Matchup, week: int) -> bool:
+    """Whether a week's lineup was one the owner had a reason to set.
+
+    A team with no players has been eliminated or did not exist yet. In the league's
+    playoff weeks a team without a game has a bye or is out, and its lineup decides
+    nothing. A regular-season week counts with or without an opponent, because some
+    leagues have none.
+    """
+    if not matchup.players:
+        return False
+    # Sleeper gives 0 to a league without playoffs.
+    start = league.settings.playoff_week_start or 0
+    in_playoffs = 0 < start <= week
+    return matchup.matchup_id is not None or not in_playoffs
+
+
+def _opponent(matchups: Sequence[Matchup], mine: Matchup) -> Matchup | None:
+    """The other roster in the same game. None when the week has no opponent."""
+    if mine.matchup_id is None:
+        return None
+    return next(
+        (
+            other
+            for other in matchups
+            if other.matchup_id == mine.matchup_id and other.roster_id != mine.roster_id
+        ),
+        None,
+    )
+
+
+@dataclass(frozen=True)
+class Past:
+    """The finished weeks to review, and what replaying them takes."""
+
+    dataset: Dataset
+    season: int
+    # The finished weeks to review, in order. Empty when there is none.
+    weeks: Sequence[int]
+    # The projection source the tool's lineups come from, by its name.
+    source: str
+
+
+def past_weeks(dataset: Dataset, season: int, source: str, week: int | None = None) -> Past:
+    """The finished weeks of a season, or the one finished week asked for."""
+    weeks = [
+        finished
+        for finished in finished_weeks(dataset.schedule, season)
+        if week is None or finished == week
+    ]
+    return Past(dataset, season, weeks, source)
+
+
+def review_team(
+    client: SleeperClient,
+    user: User,
+    entry: LeagueLineup,
+    players: Mapping[str, Player],
+    past: Past,
+) -> TeamReview:
+    """The owner's lineups in one league, week by week."""
+    league = entry.league
+    roster = find_roster(client.rosters(league.league_id), user.user_id)
+    if entry.lineup is None or roster is None:
+        return TeamReview(entry, (), NO_TEAM)
+    if league.settings.best_ball:
+        return TeamReview(entry, (), BEST_BALL)
+    dataset, season = past.dataset, past.season
+    replayed = replay_season(dataset, season, league.scoring, source=source_factory(past.source))
+    projected = {
+        week.week: {player.player_id: player for player in week.players} for week in replayed
+    }
+    played = played_by_week(dataset, season)
+    reviews = []
+    for week in past.weeks:
+        matchups = client.matchups(league.league_id, week)
+        mine = next((item for item in matchups if item.roster_id == roster.roster_id), None)
+        if mine is None or not counts(league, mine, week):
+            continue
+        # The statistics follow these players, and have nothing for them this week.
+        absent = {
+            player_id
+            for player_id in (*mine.starters, *mine.players)
+            if player_id in dataset.logs and player_id not in played[week]
+        }
+        reviews.append(
+            review_week(
+                league,
+                week,
+                mine,
+                players,
+                projected.get(week, {}),
+                absent=absent,
+                opponent=_opponent(matchups, mine),
+            )
+        )
+    return TeamReview(entry, tuple(reviews), None if reviews else NO_WEEKS)
+
+
+def review_season(
+    client: SleeperClient, user: User, lineups: Sequence[LeagueLineup], past: Past
+) -> SeasonReview:
+    """Review the lineups the owner set in each league.
+
+    With no finished week to look at, no team is reviewed.
+    """
+    if not past.weeks:
+        return SeasonReview(past.season, past.weeks, past.source, [])
+    players = client.players()
+    teams = [review_team(client, user, entry, players, past) for entry in lineups]
+    return SeasonReview(past.season, past.weeks, past.source, teams)
