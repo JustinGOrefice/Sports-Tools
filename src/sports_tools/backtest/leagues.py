@@ -163,6 +163,8 @@ def team_calls(roster: Sequence[GradedPlayer], slots: RosterSlots) -> list[Grade
                 ),
                 outcome=_outcome(starter.actual, other.actual),
                 same_game=same_game,
+                starter_miss=starter.miss,
+                other_miss=other.miss,
             )
         )
     return calls

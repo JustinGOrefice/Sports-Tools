@@ -540,7 +540,8 @@ every spread 6% wider, and the owner asked for that to be applied:
   weekly commands hold it.
 - The backtest grades the spreads with the setting in them. Its best-fitting spread is
   measured against the applied one, and the same line names the setting that would fit
-  best, which is the figure to put in `SPREAD_SCALE` after a later run.
+  best and the range around it. `SPREAD_SCALE` should move only when it falls outside
+  that range on a run over many seasons.
 
 In that run the calls between two players in the same game were right more often than
 stated, by more than the margin, and the owner asked for them to be fixed. The cause was
@@ -558,6 +559,39 @@ looked for before any figure was fitted, on 2026-12-10, over the same two season
 - The backtest now reports the measured link beside the same-game calls, and says when
   the link is not why those calls are outside their margin. The measured link is the
   figure to put in `SAME_GAME_LINK` after a later run.
+
+The owner ran it again with 60 leagues a week. The setting that fitted best read 1.08
+where 1.06 is in use, and the calls stated above 90% were right 84% of the time. The owner
+asked for both to be fixed and whether the fit rests on a large enough sample. Both were
+looked into on 2026-12-11 with the backtest's code, on nflverse's results for the 2016 to
+2026 seasons under half-point scoring, before any figure was moved:
+
+- The fit rests on weeks, not calls. The 2025 and 2026 seasons are 31 finished weeks, and
+  more made-up leagues deal the same weeks again. On those weeks the setting that fits
+  best lands between 1.04 and 1.10 as the teams dealt change, and anything from about 0.98
+  to 1.17 fits about as well. So 1.06 against 1.08 is chance.
+- Over all eleven seasons, 188 weeks, the setting that fits best is 1.07 with 20 leagues a
+  week and 1.08 with 60, and 1.02 to 1.12 fit about as well. The nine seasons the setting
+  was not fitted on give the same. Single seasons range from 0.99 to 1.26. So
+  `SPREAD_SCALE` stays at 1.06: the sample supports no other figure.
+- The calls stated above 90% are too confident over the eleven seasons too: stated 92%,
+  right 88%, a gap of 4 points with a margin of 4. Those calls are few. With 20 leagues a
+  week they come from about 230 starters, each counted once a week, over eleven seasons,
+  and from about 60 over the last two, where the margin is 10 points.
+- The cause is the projected gap, not the spread. In those calls the starter was projected
+  16.2 points ahead and finished 13.8 ahead: he scored 2.3 points below his projection,
+  and the other player 0.2 above his. In the calls stated at 80% to 90% the starter fell
+  1.2 short. The misses are the right size for their spreads, and a curve with heavier
+  tails or a finer grouping of the small projections left the bands where they were.
+- So no setting moved. The projections of the best-projected players run high, and a
+  wider spread only offsets that on average. That is a matter for the projection model
+  in this phase, which should be scored on it.
+- The backtest now gives the range of spreads that fit the weeks replayed about as well
+  as the best one, and says when that range is wide because the weeks are few. A new line
+  compares the projected gap of the calls stated at 80% or more with the gap the players
+  finished with, and says when the gaps were projected too wide. The notes say that the
+  figures rest on weeks, and that more seasons narrow a margin where more leagues hardly
+  do.
 
 The reports used to say that their figures had not been checked. At the owner's request
 they now say what the backtest checks and what it does not, and they hold no results
