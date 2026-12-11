@@ -1,0 +1,316 @@
+"""The shapes the web service answers in, and how the engine's results become them.
+
+The wording comes from the report modules, so the web app says what the command line says.
+`web/src/types.ts` mirrors these models for the front end.
+"""
+
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict
+
+from sports_tools.lineup import report as lineup_report
+from sports_tools.lineup.advice import Advice, BenchCall, Call, Change, Move, Status
+from sports_tools.lineup.report import Report, TeamAdvice
+from sports_tools.projections.nflverse import ATTRIBUTION
+from sports_tools.projections.outlook import PlayerOutlook
+from sports_tools.sleeper.lineup import LeagueLineup
+from sports_tools.waivers import report as waiver_report
+from sports_tools.waivers.report import TeamWaivers
+from sports_tools.waivers.targets import Target, WaiverAdvice, Watched
+
+
+class Schema(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+
+class PlayerOut(Schema):
+    player_id: str
+    name: str
+    position: str | None
+    team: str | None
+    injury_status: str | None
+    # Expected fantasy points under the league's scoring, and one standard deviation.
+    points: float | None
+    spread: float | None
+    # The opponent as the reports show it: "@DAL" away, "DAL" at home, "bye" on a bye.
+    game: str
+    kickoff: datetime | None
+    bye: bool
+
+
+class CallOut(Schema):
+    slot: str
+    player: PlayerOut | None
+    was: PlayerOut | None
+    alternative: PlayerOut | None
+    confidence: float | None
+    # The confidence as the reports print it, such as "62%" or ">99%". Empty without one.
+    confidence_text: str
+    coin_flip: bool
+    changed: bool
+    # His game has kicked off, so he stays where he is.
+    locked: bool
+    reasons: list[str]
+
+
+class BenchOut(Schema):
+    player: PlayerOut
+    instead_of: PlayerOut | None
+    chance: float | None
+    # Such as "41% to outscore Rush Carrier". Empty when there is nobody to compare with.
+    verdict: str
+    coin_flip: bool
+    reasons: list[str]
+
+
+class LineupOut(Schema):
+    current_points: float
+    recommended_points: float
+    gain: float
+    summary: str
+    # What to change in Sleeper, in words: who to start, who to sit, who changes slot.
+    changes: list[str]
+    calls: list[CallOut]
+    bench: list[BenchOut]
+
+
+class LeagueOut(Schema):
+    league_id: str
+    name: str
+    season: str
+    # None when the user has no team in the league.
+    team_name: str | None
+    record: str | None
+
+
+class TeamSummary(Schema):
+    league: LeagueOut
+    # None when the user has no team in the league, or the team has no players.
+    summary: str | None
+    recommended_points: float | None
+    changes: int
+    coin_flips: int
+
+
+class OverviewOut(Schema):
+    user: str
+    season: int
+    week: int
+    generated: datetime
+    teams: list[TeamSummary]
+
+
+class LineupPage(Schema):
+    league: LeagueOut
+    season: int
+    week: int
+    generated: datetime
+    # None when the user has no team in the league, or the team has no players.
+    lineup: LineupOut | None
+    notes: list[str]
+
+
+class TargetOut(Schema):
+    player: PlayerOut
+    drop: PlayerOut | None
+    gain: float
+    chance: float
+    chance_text: str
+    trending: bool
+    reasons: list[str]
+
+
+class WatchedOut(Schema):
+    player: PlayerOut
+    note: str
+
+
+class WaiversOut(Schema):
+    heading: str
+    targets: list[TargetOut]
+    # Why there are no targets. None when there are some.
+    no_move: str | None
+    keeper_note: str | None
+    # The most-added free agents the projections do not rate. Sleeper is credited in `notes`.
+    watched: list[WatchedOut]
+
+
+class WaiversPage(Schema):
+    league: LeagueOut
+    season: int
+    week: int
+    # None when the user has no team in the league.
+    waivers: WaiversOut | None
+    notes: list[str]
+
+
+class SettingsOut(Schema):
+    version: str
+    sleeper_username: str | None
+    # Whether a key is set. The key itself is never sent.
+    odds_api_key_set: bool
+    credits: list[str]
+
+
+def player_out(player: PlayerOutlook) -> PlayerOut:
+    return PlayerOut(
+        player_id=player.player_id,
+        name=player.name,
+        position=player.position,
+        team=player.team,
+        injury_status=player.injury_status,
+        points=player.points,
+        spread=player.spread,
+        game=lineup_report.opponent(player),
+        kickoff=player.kickoff,
+        bye=player.bye,
+    )
+
+
+def _optional(player: PlayerOutlook | None) -> PlayerOut | None:
+    return player_out(player) if player else None
+
+
+def call_out(call: Call) -> CallOut:
+    return CallOut(
+        slot=call.slot,
+        player=_optional(call.player),
+        was=_optional(call.was),
+        alternative=_optional(call.alternative),
+        confidence=call.confidence,
+        confidence_text=lineup_report.percent(call.confidence)
+        if call.confidence is not None
+        else "",
+        coin_flip=call.coin_flip,
+        changed=call.changed,
+        locked=call.status is Status.STARTED,
+        reasons=list(call.reasons),
+    )
+
+
+def bench_out(call: BenchCall) -> BenchOut:
+    return BenchOut(
+        player=player_out(call.player),
+        instead_of=_optional(call.instead_of),
+        chance=call.chance,
+        verdict=lineup_report.bench_verdict(call),
+        coin_flip=call.coin_flip,
+        reasons=list(call.reasons),
+    )
+
+
+def _steps(changes: tuple[Change, ...], moves: tuple[Move, ...]) -> list[str]:
+    return [
+        *(lineup_report.describe_change(change) for change in changes),
+        *(lineup_report.describe_move(move) for move in moves),
+    ]
+
+
+def lineup_out(advice: Advice | None) -> LineupOut | None:
+    if advice is None or not lineup_report.has_players(advice):
+        return None
+    return LineupOut(
+        current_points=advice.current_points,
+        recommended_points=advice.recommended_points,
+        gain=advice.gain,
+        summary=lineup_report.summary(advice),
+        changes=_steps(advice.changes, advice.moves),
+        calls=[call_out(call) for call in advice.calls],
+        bench=[bench_out(call) for call in advice.bench],
+    )
+
+
+def league_out(entry: LeagueLineup) -> LeagueOut:
+    league, lineup = entry.league, entry.lineup
+    record = None
+    if lineup is not None:
+        record = f"{lineup.wins}-{lineup.losses}"
+        if lineup.ties:
+            record += f"-{lineup.ties}"
+    return LeagueOut(
+        league_id=league.league_id,
+        name=league.name,
+        season=league.season,
+        team_name=lineup.team_name if lineup else None,
+        record=record,
+    )
+
+
+def team_summary(team: TeamAdvice) -> TeamSummary:
+    lineup = lineup_out(team.advice)
+    return TeamSummary(
+        league=league_out(team.entry),
+        summary=lineup.summary if lineup else None,
+        recommended_points=lineup.recommended_points if lineup else None,
+        changes=len(lineup.changes) if lineup else 0,
+        coin_flips=sum(call.coin_flip for call in lineup.calls) if lineup else 0,
+    )
+
+
+def overview_out(user: str, report: Report) -> OverviewOut:
+    return OverviewOut(
+        user=user,
+        season=report.season,
+        week=report.week,
+        generated=report.generated,
+        teams=[team_summary(team) for team in report.teams],
+    )
+
+
+def lineup_page(report: Report) -> LineupPage:
+    """The page for the one league in the report."""
+    team = report.teams[0]
+    return LineupPage(
+        league=league_out(team.entry),
+        season=report.season,
+        week=report.week,
+        generated=report.generated,
+        lineup=lineup_out(team.advice),
+        notes=[*lineup_report.NOTES, ATTRIBUTION],
+    )
+
+
+def target_out(target: Target, budget_left: int | None) -> TargetOut:
+    bid = waiver_report.describe_bid(target, budget_left)
+    return TargetOut(
+        player=player_out(target.player),
+        drop=_optional(target.drop),
+        gain=target.gain,
+        chance=target.chance,
+        chance_text=lineup_report.percent(target.chance),
+        trending=target.adds is not None,
+        reasons=[*([bid] if bid else []), *target.reasons],
+    )
+
+
+def watched_out(watched: Watched) -> WatchedOut:
+    return WatchedOut(
+        player=player_out(watched.player), note=waiver_report.describe_watched(watched)
+    )
+
+
+def waivers_out(team: TeamWaivers) -> WaiversOut | None:
+    advice: WaiverAdvice | None = team.advice
+    if advice is None:
+        return None
+    keeper = bool(advice.targets) and team.entry.league.settings.type in waiver_report.KEEPER_TYPES
+    return WaiversOut(
+        heading=f"Waiver targets for {waiver_report.weeks_label(advice.weeks)}",
+        targets=[target_out(target, advice.budget_left) for target in advice.targets],
+        no_move=None if advice.targets else waiver_report.NO_MOVE,
+        keeper_note=waiver_report.KEEPER_NOTE if keeper else None,
+        watched=[watched_out(watched) for watched in advice.watched],
+    )
+
+
+def waivers_page(report: waiver_report.WaiverReport) -> WaiversPage:
+    """The page for the one league in the report."""
+    team = report.teams[0]
+    return WaiversPage(
+        league=league_out(team.entry),
+        season=report.season,
+        week=report.week,
+        waivers=waivers_out(team),
+        # The notes the command line prints, in its order. One of them credits Sleeper.
+        notes=[*waiver_report.FOOTNOTES, ATTRIBUTION],
+    )

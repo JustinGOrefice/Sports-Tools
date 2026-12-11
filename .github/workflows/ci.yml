@@ -33,6 +33,20 @@ jobs:
         run: uv run mypy
       - name: Tests (80% coverage floor)
         run: uv run pytest
+      # The web app in web/, on the Node that comes with the runner. Its steps sit in this
+      # job because the ruleset requires it, so a web update cannot merge on Python alone.
+      - name: Install the web app's packages
+        run: |
+          node --version
+          npm --prefix web ci
+      - name: Web app lint
+        run: npm --prefix web run lint
+      - name: Web app type check
+        run: npm --prefix web run typecheck
+      - name: Web app tests
+        run: npm --prefix web test
+      - name: Web app build
+        run: npm --prefix web run build
 
   audit:
     name: Audit dependencies
@@ -49,6 +63,10 @@ jobs:
         run: >-
           uvx pip-audit --no-deps --disable-pip
           --requirement "$RUNNER_TEMP/requirements.txt"
+      # The web app's packages, dev tools included, as web/package-lock.json pins them.
+      - name: Audit the web app's locked dependencies
+        run: npm audit --audit-level=moderate
+        working-directory: web
 
   secrets:
     name: Secret scan

@@ -1,0 +1,359 @@
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from sports_tools import __version__
+from sports_tools.api.app import create_app
+from sports_tools.api.engine import Engine
+from sports_tools.config import Settings
+from sports_tools.projections.models import Dataset
+from sports_tools.projections.nflverse import ATTRIBUTION, NflverseError
+from sports_tools.waivers import report as waiver_report
+from tests.api.builders import Recorder, make_client, make_engine, make_settings
+from tests.fakes import LEAGUE_ID, OTHER_LEAGUE_ID, USER_ID, league_json
+
+LINEUP = f"/api/leagues/{LEAGUE_ID}/lineup"
+WAIVERS = f"/api/leagues/{LEAGUE_ID}/waivers"
+
+
+def names(players: list[dict[str, Any]]) -> list[str]:
+    return [item["player"]["name"] for item in players]
+
+
+def test_health(client: TestClient) -> None:
+    response = client.get("/api/health")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "version": __version__}
+
+
+def test_settings_say_whether_a_key_is_set_and_never_send_it(
+    recorder: Recorder, tmp_path: Path
+) -> None:
+    settings = Settings(
+        sleeper_username="test_manager", cache_dir=tmp_path, odds_api_key="made-up-key"
+    )
+
+    response = make_client(make_engine(recorder, settings)).get("/api/settings")
+
+    assert response.json() == {
+        "version": __version__,
+        "sleeper_username": "test_manager",
+        "odds_api_key_set": True,
+        "credits": [
+            "Leagues, rosters and trending adds: Sleeper.",
+            "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess.",
+        ],
+    }
+    assert "made-up-key" not in response.text
+
+
+def test_overview_lists_every_league(client: TestClient) -> None:
+    body = client.get("/api/overview").json()
+
+    assert body["user"] == "Test Manager"
+    assert (body["season"], body["week"]) == (2026, 15)
+    assert body["generated"] == "2026-12-17T12:00:00Z"
+    team, no_team = body["teams"]
+    assert team["league"] == {
+        "league_id": LEAGUE_ID,
+        "name": "Synthetic League",
+        "season": "2026",
+        "team_name": "Synthetic Squad",
+        "record": "8-5-1",
+    }
+    assert team["summary"] == "Projected points: 66.6. No changes to make."
+    assert team["recommended_points"] == pytest.approx(66.55, abs=0.01)
+    assert (team["changes"], team["coin_flips"]) == (0, 0)
+    assert no_team == {
+        "league": {
+            "league_id": OTHER_LEAGUE_ID,
+            "name": "Commissioner Only",
+            "season": "2026",
+            "team_name": None,
+            "record": None,
+        },
+        "summary": None,
+        "recommended_points": None,
+        "changes": 0,
+        "coin_flips": 0,
+    }
+
+
+def test_overview_counts_the_changes_to_make(recorder: Recorder, client: TestClient) -> None:
+    # The flex slot is left empty, with a receiver on the bench who can fill it.
+    roster = recorder.sleeper.routes[f"/league/{LEAGUE_ID}/rosters"][0]
+    roster["starters"] = ["101", "102", "103", "0", "105"]
+    roster["settings"]["ties"] = 0
+
+    team = client.get("/api/overview").json()["teams"][0]
+
+    assert team["changes"] == 1
+    assert team["league"]["record"] == "8-5"
+    assert team["summary"].startswith("Projected points: ")
+    assert "with these changes" in team["summary"]
+
+
+def test_lineup_gives_each_call_with_its_confidence(client: TestClient) -> None:
+    body = client.get(LINEUP).json()
+
+    assert body["league"]["team_name"] == "Synthetic Squad"
+    assert (body["season"], body["week"]) == (2026, 15)
+    lineup = body["lineup"]
+    assert [call["slot"] for call in lineup["calls"]] == ["QB", "RB", "WR", "FLEX", "SUPER_FLEX"]
+    quarterback = lineup["calls"][0]
+    assert quarterback["player"]["name"] == "Quinn Backer"
+    assert quarterback["player"]["game"] == "DAL"
+    assert quarterback["player"]["kickoff"] == "2026-12-20T18:00:00Z"
+    assert quarterback["alternative"]["name"] == "Tad Ender"
+    assert quarterback["confidence"] > 0.99
+    assert quarterback["confidence_text"] == ">99%"
+    assert not quarterback["changed"]
+    assert not quarterback["locked"]
+    assert quarterback["reasons"][0].startswith("Projected for 18.2 points")
+    assert lineup["calls"][1]["player"]["game"] == "@KC"
+    assert lineup["calls"][1]["confidence"] is None
+    assert lineup["calls"][1]["confidence_text"] == ""
+    assert "Tad Ender" in names(lineup["bench"])
+    assert body["notes"][0].startswith("Confidence is the probability")
+    assert body["notes"][-1].startswith("Player statistics and schedules: nflverse")
+
+
+def test_lineup_lists_the_changes_in_words(recorder: Recorder, client: TestClient) -> None:
+    roster = recorder.sleeper.routes[f"/league/{LEAGUE_ID}/rosters"][0]
+    roster["starters"] = ["101", "102", "103", "0", "105"]
+
+    lineup = client.get(LINEUP).json()["lineup"]
+
+    assert len(lineup["changes"]) == 1
+    assert lineup["changes"][0].startswith("Start Flex Option (WR, GB) [Questionable] at FLEX")
+    flex = lineup["calls"][3]
+    assert flex["changed"]
+    assert flex["was"] is None
+    assert lineup["gain"] == pytest.approx(lineup["recommended_points"] - lineup["current_points"])
+    bench = {item["player"]["name"]: item for item in lineup["bench"]}
+    assert bench["Tad Ender"]["instead_of"] is not None
+    assert "to outscore" in bench["Tad Ender"]["verdict"]
+
+
+def test_a_player_whose_game_has_started_is_locked(recorder: Recorder, client: TestClient) -> None:
+    recorder.now = recorder.now.replace(day=20, hour=19)
+
+    calls = client.get(LINEUP).json()["lineup"]["calls"]
+
+    assert all(call["locked"] for call in calls)
+
+
+def test_lineup_for_a_league_without_a_team(client: TestClient) -> None:
+    body = client.get(f"/api/leagues/{OTHER_LEAGUE_ID}/lineup").json()
+
+    assert body["league"]["team_name"] is None
+    assert body["lineup"] is None
+
+
+def test_lineup_for_a_team_without_players(recorder: Recorder, client: TestClient) -> None:
+    roster = recorder.sleeper.routes[f"/league/{LEAGUE_ID}/rosters"][0]
+    roster.update(starters=None, players=None, reserve=None)
+    recorder.sleeper.routes[f"/user/{USER_ID}/leagues/nfl/2026"] = [
+        league_json(roster_positions=[])
+    ]
+
+    body = client.get(LINEUP).json()
+
+    assert body["league"]["team_name"] == "Synthetic Squad"
+    assert body["lineup"] is None
+
+
+def test_waivers_rank_the_targets_with_a_drop_and_a_bid(client: TestClient) -> None:
+    body = client.get(WAIVERS).json()
+
+    waivers = body["waivers"]
+    assert waivers["heading"] == "Waiver targets for weeks 15 to 17"
+    assert waivers["no_move"] is None
+    assert waivers["keeper_note"] is None
+    first, second = waivers["targets"][:2]
+    assert first["player"]["name"] == "Wire Wonder"
+    assert first["drop"]["name"] == "Tad Ender"
+    assert first["gain"] > second["gain"] > 0
+    assert first["chance_text"] == ">99%"
+    assert not first["trending"]
+    assert first["reasons"][0] == "Suggested bid: $25 of the $63 you have left."
+    assert second["player"]["name"] == "Spare Back"
+    assert second["trending"]
+    watched = {item["player"]["name"]: item["note"] for item in waivers["watched"]}
+    assert watched["Sore Catcher"].startswith("900 adds in the last 24 hours.")
+    # Sleeper asks for the credit wherever its trending data is shown.
+    assert "Trending adds: Sleeper." in body["notes"]
+    # The command line's notes, word for word, then the credit for the statistics.
+    assert body["notes"] == [*waiver_report.FOOTNOTES, ATTRIBUTION]
+
+
+def test_waivers_with_no_move_worth_making(recorder: Recorder, client: TestClient) -> None:
+    routes = recorder.sleeper.routes
+    routes["/players/nfl"] = {
+        player_id: player
+        for player_id, player in routes["/players/nfl"].items()
+        if not player_id.startswith("20")
+    }
+
+    waivers = client.get(WAIVERS).json()["waivers"]
+
+    assert waivers["targets"] == []
+    assert waivers["no_move"] == "No move this week: nobody available clearly beats your bench."
+
+
+def test_waivers_warn_about_drops_in_a_keeper_league(
+    recorder: Recorder, client: TestClient
+) -> None:
+    keeper = league_json(settings={"type": 2, "waiver_type": 2, "waiver_budget": 100})
+    recorder.sleeper.routes[f"/user/{USER_ID}/leagues/nfl/2026"] = [keeper]
+
+    waivers = client.get(WAIVERS).json()["waivers"]
+
+    assert waivers["targets"]
+    assert waivers["keeper_note"].startswith("This is a keeper or dynasty league.")
+
+
+def test_waivers_for_a_league_without_a_team(client: TestClient) -> None:
+    body = client.get(f"/api/leagues/{OTHER_LEAGUE_ID}/waivers").json()
+
+    assert body["waivers"] is None
+    assert "Trending adds: Sleeper." in body["notes"]
+
+
+def test_an_unknown_league_is_not_found(client: TestClient) -> None:
+    response = client.get("/api/leagues/123/lineup")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Test Manager has no league with that id in 2026."}
+
+
+def test_a_week_without_games_is_not_found(client: TestClient) -> None:
+    response = client.get("/api/overview", params={"week": 18})
+
+    assert response.status_code == 404
+    assert response.json() == {
+        "detail": "The schedule has no regular-season games in week 18 of 2026."
+    }
+
+
+@pytest.mark.parametrize("week", ["0", "19", "next"])
+def test_a_week_that_cannot_be_one_is_refused(client: TestClient, week: str) -> None:
+    assert client.get("/api/overview", params={"week": week}).status_code == 422
+
+
+def test_the_week_can_be_chosen(client: TestClient) -> None:
+    assert client.get("/api/overview", params={"week": 17}).json()["week"] == 17
+
+
+def test_refresh_reads_sleeper_again(recorder: Recorder, client: TestClient) -> None:
+    client.get("/api/overview")
+    client.get("/api/overview", params={"refresh": "true"})
+
+    assert recorder.refreshes == [False, True]
+
+
+def test_no_username_says_how_to_set_one(recorder: Recorder, tmp_path: Path) -> None:
+    client = make_client(make_engine(recorder, make_settings(tmp_path, username=None)))
+
+    response = client.get("/api/overview")
+
+    assert response.status_code == 503
+    assert response.json()["detail"].startswith("No Sleeper username is set.")
+    assert recorder.refreshes == []
+
+
+def test_a_failure_at_sleeper_is_a_bad_gateway(recorder: Recorder, client: TestClient) -> None:
+    recorder.sleeper.failures = [httpx.Response(400, text="Bad Request")]
+
+    response = client.get("/api/overview")
+
+    assert response.status_code == 502
+    assert response.json() == {"detail": "Sleeper answered HTTP 400 for /user/test_manager"}
+
+
+def test_a_failure_to_load_the_results_is_a_bad_gateway(recorder: Recorder, tmp_path: Path) -> None:
+    def fail(seasons: list[int]) -> Dataset:
+        raise NflverseError("Could not load the nflverse data: offline")
+
+    engine = Engine(make_settings(tmp_path), clients=recorder.clients, datasets=fail)
+
+    response = make_client(engine).get("/api/overview")
+
+    assert response.status_code == 502
+    assert response.json() == {"detail": "Could not load the nflverse data: offline"}
+
+
+@pytest.mark.parametrize("method", ["get", "post", "delete"])
+def test_an_unknown_address_under_api_answers_in_json(client: TestClient, method: str) -> None:
+    response = client.request(method, "/api/bets")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Not found"}
+
+
+def test_answers_are_never_stored_and_load_nothing_from_elsewhere(client: TestClient) -> None:
+    headers = client.get("/api/overview").headers
+
+    assert headers["cache-control"] == "no-store"
+    assert headers["content-security-policy"].startswith("default-src 'self'")
+    assert headers["x-content-type-options"] == "nosniff"
+    assert headers["referrer-policy"] == "no-referrer"
+
+
+def test_a_request_for_another_host_is_refused(engine: Engine) -> None:
+    """A page elsewhere cannot point a name of its own at the service and read it."""
+    elsewhere = TestClient(create_app(engine), base_url="http://leagues.example")
+
+    response = elsewhere.get("/api/overview")
+
+    assert response.status_code == 400
+
+
+def test_every_host_can_be_allowed(engine: Engine) -> None:
+    app = create_app(engine, allowed_hosts=["*"])
+
+    assert TestClient(app, base_url="http://192.0.2.10:8000").get("/api/health").is_success
+
+
+def test_the_openapi_description_lists_the_reports(client: TestClient) -> None:
+    paths = client.get("/api/openapi.json").json()["paths"]
+
+    assert set(paths) == {
+        "/api/health",
+        "/api/settings",
+        "/api/overview",
+        "/api/leagues/{league_id}/lineup",
+        "/api/leagues/{league_id}/waivers",
+    }
+    assert client.get("/docs").status_code == 404
+
+
+def test_without_a_built_web_app_the_front_page_says_how_to_build_it(
+    engine: Engine, tmp_path: Path
+) -> None:
+    for web_dir in (None, tmp_path / "missing"):
+        response = make_client(engine, web_dir).get("/")
+
+        assert response.status_code == 200
+        assert "npm --prefix web run build" in response.text
+        assert "cache-control" not in response.headers
+
+
+def test_the_built_web_app_is_served(engine: Engine, tmp_path: Path) -> None:
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<!doctype html><title>Made-up app</title>")
+    (tmp_path / "assets" / "app.js").write_text("export {};")
+    client = make_client(engine, tmp_path)
+
+    front = client.get("/")
+
+    assert "Made-up app" in front.text
+    assert front.headers["content-security-policy"].startswith("default-src 'self'")
+    assert client.get("/assets/app.js").text == "export {};"
+    assert client.get("/missing.js").status_code == 404
+    # The reports still answer beside the files.
+    assert client.get("/api/health").json()["status"] == "ok"

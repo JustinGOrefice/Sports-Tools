@@ -6,6 +6,9 @@ build/
 dist/
 *.egg-info/
 
+# Web app: installed packages (the build in web/dist/ is covered by dist/ above)
+node_modules/
+
 # Tool caches and reports
 .pytest_cache/
 .ruff_cache/

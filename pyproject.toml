@@ -8,10 +8,12 @@ license-files = ["LICENSE"]
 authors = [{ name = "Justin Orefice", email = "39930031+JustinGOrefice@users.noreply.github.com" }]
 requires-python = ">=3.15"
 dependencies = [
+    "fastapi>=0.167.0",
     "httpx>=0.29.0",
     "nflreadpy>=0.1.5",
     "pydantic>=2.14.4",
     "tzdata>=2026.6 ; sys_platform == 'win32'",
+    "uvicorn>=0.56.0",
 ]
 
 [project.scripts]
@@ -19,6 +21,7 @@ sports-tools = "sports_tools.cli:main"
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.18.1",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
@@ -84,6 +87,7 @@ max-complexity = 10
 "tests/**" = ["S101", "PLR2004", "PLC0415"]  # asserts, literal values, local imports
 "src/sports_tools/cli.py" = ["T201"]         # the CLI prints
 "src/sports_tools/backtest/command.py" = ["T201"]  # a command of the CLI, which prints
+"src/sports_tools/api/command.py" = ["T201"]       # a command of the CLI, which prints
 
 [tool.mypy]
 python_version = "3.15"

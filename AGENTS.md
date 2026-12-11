@@ -10,16 +10,24 @@ uv sync                               # install the project and dev tools into .
 uv run ruff check --fix && uv run ruff format
 uv run mypy                           # strict
 uv run pytest                         # 80% coverage floor
-uv run pre-commit run --all-files     # everything CI checks except the dependency audit
+uv run pre-commit run --all-files     # the Python checks CI runs, except the dependency audit
+
+npm --prefix web ci                   # install the web app's packages into web/node_modules
+npm --prefix web run lint && npm --prefix web run typecheck
+npm --prefix web test                 # vitest
+npm --prefix web run build            # the web app, into web/dist
 ```
 
 Use `uv add <pkg>` / `uv add --dev <pkg>` to change dependencies; never edit `uv.lock` by
 hand or use pip. Run ruff, mypy and pytest before calling a change done, and say so if any
-of them fail.
+of them fail. For a change under `web/`, run its lint, type check, tests and build as well.
+Change its dependencies with `npm --prefix web install <pkg>`, pinned to an exact version.
 
 ## Conventions
 
 - Code lives in `src/sports_tools/`, tests in `tests/`, mirroring module names.
+- The web app lives in `web/src/`, with each test beside the file it tests. It only shows
+  what the service answers: wording and figures come from the engine, not the front end.
 - Add or update tests with every behaviour change. Keep coverage at or above 80%.
 - Type everything; mypy runs in strict mode. Prefer fixing a type error to `# type: ignore`.
 - Don't silence a ruff rule inline without a short reason; add per-file ignores in

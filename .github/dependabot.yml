@@ -20,6 +20,21 @@ updates:
         patterns: ["*"]
         update-types: [minor, patch]
 
+  # The web app's packages in web/package-lock.json.
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    groups:
+      web:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+      web-security:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+
   # The hook versions in .pre-commit-config.yaml. The ruff, mypy and pytest
   # hooks run through uv, so they follow uv.lock; this keeps the rest current.
   - package-ecosystem: pre-commit
