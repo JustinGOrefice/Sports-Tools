@@ -949,8 +949,10 @@ def test_a_team_without_players_gets_no_waiver_targets(
     assert code == 0
     assert lines[:3] == [
         "Synthetic League (2026), week 15: Synthetic Squad",
-        "  This team has no players, so no pickup is suggested. In a league that drops a "
-        "team each week, a team without players is out of it.",
+        (
+            "  This team has no players, so no pickup is suggested. In a league that drops a "
+            "team each week, a team without players is out of it."
+        ),
         "",
     ]
     assert not any(line.lstrip().startswith(("1. Add", "Most added")) for line in lines)
