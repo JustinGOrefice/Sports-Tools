@@ -60,11 +60,17 @@ def american(price: float) -> str:
     return f"{american_from_decimal(price):+d}"
 
 
-def when(moment: datetime, zone: tzinfo | None) -> str:
-    """A time as the books show it, with its zone: Sun Dec 13, 1:00 PM EST."""
+def when(moment: datetime, zone: tzinfo | None, now: datetime | None = None) -> str:
+    """A time as the books show it, with its zone: Sun Dec 13, 1:00 PM EST.
+
+    Given `now`, a time in another year than now's carries its year, as in
+    Sun Jan 6 2030, 11:59 PM EST. Without it a date far off reads as one near at hand.
+    """
     local = moment.astimezone(zone)
     half = "AM" if local.hour < NOON else "PM"
-    text = f"{local:%a %b} {local.day}, {local.hour % NOON or NOON}:{local:%M} {half}"
+    other_year = now is not None and now.astimezone(zone).year != local.year
+    day = f"{local.day} {local.year}" if other_year else f"{local.day}"
+    text = f"{local:%a %b} {day}, {local.hour % NOON or NOON}:{local:%M} {half}"
     return f"{text} {local:%Z}".strip()
 
 
@@ -170,8 +176,10 @@ def limits(promotion: AnyPromotion) -> list[str]:
     return parts
 
 
-def _heading(promotion: AnyPromotion, zone: tzinfo | None) -> list[str]:
-    expires = f"Expires {when(promotion.expires, zone)}" if promotion.expires else "No expiry"
+def _heading(promotion: AnyPromotion, now: datetime) -> list[str]:
+    expires = (
+        f"Expires {when(promotion.expires, now.tzinfo, now)}" if promotion.expires else "No expiry"
+    )
     lines = [f"{promotion.name}: {describe(promotion)}", f"  {expires}"]
     if entered := limits(promotion):
         lines.append(f"  Limits: {'; '.join(entered)}")
@@ -252,7 +260,7 @@ def _hedged(recommendation: Recommendation, now: datetime) -> list[str]:
 
 
 def _section(recommendation: Recommendation, now: datetime) -> str:
-    lines = _heading(recommendation.promotion, now.tzinfo)
+    lines = _heading(recommendation.promotion, now)
     if recommendation.unhedged is None:
         lines.append("  No current market fits this promotion's limits.")
     else:
@@ -315,7 +323,7 @@ def listing(promotions: Sequence[AnyPromotion], now: datetime) -> list[str]:
     """Each promotion as the tool read it, without any prices."""
     found = []
     for promotion in promotions:
-        lines = _heading(promotion, now.tzinfo)
+        lines = _heading(promotion, now)
         if not promotion.active(now):
             lines.append("  Expired: it is left out of the recommendations.")
         found.append("\n".join(lines))

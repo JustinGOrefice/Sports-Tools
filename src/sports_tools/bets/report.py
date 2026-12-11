@@ -206,12 +206,16 @@ def closing_line(bet: Bet) -> str | None:
     return text + "."
 
 
-def bet_lines(bet: Bet, zone: tzinfo | None) -> list[str]:
-    """A bet as the list shows it: how it stands, then its game, its close and its note."""
-    game = bet.event if bet.kickoff is None else f"{bet.event}, {when(bet.kickoff, zone)}"
+def bet_lines(bet: Bet, now: datetime) -> list[str]:
+    """A bet as the list shows it: how it stands, then its game, its close and its note.
+
+    A log runs over more than one year, so a time in another year than now's shows it.
+    """
+    zone = now.tzinfo
+    game = bet.event if bet.kickoff is None else f"{bet.event}, {when(bet.kickoff, zone, now)}"
     lines = [
         f"#{bet.id} {outcome(bet)}: {pick(bet)}",
-        f"    {game}. Placed {when(bet.placed, zone)}.",
+        f"    {game}. Placed {when(bet.placed, zone, now)}.",
     ]
     if close := closing_line(bet):
         lines.append(f"    {close}")
@@ -228,7 +232,7 @@ def render_list(bets: Sequence[Bet], now: datetime) -> str:
     """Every bet given, newest first."""
     if not bets:
         return "No bets to show."
-    return "\n".join(text for bet in newest_first(bets) for text in bet_lines(bet, now.tzinfo))
+    return "\n".join(text for bet in newest_first(bets) for text in bet_lines(bet, now))
 
 
 def _return(result: Tally) -> str:
@@ -386,7 +390,7 @@ def bankroll_sections(standing: Standing, now: datetime) -> list[str]:
     counting = (
         "every bet in the log"
         if rules.since is None
-        else f"bets placed since {when(rules.since, zone)}"
+        else f"bets placed since {when(rules.since, zone, now)}"
     )
     # A stake on an open bet may yet be lost, so it is held against the loss limit.
     open_bets = ", with the open bets counted as lost" if standing.at_risk > 0 else ""
@@ -407,7 +411,7 @@ def bankroll_sections(standing: Standing, now: datetime) -> list[str]:
                 f"  On open bets: {money(standing.at_risk)} of your own money",
                 f"  Bankroll now: {money(standing.available)}",
                 (
-                    f"  Lost this {period}, since {when(standing.period_start, zone)}: "
+                    f"  Lost this {period}, since {when(standing.period_start, zone, now)}: "
                     f"{money(standing.period_loss)}, which leaves {money(standing.loss_room)} "
                     f"before the loss limit{open_bets}"
                 ),

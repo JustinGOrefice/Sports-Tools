@@ -125,6 +125,14 @@ class Watched:
     why: str
 
 
+# What a team without players is told. Sleeper empties the roster of a team that is out of
+# a league that drops one each week, and such a team can claim nobody.
+NO_PLAYERS = (
+    "This team has no players, so no pickup is suggested. In a league that drops a team "
+    "each week, a team without players is out of it."
+)
+
+
 @dataclass(frozen=True)
 class WaiverAdvice:
     # The weeks the values cover, the current one first.
@@ -138,6 +146,25 @@ class WaiverAdvice:
     budget_left: int | None
     # How many free agents were looked at.
     pool: int
+    # Why no targets were looked for. None when they were.
+    note: str | None = None
+
+
+def has_players(lineup: TeamLineup) -> bool:
+    """Whether a team has anyone at all: a starter, or a player on any of its lists."""
+    return bool(
+        any(item.player for item in lineup.starters)
+        or lineup.bench
+        or lineup.reserve
+        or lineup.taxi
+    )
+
+
+def without_players(weeks: Iterable[int]) -> WaiverAdvice:
+    """What a team with no players gets: no targets, and the reason."""
+    return WaiverAdvice(
+        tuple(weeks), (), (), open_spots=0, budget_left=None, pool=0, note=NO_PLAYERS
+    )
 
 
 def horizon(schedule: Schedule, season: int, week: int) -> tuple[int, ...]:
@@ -180,6 +207,8 @@ def find_targets(  # noqa: PLR0913 - the optional arguments are named
     """
     if not weeks:
         raise ValueError("at least one week is needed")
+    if not has_players(lineup):
+        return without_players(week.week for week in weeks)
     pool = list(free_agents)
     roster = _Roster(lineup, weeks, now)
     trending = trending or {}

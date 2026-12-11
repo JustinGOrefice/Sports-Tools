@@ -12,11 +12,12 @@ on the owner's computer, the odds client and the promotion maximizer, the smart 
 the bet log, and the backtest with a second projection source beside the baseline. The
 performance review, which is outside the numbered phases, grades the owner's lineups, draft
 picks, trades and waiver moves. None of Phases 2 to 7 is marked done, because each section
-below still lists what is left. Most of that is running what is built: the weekly reports,
-the web app and the betting commands are recorded here as run against made-up data only,
-where the Sleeper commands, the backtest and the performance review have been run on real
-data. Not built yet are hosting and a login for the web app, the scheduled jobs and alerts
-that wait for them, and the extras.
+below still lists what is left. Most of that is running what is built. The Sleeper commands,
+the backtest and the performance review have been run on real data, and on 2026-12-11 so
+were `start-sit`, `waivers` and, with the example promotions, `promos`. The web app, the
+smart bets and the bet log are recorded here as run against made-up data only. Not built
+yet are hosting and a login for the web app, the scheduled jobs and alerts that wait for
+them, and the extras.
 
 On 2026-12-10 the template was initialized as `sports-tools`, and the facts the first draft
 could not check were read from the providers' own pages. The owner chose the projection
@@ -266,7 +267,21 @@ What the lineup engine leaves out:
 - Reasons from inside the projection, such as a player's recent usage or his team's
   expected points. The outlook does not carry them yet.
 
-Still to do: run the report against the owner's leagues, and look at the page on a phone.
+The owner ran `start-sit` against his leagues on 2026-12-11, with the baseline and with
+the usage model, in a week whose Thursday game had been played. The sums were checked
+there: each lineup's projected total is the sum of its starters, the changes add up to the
+gap between the two totals, and each call's alternative is the player who would come in.
+Players in the game already played were locked, and players on injured reserve were not
+started. No result of that run is recorded here, because it is real league data. It showed
+two things, neither changed:
+
+- A change is listed even when the call behind it is a coin flip. Several of the changes
+  were worth a few tenths of a point at about 50%. The waiver targets leave a coin flip
+  out, and the lineup's changes do not. Whether they should is the owner's decision.
+- A call just inside the coin-flip range and one just outside it can both print as 55%,
+  one labelled a coin flip and one not, because the label is decided before rounding.
+
+Still to do: look at the page on a phone.
 
 ### Phase 3: Waiver wire
 
@@ -319,7 +334,14 @@ What the waiver engine leaves out:
 - Next season. Keeper and dynasty leagues get a warning that a drop can cost more than
   it shows.
 
-Still to do: run it against the owner's leagues.
+The owner ran it against his leagues on 2026-12-11. The sums held: a target's points are
+the sum of its weeks, and a week in which the starter it replaces was already locked did
+not count. One league showed a fault, fixed the same day. It drops a team each week, the
+owner's team was out, and Sleeper showed it without players, as the performance review
+had found. `start-sit` said that the team had no players, and `waivers` still listed
+pickups for it, each with a bid. A team with no players now gets no targets and is told
+why, on the command line, on the HTML page and in the web app, and nothing is projected
+for it. No result of that run is recorded here.
 
 ### Phase 4: Web app
 
@@ -437,10 +459,10 @@ Built so far, on 2026-12-10, in `src/sports_tools/odds/`:
   findings" records: storing and showing the data is allowed, reselling it as a data
   product is not, and the key must be kept private.
 
-The client has only been run against synthetic answers, because the owner has not created
-a key yet. Two things wait for one: the header and the error format have not been seen
-from the real API, and the free plan's player props are still untested. The tests behind
-the `integration` marker check the first once `ODDS_API_KEY` is set.
+The owner has created a key. On 2026-12-11 the tests behind the `integration` marker
+passed against the real API: listing events cost nothing, and one market at one book cost
+one credit, read from the header the usage guide documents. The error format has still
+not been seen from the real API, and the free plan's player props are still untested.
 
 Built on 2026-12-10 in `src/sports_tools/promos/`, with `sports-tools promos` to show it:
 
@@ -458,7 +480,24 @@ Built on 2026-12-10 in `src/sports_tools/promos/`, with `sports-tools promos` to
 Left out so far: player props, same-game parlays, and other sports until a promotion
 names one. A bonus bet won from a promotion counts at 70% of face value unless the
 promotion says otherwise, which is an assumption to replace with the owner's own results.
-The command has only been run against synthetic prices.
+
+The owner ran `promos` against real prices on 2026-12-11, with the example promotions and
+not yet his own. The three featured markets cost three credits, as `credit_cost` works
+out. The sums were checked on that run: each expected value, parlay price and hedge
+follows from the prices and the fair chances printed beside it. No price from it is
+recorded here. It showed one fault, fixed the same day, and two things left as they are:
+
+- An expiry in a later year printed without its year, so it read as a date a few weeks
+  off. A time in another year than the current one now carries its year, in the
+  promotions and in the bet log, which runs over more than one year.
+- The fair chance behind a play can rest on two or three books, the owner's two among
+  them, for a game more than a week away that few books have priced. The smart bets
+  need four books, and the promotions take any number and print it. Whether the
+  promotions should ask for more is the owner's decision.
+- A hedge is not held to the bankroll rules, so it can be many times the amount it locks
+  in. The smart bets' stakes are held to them. This is the owner's decision too.
+
+Still to do: run it with the owner's own promotions.
 
 ### Phase 6: Smart bets and tracking
 
@@ -720,8 +759,9 @@ Left out of the model:
 - Each replayed game uses the betting line as it stood near kickoff, as the baseline's
   replay does. The model leans on that line a little more than the baseline, so the
   earlier line the weekly commands see may give back some of the gain.
-- The model has not been run against the owner's leagues or checked on a week still to
-  be played.
+- The owner ran `start-sit --source model` against his leagues on 2026-12-11, for a week
+  still to be played. It and the baseline differed on several starters. Which was right
+  is not known until the games are played, and one week would not settle it.
 
 ### Performance review
 
@@ -950,13 +990,15 @@ on 2026-12-10 and 2026-12-11, so the order now is mostly about running and check
 is built:
 
 - **Now to early January 2027.** The fantasy regular season is ending, and most leagues play
-  their playoffs in Weeks 15 to 17. The weekly commands exist in time for them. What helps
-  this season is running `start-sit`, `waivers` and the web app against the owner's leagues,
-  which Phases 2 to 4 still list, and the first of the extras, lineup alerts.
+  their playoffs in Weeks 15 to 17. The weekly commands exist in time for them, and
+  `start-sit` and `waivers` were run against the owner's leagues on 2026-12-11. What still
+  helps this season is the web app against those leagues, which Phase 4 lists, and the
+  first of the extras, lineup alerts.
 - **January and February 2027.** The NFL playoffs and the Super Bowl are a busy period for
-  sportsbook promotions. This is the time to create the key for The Odds API and run
-  `promos`, `smart-bets` and the bet log against real prices, which Phases 5 and 6 still
-  list.
+  sportsbook promotions. The key for The Odds API exists, and `promos` has been run
+  against real prices with the example promotions. This is the time to run it with the
+  owner's own promotions, and `smart-bets` and the bet log against real prices, which
+  Phases 5 and 6 still list.
 - **March to July 2027.** The offseason work. Hosting and a login for the web app, with the
   scheduled jobs and alerts that wait for them. The confidence settings under other scoring
   ([#31](https://github.com/JustinGOrefice/Sports-Tools/issues/31)). The player values of
@@ -1188,7 +1230,7 @@ Settled by the owner on 2026-12-10:
 | Front end | React and TypeScript |
 | How to read Sleeper's terms | Sleeper's documentation permits non-commercial use of the documented endpoints |
 | Projection source | A baseline built from nflverse results in Phase 2. The FantasyPros API is the backup, if its cost and its clause on competing products are acceptable |
-| Odds provider | The Odds API on its free plan of 500 credits a month, with SportsGameOdds as the backup. The owner creates the API key when Phase 5 starts |
+| Odds provider | The Odds API on its free plan of 500 credits a month, with SportsGameOdds as the backup. The owner has created the API key |
 
 "Phase 0 findings" has the reasons for the last three.
 

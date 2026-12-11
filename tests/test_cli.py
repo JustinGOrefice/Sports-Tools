@@ -929,9 +929,10 @@ def test_waivers_write_the_page_with_the_start_sit_calls(
 
 
 @pytest.mark.usefixtures("friday")
-def test_a_team_without_players_still_gets_waiver_targets(
+def test_a_team_without_players_gets_no_waiver_targets(
     settings: Settings, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    # Sleeper empties the roster of a team that is out of a league that drops one a week.
     fake = waiver_sleeper()
     roster = fake.routes[f"/league/{LEAGUE_ID}/rosters"][0]
     roster.update(starters=None, players=None, reserve=None)
@@ -946,11 +947,19 @@ def test_a_team_without_players_still_gets_waiver_targets(
 
     lines = capsys.readouterr().out.splitlines()
     assert code == 0
-    # Every slot is empty, so the best passer the league has is the first pickup.
-    assert lines[2] == "    1. Add Quinn Backer (QB, KC): +54.5 points, >99% to add points"
-    assert "         - You have an open roster spot, so nobody has to be dropped." in lines
+    assert lines[:3] == [
+        "Synthetic League (2026), week 15: Synthetic Squad",
+        (
+            "  This team has no players, so no pickup is suggested. In a league that drops a "
+            "team each week, a team without players is out of it."
+        ),
+        "",
+    ]
+    assert not any(line.lstrip().startswith(("1. Add", "Most added")) for line in lines)
     page = target.read_text(encoding="utf-8")
     assert page.index("<p>This team has no players.</p>") < page.index("<h3>Waiver targets")
+    assert "so no pickup is suggested" in page
+    assert "Add 1" not in page
 
 
 @pytest.mark.usefixtures("friday")

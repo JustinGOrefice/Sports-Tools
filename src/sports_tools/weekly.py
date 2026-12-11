@@ -22,7 +22,9 @@ from sports_tools.waivers.targets import (
     WaiverAdvice,
     WeekOutlooks,
     find_targets,
+    has_players,
     horizon,
+    without_players,
 )
 
 # How many of Sleeper's most-added players are asked for. Many are taken in any one league.
@@ -67,6 +69,10 @@ def team_waivers(
     league, lineup = entry.league, entry.lineup
     if lineup is None:
         return None
+    ahead = horizon(context.projector.dataset.schedule, context.season, context.week)
+    if not has_players(lineup):
+        # Nothing is projected for a team that can claim nobody.
+        return without_players(ahead)
     rosters = context.client.rosters(league.league_id)
     pool = free_agents(league, rosters, context.players)
     wanted = [*places(entry), *pool]
@@ -80,7 +86,7 @@ def team_waivers(
                 )
             },
         )
-        for week in horizon(context.projector.dataset.schedule, context.season, context.week)
+        for week in ahead
     ]
     return find_targets(
         lineup,

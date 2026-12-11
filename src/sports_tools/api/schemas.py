@@ -328,7 +328,7 @@ def waivers_out(team: TeamWaivers) -> WaiversOut | None:
     return WaiversOut(
         heading=f"Waiver targets for {waiver_report.weeks_label(advice.weeks)}",
         targets=[target_out(target, advice.budget_left) for target in advice.targets],
-        no_move=None if advice.targets else waiver_report.NO_MOVE,
+        no_move=None if advice.targets else advice.note or waiver_report.NO_MOVE,
         keeper_note=waiver_report.KEEPER_NOTE if keeper else None,
         watched=[watched_out(watched) for watched in advice.watched],
     )
