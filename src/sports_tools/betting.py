@@ -14,7 +14,7 @@ from sports_tools.config import Settings
 from sports_tools.odds.consensus import CONSENSUS_BOOKS
 from sports_tools.odds.models import FEATURED_MARKETS, Event, OddsSource
 from sports_tools.odds.the_odds_api import NFL
-from sports_tools.promos.models import AnyPromotion
+from sports_tools.promos.models import AnyPromotion, BoostedPrice
 from sports_tools.promos.optimizer import recommend
 from sports_tools.promos.report import PromoReport
 from sports_tools.smart_bets.finder import (
@@ -40,27 +40,66 @@ def split_promotions(
 def promo_markets(active: Sequence[AnyPromotion]) -> dict[str, list[str]]:
     """The markets to read for each sport the active promotions are for.
 
-    Each market costs a credit, so only the ones a promotion can use are asked for.
+    Each market costs a credit, so only the ones a promotion can use are asked for. A
+    boosted price is left out: its one game is read apart, by `boosted_reads`.
     """
+    searching = [promotion for promotion in active if not isinstance(promotion, BoostedPrice)]
     return {
         sport: sorted(
             {
                 market
-                for promotion in active
+                for promotion in searching
                 if sport in promotion.sports
                 for market in promotion.markets
             }
         )
-        for sport in sorted({sport for promotion in active for sport in promotion.sports})
+        for sport in sorted({sport for promotion in searching for sport in promotion.sports})
     }
 
 
-def read_promo_prices(active: Sequence[AnyPromotion], source: OddsSource) -> dict[str, list[Event]]:
+@dataclass(frozen=True)
+class GameRead:
+    """One game to read for a boosted price: the sport, the game and its markets."""
+
+    sport: str
+    event_id: str
+    markets: tuple[str, ...]
+
+
+def boosted_reads(
+    active: Sequence[AnyPromotion], source: OddsSource, now: datetime
+) -> list[GameRead]:
+    """The one-game reads the boosted prices need, each game once.
+
+    A boosted price names its game, which is found in the list of the sport's games.
+    Listing them is free. Each read then costs a credit for each market.
+    """
+    wanted: dict[tuple[str, str], set[str]] = {}
+    for promotion in active:
+        if not isinstance(promotion, BoostedPrice):
+            continue
+        for sport in promotion.sports:
+            for event in source.events(sport):
+                if promotion.names(event) and not event.started(now):
+                    wanted.setdefault((sport, event.event_id), set()).update(promotion.market_keys)
+    return [
+        GameRead(sport, event_id, tuple(sorted(markets)))
+        for (sport, event_id), markets in sorted(wanted.items())
+    ]
+
+
+def read_promo_prices(
+    active: Sequence[AnyPromotion], source: OddsSource, now: datetime
+) -> dict[str, list[Event]]:
     """The prices the active promotions need, by sport."""
-    return {
+    prices = {
         sport: source.odds(sport, markets, CONSENSUS_BOOKS)
         for sport, markets in promo_markets(active).items()
     }
+    for read in boosted_reads(active, source, now):
+        game = source.event_odds(read.sport, read.event_id, read.markets, CONSENSUS_BOOKS)
+        prices.setdefault(read.sport, []).append(game)
+    return prices
 
 
 def rules_standing(settings: Settings, now: datetime) -> Standing | None:
@@ -86,7 +125,7 @@ def promo_report(
 
     With `rules`, a stake or a hedge of the owner's own money that is over them is marked.
     """
-    events: Mapping[str, Sequence[Event]] = read_promo_prices(active, source) if active else {}
+    events: Mapping[str, Sequence[Event]] = read_promo_prices(active, source, now) if active else {}
     usage = source.usage() if active else None
     return PromoReport(now, recommend(active, events, now), expired, usage, rules)
 

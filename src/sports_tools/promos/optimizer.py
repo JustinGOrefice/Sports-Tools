@@ -6,6 +6,10 @@ recommendation is the candidate with the highest expected value, and, where the 
 other book prices the opposite side, the candidate that locks in the most with a hedge
 there. The two can be different bets.
 
+A boosted price is the exception: the promotion names its bet and gives its price, so
+there is nothing to choose. It is valued against what the books read pay for the same
+bet, when any of them prices both of its sides.
+
 Bets are only ever recommended at the owner's two books. The tool recommends and the
 owner places every bet by hand.
 """
@@ -17,13 +21,14 @@ from datetime import datetime
 from itertools import combinations, permutations, product
 
 from sports_tools.odds.consensus import FairChance, Selection, fair_chances, opposite, selection
-from sports_tools.odds.maths import Hedge, MarginMethod
+from sports_tools.odds.maths import Hedge, MarginMethod, american_from_decimal
 from sports_tools.odds.models import Event, Market, Outcome
 from sports_tools.promos import valuation
 from sports_tools.promos.models import (
     AnyPromotion,
     BetAndGet,
     BonusBet,
+    BoostedPrice,
     DepositMatch,
     NoSweat,
     ParlayBoost,
@@ -31,6 +36,22 @@ from sports_tools.promos.models import (
     ProfitBoost,
 )
 from sports_tools.promos.valuation import Position
+
+# What a boosted price is told when none of the sport's games still to come is its own.
+NO_GAME = (
+    "No game that is still to kick off matches this promotion. Check the team's name, the "
+    "sport and the days it is for."
+)
+# When the game is found and the books read do not show its bet at all.
+NOT_FOUND = (
+    "None of the books read shows this bet. Check the game, the market, the side, the line "
+    "and the spelling of the player's name."
+)
+# And when they show it, but none prices both of its sides.
+ONE_SIDED = (
+    "No book read prices both sides of this line, so there is no fair chance to set the "
+    "boosted price against."
+)
 
 # Every parlay is tried when there are no more than this many, which takes about a second.
 MAX_PARLAYS_TRIED = 150_000
@@ -92,6 +113,9 @@ class Recommendation:
     promotion: AnyPromotion
     unhedged: Option | None = None
     hedged: Option | None = None
+    # What else to say about it: why a boosted price could not be valued, and what the
+    # books pay for the same bet without the boost.
+    remarks: tuple[str, ...] = ()
 
     @property
     def worth_using(self) -> bool:
@@ -117,11 +141,12 @@ def recommend(
             event
             for sport in promotion.sports
             for event in events.get(sport, ())
-            if not event.started(now)
-            and _in_games(promotion, event)
-            and promotion.covers(event.kickoff)
+            if not event.started(now) and promotion.names(event)
         ]
         chances = fair_chances(games, method)
+        if isinstance(promotion, BoostedPrice):
+            recommendations.append(_boosted(promotion, games, chances))
+            continue
         legs = _legs(promotion, games, chances)
         if isinstance(promotion, ParlayBoost | ParlayInsurance):
             recommendations.append(Recommendation(promotion, _best_parlay(promotion, legs)))
@@ -151,13 +176,6 @@ def position(
     return valuation.bet_and_get(
         promotion.stake, price, promotion.bonus_value, requires_win=promotion.requires_win
     )
-
-
-def _in_games(promotion: AnyPromotion, event: Event) -> bool:
-    if not promotion.games:
-        return True
-    teams = f"{event.away_team or ''} {event.home_team or ''}".casefold()
-    return any(game.casefold() in teams for game in promotion.games)
 
 
 def _legs(
@@ -209,6 +227,145 @@ def _best_single(
             )
             hedged = Option((leg,), played.stake, both, hedge_leg, hedge)
     return Recommendation(promotion, unhedged, hedged)
+
+
+# The sides a market spells out. A team is named by any part of its name.
+_SIDES = frozenset({"over", "under", "yes", "no"})
+
+
+@dataclass(frozen=True)
+class _Quote:
+    """One book's ordinary price for the bet a boosted price names."""
+
+    event: Event
+    book: str
+    # The book's name as the provider writes it, to show.
+    title: str
+    market: Market
+    outcome: Outcome
+
+
+def _is_the_bet(promotion: BoostedPrice, outcome: Outcome) -> bool:
+    """Whether a book's outcome is the bet the promotion names."""
+    wanted, shown = promotion.pick.casefold(), outcome.name.casefold()
+    # A side is spelled out, where a team can be named by part of its name. "Over" is
+    # never a part of a team's name, whatever the team is called.
+    named = wanted == shown if _SIDES & {wanted, shown} else wanted in shown
+    line = (
+        outcome.point is None
+        if promotion.point is None
+        else outcome.point is not None and math.isclose(outcome.point, promotion.point)
+    )
+    player = promotion.player is None or (
+        promotion.player.casefold() in (outcome.description or "").casefold()
+    )
+    return named and line and player
+
+
+def _quotes(promotion: BoostedPrice, games: Sequence[Event]) -> list[_Quote]:
+    """Every book's price for the promotion's bet, in the games and markets it names."""
+    return [
+        _Quote(event, book.book, book.title, market, outcome)
+        for event in games
+        for book in event.books
+        for market in book.markets
+        if market.key in promotion.market_keys
+        for outcome in market.outcomes
+        if _is_the_bet(promotion, outcome)
+    ]
+
+
+def _ordinary(promotion: BoostedPrice, quotes: Sequence[_Quote]) -> list[tuple[str, float]]:
+    """Each book's best price for the bet without the boost, the promotion's own book first."""
+    best: dict[str, tuple[str, float]] = {}
+    for quote in quotes:
+        price = max(quote.outcome.price, best.get(quote.book, ("", 0.0))[1])
+        best[quote.book] = (quote.title, price)
+    order = sorted(best, key=lambda book: (book != promotion.book, best[book][0].casefold()))
+    return [best[book] for book in order]
+
+
+def _elsewhere(promotion: BoostedPrice, quotes: Sequence[_Quote]) -> str:
+    """What the books pay for the same bet without the boost."""
+    prices = ", ".join(
+        f"{title} {american_from_decimal(price):+d}"
+        for title, price in _ordinary(promotion, quotes)
+    )
+    return f"Without the boost, the books read pay: {prices}."
+
+
+def _break_even(promotion: BoostedPrice, quotes: Sequence[_Quote]) -> str:
+    """Where the boosted price breaks even, beside the chances the ordinary prices imply.
+
+    It is what can be said of a line with one side. An implied chance still holds the
+    book's margin, so the true chance is lower than it by an amount that is not known.
+    """
+    implied = sorted(1.0 / price for _, price in _ordinary(promotion, quotes))
+    low, high = implied[0], implied[-1]
+    spread = f"{low:.1%}" if math.isclose(low, high) else f"{low:.1%} to {high:.1%}"
+    return (
+        f"The boosted price breaks even at a {1.0 / promotion.price:.1%} chance. The prices "
+        f"without it imply {spread}, with each book's margin still in them."
+    )
+
+
+def _boosted(
+    promotion: BoostedPrice, games: Sequence[Event], chances: Mapping[Selection, FairChance]
+) -> Recommendation:
+    """The promotion's own bet at its own price, against the books' fair chance for it."""
+    if not games:
+        return Recommendation(promotion, remarks=(NO_GAME,))
+    quotes = _quotes(promotion, games)
+    if not quotes:
+        return Recommendation(promotion, remarks=(NOT_FOUND,))
+    elsewhere = _elsewhere(promotion, quotes)
+    priced = [
+        (chances[key], quote)
+        for quote in quotes
+        for key in [selection(quote.event, quote.market, quote.outcome)]
+        if key in chances
+    ]
+    if not priced:
+        remarks = (ONE_SIDED, elsewhere, _break_even(promotion, quotes))
+        return Recommendation(promotion, remarks=remarks)
+    # The market most books price in full, and in it the first book in the order read.
+    chance, quote = max(priced, key=lambda item: item[0].books)
+    same = [other for _, other in priced if other.market.key == quote.market.key]
+    outcome = Outcome(
+        quote.outcome.name, promotion.price, quote.outcome.point, quote.outcome.description
+    )
+    seen = max(other.market.updated for other in same)
+    leg = Leg(quote.event, promotion.book, quote.market.key, outcome, seen, chance)
+    played = Position(
+        promotion.max_stake, promotion.max_stake * (promotion.price - 1.0), -promotion.max_stake
+    )
+    unhedged = Option((leg,), played.stake, played.expected_value(chance.probability))
+    return Recommendation(
+        promotion, unhedged, _boosted_hedge(promotion, leg, played, same), (elsewhere,)
+    )
+
+
+def _boosted_hedge(
+    promotion: BoostedPrice, leg: Leg, played: Position, quotes: Sequence[_Quote]
+) -> Option | None:
+    """The boosted bet with the other side staked at the owner's other book."""
+    for quote in quotes:
+        if quote.book != promotion.other_book:
+            continue
+        other = opposite(quote.market, quote.outcome)
+        if other is None:
+            continue
+        hedge = played.hedge(other.price)
+        both = (
+            leg.probability * hedge.profit_if_bet_wins
+            + (1.0 - leg.probability) * hedge.profit_if_hedge_wins
+        )
+        chance = FairChance(1.0 - leg.probability, leg.chance.books)
+        hedge_leg = Leg(
+            leg.event, promotion.other_book, leg.market, other, quote.market.updated, chance
+        )
+        return Option((leg,), played.stake, both, hedge_leg, hedge)
+    return None
 
 
 def _hedge_leg(promotion: AnyPromotion, leg: Leg) -> Leg | None:

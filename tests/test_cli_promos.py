@@ -11,8 +11,11 @@ from sports_tools import cli
 from sports_tools.cli import main
 from sports_tools.config import Settings
 from sports_tools.odds.consensus import CONSENSUS_BOOKS
+from sports_tools.odds.maths import fair_probabilities
 from tests.odds.fakes import (
     API_KEY,
+    EVENT_ODDS_PATH,
+    EVENTS_PATH,
     ODDS_PATH,
     FakeOddsApi,
     book_json,
@@ -152,6 +155,103 @@ def test_promos_stop_at_bankroll_rules_that_cannot_be_read(
     assert captured.out == ""
     assert captured.err.startswith("error: the bankroll file has problems:")
     assert odds_api.requests == []
+
+
+BOOSTED = """
+[[promotion]]
+name = "Passing boost"
+book = "draftkings"
+kind = "boosted_price"
+odds = 120
+max_stake = 20
+games = ["Chiefs"]
+market = "player_pass_yds"
+player = "backer"
+pick = "over"
+point = 251.5
+"""
+
+
+def test_promos_value_a_boosted_price_from_its_one_game(
+    odds_api: FakeOddsApi, settings: Settings, promos: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    promos.write_text(BOOSTED, encoding="utf-8")
+
+    assert main(["promos"], settings=settings, odds=odds_api.client()) == 0
+
+    # The games are listed, which is free, and the one game is read for its one market.
+    assert [request.partition("?")[0] for request in odds_api.requests] == [
+        EVENTS_PATH,
+        EVENT_ODDS_PATH,
+    ]
+    assert query(odds_api.requests[1])["markets"] == "player_pass_yds"
+    over, _ = fair_probabilities([1.87, 1.95], "power")
+    out = capsys.readouterr().out.splitlines()
+    assert out[2:13] == [
+        (
+            "Passing boost: DraftKings boosted price: backer: over 251.5 (player_pass_yds) at "
+            "+120, stake up to $20.00"
+        ),
+        "  No expiry",
+        "  Limits: games with: Chiefs",
+        "  The bet, at its boosted price:",
+        "    Quinn Backer: Over 251.5 +120 at DraftKings",
+        "      Dallas Cowboys at Kansas City Chiefs, Sun Dec 13, 1:00 PM EST",
+        f"      Fair chance {over:.1%} from 1 book. Price seen 6 h 0 min ago.",
+        (
+            "      Only 1 book prices this line, so its fair chance is a rough estimate, and so "
+            "is the value worked out from it."
+        ),
+        "    Stake: $20.00",
+        f"    Expected value: ${20 * (over * 1.2 - (1 - over)):.2f}",
+        "    Without the boost, the books read pay: FanDuel -115.",
+    ]
+    # $20 at +120 wins $24 or loses $20, and FanDuel prices the under at -105.
+    assert out[13:16] == [
+        "  With a hedge, on the same bet:",
+        (
+            "    Hedge: $22.56 on Quinn Backer: Under 251.5 -105 at FanDuel. "
+            "Price seen 6 h 0 min ago."
+        ),
+        "    Locks in $1.43: $1.44 if the first bet wins, $1.43 if the hedge wins.",
+    ]
+    assert out[-1].startswith("Prices come from The Odds API, which reported 499 credits left")
+
+
+def test_two_boosted_prices_on_one_game_read_it_once(
+    odds_api: FakeOddsApi, settings: Settings, promos: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    other = BOOSTED.replace("Passing boost", "Rushing boost").replace(
+        'market = "player_pass_yds"', 'market = ["player_rush_yds", "player_pass_yds"]'
+    )
+    promos.write_text(BOOSTED + other, encoding="utf-8")
+
+    assert main(["promos"], settings=settings, odds=odds_api.client()) == 0
+
+    reads = [request for request in odds_api.requests if request.startswith(EVENT_ODDS_PATH)]
+    assert len(reads) == 1
+    assert query(reads[0])["markets"] == "player_pass_yds%2Cplayer_rush_yds"
+    out = capsys.readouterr().out
+    assert out.count("  The bet, at its boosted price:") == 2
+
+
+def test_a_boosted_price_whose_game_has_kicked_off_reads_nothing(
+    odds_api: FakeOddsApi,
+    settings: Settings,
+    promos: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    promos.write_text(BOOSTED, encoding="utf-8")
+    monkeypatch.setattr(cli, "current_time", lambda: NOW + timedelta(days=3))
+
+    assert main(["promos"], settings=settings, odds=odds_api.client()) == 0
+
+    # The games are listed, which is free, and no game is read.
+    assert [request.partition("?")[0] for request in odds_api.requests] == [EVENTS_PATH]
+    assert "  No game that is still to kick off matches this promotion." in (
+        capsys.readouterr().out
+    )
 
 
 def test_promos_shows_times_across_a_clock_change_in_eastern_time(

@@ -673,3 +673,190 @@ def test_a_search_starts_from_a_bounded_pool_of_games(monkeypatch: pytest.Monkey
         for parlay in every_parlay(games, "fanduel", 2)
     )
     assert unhedged.expected_value == pytest.approx(best)
+
+
+def points(
+    player: str, line: float, over: float, under: float | None = None, key: str = "player_points"
+) -> Market:
+    """A player's points at one line, in American odds. Without `under` it has one side."""
+    sides = [Outcome("Over", price(over), line, player)]
+    if under is not None:
+        sides.append(Outcome("Under", price(under), line, player))
+    return Market(key, UPDATED, tuple(sides))
+
+
+def boosted(**settings: object) -> AnyPromotion:
+    values: dict[str, object] = {
+        "book": "draftkings",
+        "odds": 130,
+        "max_stake": 20,
+        "games": ["Home"],
+        "market": "player_points",
+        "player": "Scorer",
+        "pick": "Over",
+        "point": 29.5,
+    }
+    # A setting given as None is left out of the file, as a bet on a team has no player.
+    entered = {key: value for key, value in (values | settings).items() if value is not None}
+    return promotion("boosted_price", **entered)
+
+
+def test_a_boosted_price_is_valued_at_its_own_price_against_the_books_fair_chance() -> None:
+    game = event(
+        book("draftkings", points("Star Scorer", 29.5, -120, -106)),
+        book("betmgm", points("Star Scorer", 29.5, -125, -105)),
+        book("fanduel", points("Star Scorer", 30.5, -104, -128)),
+    )
+
+    found = one(boosted(), [game])
+
+    chance = fair([(-120, -106), (-125, -105)], 0)
+    leg = only_leg(found)
+    assert (leg.book, leg.market, leg.price) == ("draftkings", "player_points", price(130))
+    assert (leg.outcome.name, leg.outcome.point) == ("Over", 29.5)
+    assert leg.outcome.description == "Star Scorer"
+    assert (leg.probability, leg.chance.books) == (pytest.approx(chance), 2)
+    assert found.unhedged is not None
+    assert found.unhedged.stake == 20
+    assert found.unhedged.expected_value == pytest.approx(20 * (chance * 1.3 - (1 - chance)))
+    # FanDuel shows another line, so it neither prices the bet nor hedges it.
+    assert found.hedged is None
+    assert found.remarks == (
+        "Without the boost, the books read pay: Draftkings -120, Betmgm -125.",
+    )
+
+
+def test_a_boosted_price_is_hedged_with_the_other_side_at_the_other_book() -> None:
+    game = event(
+        book("draftkings", points("Star Scorer", 29.5, -120, -106)),
+        book("fanduel", points("Star Scorer", 29.5, -118, -108)),
+    )
+
+    found = one(boosted(), [game])
+
+    assert found.hedged is not None
+    assert found.hedged.hedge is not None
+    assert found.hedged.hedge_leg is not None
+    hedge_leg, hedge = found.hedged.hedge_leg, found.hedged.hedge
+    assert (hedge_leg.book, hedge_leg.outcome.name, hedge_leg.price) == (
+        "fanduel",
+        "Under",
+        price(-108),
+    )
+    # $20 at +130 wins $26 or loses $20. The hedge at -108 leaves the same either way.
+    assert hedge.stake == pytest.approx(46 / price(-108), abs=0.01)
+    assert hedge.profit_if_bet_wins == pytest.approx(hedge.profit_if_hedge_wins, abs=0.02)
+    assert hedge.guaranteed > 0
+
+
+def test_a_boosted_price_on_a_line_with_one_side_says_what_it_can() -> None:
+    game = event(
+        book("draftkings", points("Star Scorer", 24.5, -125)),
+        book("fanduel", points("Star Scorer", 24.5, -156), points("Star Scorer", 25.5, -130, -102)),
+    )
+
+    found = one(boosted(point=24.5), [game])
+
+    assert found.unhedged is None
+    assert found.hedged is None
+    assert found.remarks == (
+        optimizer.ONE_SIDED,
+        "Without the boost, the books read pay: Draftkings -125, Fanduel -156.",
+        "The boosted price breaks even at a 43.5% chance. The prices without it imply 55.6% "
+        "to 60.9%, with each book's margin still in them.",
+    )
+
+
+def test_a_boosted_price_that_one_book_shows_implies_one_chance() -> None:
+    game = event(book("fanduel", points("Star Scorer", 24.5, -150)))
+
+    found = one(boosted(point=24.5), [game])
+
+    assert found.remarks[1:] == (
+        "Without the boost, the books read pay: Fanduel -150.",
+        "The boosted price breaks even at a 43.5% chance. The prices without it imply 60.0%, "
+        "with each book's margin still in them.",
+    )
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"player": "Nobody"},
+        {"point": 31.5},
+        {"pick": "Under", "point": 24.5},
+        {"market": "player_rebounds"},
+    ],
+)
+def test_a_boosted_price_the_books_do_not_show_says_what_to_check(
+    settings: dict[str, object],
+) -> None:
+    game = event(
+        book(
+            "draftkings", points("Star Scorer", 29.5, -120, -106), points("Star Scorer", 24.5, -300)
+        )
+    )
+
+    found = one(boosted(**settings), [game])
+
+    assert (found.unhedged, found.hedged) == (None, None)
+    assert found.remarks == (optimizer.NOT_FOUND,)
+
+
+def test_a_boosted_price_with_no_game_still_to_come_says_so() -> None:
+    game = event(book("draftkings", points("Star Scorer", 29.5, -120, -106)))
+
+    elsewhere = one(boosted(games=["Elsewhere"]), [game])
+    too_late = one(boosted(kickoff_to=KICKOFF - timedelta(days=1)), [game])
+
+    assert elsewhere.remarks == (optimizer.NO_GAME,)
+    assert too_late.remarks == (optimizer.NO_GAME,)
+    assert (elsewhere.unhedged, elsewhere.hedged) == (None, None)
+
+
+def test_a_boosted_price_takes_the_market_most_books_price_in_full() -> None:
+    alternate = "player_points_alternate"
+    game = event(
+        book("draftkings", points("Star Scorer", 29.5, -120, -106)),
+        book("betmgm", points("Star Scorer", 29.5, -122, -104, alternate)),
+        book("pinnacle", points("Star Scorer", 29.5, -115, -105, alternate)),
+        book("fanduel", points("Star Scorer", 29.5, -128, None, alternate)),
+    )
+
+    leg = only_leg(one(boosted(market=["player_points", alternate]), [game]))
+
+    assert leg.market == alternate
+    assert leg.chance.books == 2
+    assert leg.probability == pytest.approx(fair([(-122, -104), (-115, -105)], 0))
+
+
+def test_a_boosted_price_can_be_on_a_team() -> None:
+    game = event(
+        book("fanduel", moneyline(-150, 125)),
+        book("draftkings", moneyline(-145, 120)),
+    )
+
+    found = one(boosted(market="h2h", pick="away", point=None, player=None, odds=160), [game])
+
+    leg = only_leg(found)
+    assert (leg.outcome.name, leg.price) == ("Away Team", price(160))
+    assert leg.probability == pytest.approx(fair([(-150, 125), (-145, 120)], 1))
+    assert found.hedged is not None
+    assert found.hedged.hedge_leg is not None
+    assert found.hedged.hedge_leg.outcome.name == "Home Team"
+
+
+def test_a_side_is_spelled_out_where_a_team_is_named_by_part_of_its_name() -> None:
+    # "Over" must not be found inside a team called the Rovers.
+    sides = (Outcome("Rovers", price(-150)), Outcome("Wanderers", price(125)))
+    rovers = event(
+        book("draftkings", Market("h2h", UPDATED, sides)),
+        home_team="Rovers",
+        away_team="Wanderers",
+    )
+
+    over = boosted(market="h2h", pick="over", point=None, player=None, games=["Rovers"])
+    team = boosted(market="h2h", pick="rover", point=None, player=None, games=["Rovers"])
+
+    assert one(over, [rovers]).remarks == (optimizer.NOT_FOUND,)
+    assert one(team, [rovers]).remarks != (optimizer.NOT_FOUND,)

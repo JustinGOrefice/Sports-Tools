@@ -90,6 +90,24 @@ legs = 3
 min_leg_odds = -300
 max_stake = 25
 
+# One named bet at a price the book has raised. The tool does not choose it: it sets the
+# boosted price against what the books pay for the same bet. games names its game, market
+# is The Odds API's key for the market, pick is the side and point is the line, so 29.5
+# is "30 or more". player is for a prop. Each market costs a credit for the game, and
+# two can be named, as in market = ["player_points", "player_points_alternate"].
+[[promotion]]
+name = "Example boosted price"
+book = "draftkings"
+kind = "boosted_price"
+odds = 130
+max_stake = 25
+sport = "basketball_nba"
+games = ["Celtics"]
+market = "player_points"
+player = "Example Player"
+pick = "Over"
+point = 29.5
+
 # A parlay that is refunded, in bonus bets, when exactly one leg loses.
 [[promotion]]
 name = "Example parlay insurance"

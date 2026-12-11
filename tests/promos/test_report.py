@@ -215,6 +215,8 @@ def test_limits_list_a_kickoff_window_and_more_than_one_sport() -> None:
     hockey = promotion("bonus_bet", amount=5, sport="icehockey_nhl")
 
     assert limits(days) == ["games that kick off from Fri Dec 11 to Sat Dec 12"]
+    one_day = promotion("bonus_bet", amount=5, kickoff_from=last, kickoff_to=last)
+    assert limits(one_day) == ["games that kick off on Sat Dec 12"]
     assert limits(until) == ["games that kick off by Sun Dec 13, 3:00 AM EST"]
     assert limits(after) == ["games that kick off from Sat Dec 19"]
     assert limits(combat) == ["sports: mma_mixed_martial_arts, boxing_boxing"]

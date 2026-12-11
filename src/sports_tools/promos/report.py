@@ -18,6 +18,7 @@ from sports_tools.promos.models import (
     AnyPromotion,
     BetAndGet,
     BonusBet,
+    BoostedPrice,
     DepositMatch,
     NoSweat,
     ParlayBoost,
@@ -119,6 +120,13 @@ def describe(promotion: AnyPromotion) -> str:
     return f"{BOOK_NAMES[promotion.book]} {_offer(promotion)}"
 
 
+def _named_bet(promotion: BoostedPrice) -> str:
+    """The bet a boosted price is on, as it was entered."""
+    side = f"{promotion.player}: {promotion.pick}" if promotion.player else promotion.pick
+    line = "" if promotion.point is None else f" {promotion.point:g}"
+    return f"{side}{line} ({', '.join(promotion.market_keys)})"
+
+
 def _offer(promotion: AnyPromotion) -> str:
     if isinstance(promotion, ParlayBoost | ParlayInsurance):
         return _parlay_offer(promotion)
@@ -140,6 +148,11 @@ def _offer(promotion: AnyPromotion) -> str:
             offer = (
                 f"deposit match: {money(promotion.amount)} bonus once "
                 f"{money(promotion.required_wagering)} has been wagered"
+            )
+        case BoostedPrice():
+            offer = (
+                f"boosted price: {_named_bet(promotion)} at {promotion.odds:+g}, stake up to "
+                f"{money(promotion.max_stake)}"
             )
         case _:  # a bet-and-get, the only kind left
             only = ", only if the bet wins" if promotion.requires_win else ""
@@ -202,6 +215,9 @@ def _kickoff_window(promotion: AnyPromotion) -> str | None:
         return None
     start = _edge(first, time.min) if first else None
     end = _edge(last, END_OF_DAY) if last else None
+    if start and start == end:
+        # Both ends are the same day, each given as a day.
+        return f"games that kick off on {start}"
     if start and end:
         return f"games that kick off from {start} to {end}"
     return f"games that kick off from {start}" if start else f"games that kick off by {end}"
@@ -303,6 +319,9 @@ def _unhedged(
 ) -> list[str]:
     parlay = len(option.legs) > 1
     lines = ["  Best parlay, one leg from each game:" if parlay else "  Best play:"]
+    if isinstance(promotion, BoostedPrice):
+        # There is one bet and the promotion names it, so nothing was chosen.
+        lines = ["  The bet, at its boosted price:"]
     for leg in option.legs:
         lines += _leg_lines(leg, now)
     if parlay:
@@ -351,10 +370,15 @@ def _hedged(recommendation: Recommendation, now: datetime, standing: Standing | 
 
 def _section(recommendation: Recommendation, now: datetime, standing: Standing | None) -> str:
     lines = _heading(recommendation.promotion, now)
+    said = recommendation.remarks
     if recommendation.unhedged is None:
-        lines.append("  No current market fits this promotion's limits.")
+        # A promotion that says why it has no play says it in place of the usual line.
+        lines += [f"  {remark}" for remark in said] or [
+            "  No current market fits this promotion's limits."
+        ]
     else:
         lines += _unhedged(recommendation.promotion, recommendation.unhedged, now, standing)
+        lines += [f"    {remark}" for remark in said]
         lines += _hedged(recommendation, now, standing)
     return "\n".join(lines)
 

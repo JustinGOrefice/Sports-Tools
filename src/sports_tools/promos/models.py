@@ -26,7 +26,7 @@ from pydantic import (
 )
 
 from sports_tools.odds.maths import decimal_from_american
-from sports_tools.odds.models import DRAFTKINGS, FANDUEL, FEATURED_MARKETS
+from sports_tools.odds.models import DRAFTKINGS, FANDUEL, FEATURED_MARKETS, Event
 from sports_tools.odds.the_odds_api import NFL
 
 # The owner bets in Pennsylvania, so a date or a time without a zone is Eastern time.
@@ -145,6 +145,15 @@ class Promotion(BaseModel):
         """Whether a game that kicks off then is one of the promotion's games."""
         first, last = self.kickoff_from, self.kickoff_to
         return (first is None or kickoff >= first) and (last is None or kickoff <= last)
+
+    def names(self, event: Event) -> bool:
+        """Whether a game is one the promotion is for: by its teams and by its kickoff."""
+        if not self.covers(event.kickoff):
+            return False
+        if not self.games:
+            return True
+        teams = f"{event.away_team or ''} {event.home_team or ''}".casefold()
+        return any(game.casefold() in teams for game in self.games)
 
     @property
     def min_price(self) -> float | None:
@@ -287,8 +296,72 @@ class ParlayInsurance(_Parlay, _PaysInBonusBets):
         return self.refund / 100.0 * self.bonus_bet_value / 100.0
 
 
+class BoostedPrice(Promotion):
+    """One named bet at a price the book has raised, such as a player to reach a number.
+
+    Every other kind is given a rule and finds its own best bet. This one is told its bet:
+    the game, the market, the side, the line and, for a prop, the player. The price is
+    the promotion's, so what is read is what the books pay for the same bet without it.
+    """
+
+    kind: Literal["boosted_price"]
+    # The boosted price, in American odds.
+    odds: AmericanOdds
+    max_stake: Dollars
+    # The market the bet is in, by The Odds API's key, such as "player_points". Two can be
+    # named when books show the line in either, such as a player's points and their
+    # alternate lines. Each one costs a credit for the game.
+    market: str | tuple[str, ...]
+    # The side: a team, or "Over", "Under", "Yes" or "No".
+    pick: Annotated[str, Field(min_length=1)]
+    # The line: 29.5 for "30 or more".
+    point: Annotated[float, Field(allow_inf_nan=False)] | None = None
+    # The player a prop is about, or part of his name.
+    player: str | None = None
+
+    @field_validator("odds")
+    @classmethod
+    def _american_price(cls, value: float) -> float:
+        decimal_from_american(value)
+        return value
+
+    @field_validator("market")
+    @classmethod
+    def _named_markets(cls, value: str | tuple[str, ...]) -> str | tuple[str, ...]:
+        names = (value,) if isinstance(value, str) else value
+        if not names or any(not name.strip() for name in names):
+            raise ValueError("a market needs a name, as The Odds API spells it")
+        if len(set(names)) != len(names):
+            raise ValueError("a market is named twice")
+        return value
+
+    @model_validator(mode="after")
+    def _names_its_game(self) -> Self:
+        # Every game read costs a credit for each market, so the bet's game is asked for.
+        if not self.games:
+            raise ValueError('a boosted price needs its game: games = ["part of a team\'s name"]')
+        return self
+
+    @property
+    def price(self) -> float:
+        """The boosted price, as a decimal price."""
+        return decimal_from_american(self.odds)
+
+    @property
+    def market_keys(self) -> tuple[str, ...]:
+        """Every market the bet is looked for in."""
+        return (self.market,) if isinstance(self.market, str) else self.market
+
+
 type AnyPromotion = (
-    BonusBet | ProfitBoost | NoSweat | DepositMatch | BetAndGet | ParlayBoost | ParlayInsurance
+    BonusBet
+    | ProfitBoost
+    | NoSweat
+    | DepositMatch
+    | BetAndGet
+    | ParlayBoost
+    | ParlayInsurance
+    | BoostedPrice
 )
 
 
