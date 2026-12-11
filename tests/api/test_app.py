@@ -9,6 +9,7 @@ from sports_tools import __version__
 from sports_tools.api.app import create_app
 from sports_tools.api.engine import Engine
 from sports_tools.config import Settings
+from sports_tools.lineup import matchup_report
 from sports_tools.projections.models import Dataset
 from sports_tools.projections.nflverse import ATTRIBUTION, NflverseError
 from sports_tools.waivers import report as waiver_report
@@ -20,6 +21,11 @@ ROOT = Path(__file__).parents[2]
 
 LINEUP = f"/api/leagues/{LEAGUE_ID}/lineup"
 WAIVERS = f"/api/leagues/{LEAGUE_ID}/waivers"
+MATCHUP = f"/api/leagues/{LEAGUE_ID}/matchup"
+
+# The rival's lineup in week 15, from players nobody in the made-up league has: nobody at
+# QB, two players with a past and a kicker without one.
+RIVAL_STARTERS = ["0", "202", "201", "203", "206"]
 
 
 def names(players: list[dict[str, Any]]) -> list[str]:
@@ -283,6 +289,109 @@ def test_waivers_for_a_league_without_a_team(client: TestClient) -> None:
     assert "Trending adds: Sleeper." in body["notes"]
 
 
+def with_rival(recorder: Recorder) -> None:
+    recorder.sleeper.routes[f"/league/{LEAGUE_ID}/matchups/15"][1] |= {
+        "starters": RIVAL_STARTERS,
+        "players": RIVAL_STARTERS[1:],
+        "players_points": {},
+    }
+
+
+def test_matchup_gives_the_chance_to_win_and_both_lineups(
+    recorder: Recorder, client: TestClient
+) -> None:
+    with_rival(recorder)
+
+    body = client.get(MATCHUP).json()
+
+    assert body["league"]["team_name"] == "Synthetic Squad"
+    assert (body["season"], body["week"]) == (2026, 15)
+    assert body["skipped"] is None
+    matchup = body["matchup"]
+    assert matchup["opponent"] == "Rival Manager"
+    assert (
+        matchup["headline"][0]
+        == f"Chance to win: {matchup['chance_text']} with your lineup as set."
+    )
+    # The made-up players' results barely vary, so their spreads are small and a lead is safe.
+    assert 0.5 < matchup["chance"] <= 1
+    assert (matchup["recommended_chance"], matchup["recommended_chance_text"]) == (None, "")
+    assert matchup["changes"] == []
+    assert matchup["risk"] == [matchup_report.BEST_ALREADY]
+    mine, theirs = matchup["mine"], matchup["theirs"]
+    assert (mine["title"], theirs["title"]) == (
+        "Your starters as set",
+        "Starters for Rival Manager",
+    )
+    assert [starter["slot"] for starter in mine["starters"]] == [
+        "QB",
+        "RB",
+        "WR",
+        "FLEX",
+        "SUPER_FLEX",
+    ]
+    assert mine["points"] == pytest.approx(sum(starter["points"] for starter in mine["starters"]))
+    quarterback = mine["starters"][0]
+    assert quarterback["player"]["name"] == "Quinn Backer"
+    assert quarterback["spread"] > 0
+    assert quarterback["label"] == ""
+    empty, *_, kicker = theirs["starters"]
+    assert empty == {"slot": "QB", "player": None, "points": 0.0, "spread": None, "label": ""}
+    assert kicker["player"]["name"] == "Kick Booter"
+    assert (kicker["points"], kicker["spread"], kicker["label"]) == (0.0, None, "no projection")
+    assert matchup["cautions"] == [
+        (
+            "Rival Manager starts 1 slot that will not score as it stands, so they may still "
+            "change their lineup."
+        ),
+        "No projection, so each counts as 0: Kick Booter (K, KC).",
+    ]
+    # The command line's notes, word for word.
+    assert body["notes"][: len(matchup_report.NOTES)] == list(matchup_report.NOTES)
+    assert body["notes"][-2].startswith("Projections assume the player plays")
+    assert body["notes"][-1] == ATTRIBUTION
+
+
+def test_matchup_with_the_start_sit_changes(recorder: Recorder, client: TestClient) -> None:
+    with_rival(recorder)
+    roster = recorder.sleeper.routes[f"/league/{LEAGUE_ID}/rosters"][0]
+    roster["starters"] = ["101", "102", "103", "0", "105"]
+
+    matchup = client.get(MATCHUP).json()["matchup"]
+
+    (change,) = matchup["changes"]
+    assert change["text"].startswith("Start Flex Option (WR, GB) [Questionable] at FLEX")
+    # Both round to certain here: the made-up players' spreads are small.
+    assert matchup["recommended_chance"] >= matchup["chance"]
+    assert matchup["recommended_chance_text"].endswith("%")
+    assert matchup["headline"][0].endswith(
+        f"{matchup['recommended_chance_text']} with the start/sit changes."
+    )
+    assert matchup["mine"]["starters"][3] == {
+        "slot": "FLEX",
+        "player": None,
+        "points": 0.0,
+        "spread": None,
+        "label": "",
+    }
+
+
+def test_matchup_says_why_there_is_no_chance_to_win(client: TestClient) -> None:
+    # The made-up rival has no players at all.
+    body = client.get(MATCHUP).json()
+
+    assert body["matchup"] is None
+    assert body["skipped"] == matchup_report.NO_STARTERS
+    assert body["notes"][-1] == ATTRIBUTION
+
+
+def test_matchup_for_a_league_without_a_team(client: TestClient) -> None:
+    body = client.get(f"/api/leagues/{OTHER_LEAGUE_ID}/matchup").json()
+
+    assert body["league"]["team_name"] is None
+    assert (body["matchup"], body["skipped"]) == (None, matchup_report.NO_TEAM)
+
+
 def test_an_unknown_league_is_not_found(client: TestClient) -> None:
     response = client.get("/api/leagues/123/lineup")
 
@@ -308,9 +417,14 @@ def test_the_week_can_be_chosen(client: TestClient) -> None:
     assert client.get("/api/overview", params={"week": 17}).json()["week"] == 17
 
 
-@pytest.mark.parametrize("path", ["/api/overview", LINEUP, WAIVERS])
-def test_every_weekly_page_lists_the_weeks_to_pick_from(client: TestClient, path: str) -> None:
+@pytest.mark.parametrize("path", ["/api/overview", LINEUP, WAIVERS, MATCHUP])
+def test_every_weekly_page_lists_the_weeks_to_pick_from(
+    recorder: Recorder, client: TestClient, path: str
+) -> None:
     """The week picker offers the weeks with games, and marks the one it is now."""
+    # Sleeper answers an empty list for a week whose matchups are not set yet.
+    recorder.sleeper.routes[f"/league/{LEAGUE_ID}/matchups/16"] = []
+
     body = client.get(path, params={"week": 16}).json()
 
     assert body["week"] == 16
@@ -427,6 +541,7 @@ def test_the_openapi_description_lists_the_reports(client: TestClient) -> None:
         "/api/overview",
         "/api/leagues/{league_id}/lineup",
         "/api/leagues/{league_id}/waivers",
+        "/api/leagues/{league_id}/matchup",
         "/api/promos",
         "/api/promos/prices",
         "/api/smart-bets",

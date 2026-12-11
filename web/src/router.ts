@@ -6,9 +6,11 @@ import { useSyncExternalStore } from "react";
 
 export type BetsTab = "log" | "bankroll" | "year";
 
+export type LeagueTab = "lineup" | "matchup" | "waivers";
+
 export type Route =
   | { page: "dashboard"; week?: number }
-  | { page: "league"; leagueId: string; tab: "lineup" | "waivers"; week?: number }
+  | { page: "league"; leagueId: string; tab: LeagueTab; week?: number }
   | { page: "promos" }
   | { page: "smart-bets" }
   | { page: "bets"; tab: BetsTab; year?: number }
@@ -71,8 +73,8 @@ export function parse(hash: string): Route {
   if (first === undefined) return { page: "dashboard", week };
   if (first === "leagues" && second !== undefined) {
     if (parts.length === 2) return { page: "league", leagueId: second, tab: "lineup", week };
-    if (parts.length === 3 && third === "waivers") {
-      return { page: "league", leagueId: second, tab: "waivers", week };
+    if (parts.length === 3 && (third === "waivers" || third === "matchup")) {
+      return { page: "league", leagueId: second, tab: third, week };
     }
     return { page: "unknown" };
   }
@@ -90,6 +92,8 @@ export const links = {
     `#/leagues/${encodeURIComponent(leagueId)}${withWeek(week)}`,
   waivers: (leagueId: string, week?: number) =>
     `#/leagues/${encodeURIComponent(leagueId)}/waivers${withWeek(week)}`,
+  matchup: (leagueId: string, week?: number) =>
+    `#/leagues/${encodeURIComponent(leagueId)}/matchup${withWeek(week)}`,
   promos: "#/promos",
   smartBets: "#/smart-bets",
   bets: "#/bets",

@@ -124,6 +124,62 @@ export interface WaiversPage {
   notes: string[];
 }
 
+/** One starting slot in a matchup, and the points it counts for. */
+export interface Starter {
+  slot: string;
+  /** Null when the slot is empty. */
+  player: Player | null;
+  /**
+   * The points the slot counts for, and one standard deviation around them. The spread is
+   * null when nothing about them is left to chance: a game over, or a starter who will not
+   * score.
+   */
+  points: number;
+  spread: number | null;
+  /** Such as "scored", "bye" or "4.2 so far, game on". Empty when the points are the projection. */
+  label: string;
+}
+
+export interface Side {
+  team_name: string;
+  /** The title the command line gives this team's starters. */
+  title: string;
+  points: number;
+  spread: number;
+  starters: Starter[];
+}
+
+export interface Matchup {
+  opponent: string;
+  /** The chance to win and the projected scores, as set and with the changes, in words. */
+  headline: string[];
+  chance: number;
+  chance_text: string;
+  /** Null, and empty, when the start/sit engine would start the same players. */
+  recommended_chance: number | null;
+  recommended_chance_text: string;
+  changes: Change[];
+  /** Whether a riskier or a steadier bench player raises the chance to win, in words. */
+  risk: string[];
+  mine: Side;
+  theirs: Side;
+  /** What the figures leave out or rest on, for this matchup. */
+  cautions: string[];
+}
+
+export interface MatchupPage {
+  league: League;
+  season: number;
+  week: number;
+  weeks: number[];
+  current_week: number;
+  generated: string;
+  /** Null when there is no chance to win to give, and `skipped` says why. */
+  matchup: Matchup | null;
+  skipped: string | null;
+  notes: string[];
+}
+
 export interface Settings {
   version: string;
   sleeper_username: string | null;

@@ -13,7 +13,8 @@ sportsbook promotions you enter and picks the best play for each, lists the pric
 books that beat the fair price, and keeps a log of your bets with their return and
 closing-line value. A backtest replays past seasons to check the projections and the
 confidence figures. A web app shows most of it in a browser on your own computer: the
-lineup and waiver calls, the promotions, the smart bets, the bet log and the backtest.
+lineup and waiver calls, the chance to win each matchup, the promotions, the smart bets,
+the bet log and the backtest.
 [ROADMAP.md](ROADMAP.md) has the plan, the
 phases and the legal and compliance rules that all work here follows.
 
@@ -298,6 +299,7 @@ Synthetic League (2026), week 15: Synthetic Squad against Rival Squad
   usage model's projections.
 - The backtest checks the start/sit calls against past seasons, not this chance to win.
   The output is real league data, opponents included, so it stays out of the repository.
+- The web app's league page shows the same figures and words on its Matchup tab.
 
 ## Waivers
 
@@ -1021,9 +1023,11 @@ code the command line runs, so the two cannot disagree:
 
 - **Leagues.** Every league for `SLEEPER_USERNAME`, with your team, its record, the
   lineup's summary line, how many changes it asks for and how many calls are coin flips.
-- **League page.** The recommended lineup with a confidence for each call and the reasons
-  behind it, the bench with the chance each player outscores a starter, and the waiver
-  targets with a drop and a bid for each.
+- **League page.** Three tabs. Lineup has the recommended lineup with a confidence for
+  each call and the reasons behind it, and the bench with the chance each player outscores
+  a starter. Matchup has what `matchups` prints: the chance to win the week's matchup as
+  set and with the changes, the riskier or steadier choice, and both teams' starters with
+  their points and spreads. Waivers has the waiver targets with a drop and a bid for each.
 - **Promotions.** What `promos` prints: each active promotion in `promos.toml` with its
   best play, with and without a hedge.
 - **Smart bets.** What `smart-bets` prints with its defaults, with the stakes held to your

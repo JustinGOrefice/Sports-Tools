@@ -1,5 +1,7 @@
 """The chance to win each league's matchup this week, as text for the terminal.
 
+The web service takes its words from here too, so the app says what the terminal says.
+
 Everything shown comes from the owner's leagues, opponents included, so the output is
 real league data and belongs outside the repository.
 """
@@ -33,6 +35,7 @@ BEST_ALREADY = (
     f"No bench player raises the chance to win by {MIN_GAIN * 100:g} percentage points or "
     "more, so the lineup with the most expected points also gives the best chance."
 )
+MINE_TITLE = "Your starters as set"
 UNDERDOG = "You are expected to lose, so a score that can swing high helps."
 FAVOURITE = "You are expected to win, so a steadier score helps."
 
@@ -76,7 +79,13 @@ def _plural(count: int, word: str) -> str:
     return f"{count} {word}{'' if count == 1 else 's'}"
 
 
-def _label(entry: Entry) -> str:
+def their_title(team_name: str) -> str:
+    """The title of the opponent's starters."""
+    return f"Starters for {team_name}"
+
+
+def label(entry: Entry) -> str:
+    """What a starter's points are, when they are not his projection. Empty when they are."""
     if entry.basis is Basis.LIVE:
         return f"{entry.so_far:.1f} so far, game on"
     labels = {
@@ -96,7 +105,7 @@ def _row(entry: Entry) -> str:
     spread = f"{entry.spread:.1f}" if entry.spread else ""
     row = (
         f"{slot}{describe(entry.player):<{NAME_WIDTH}}{opponent(entry.player):<6}"
-        f"{entry.points:>6.1f}{spread:>6}  {_label(entry)}"
+        f"{entry.points:>6.1f}{spread:>6}  {label(entry)}"
     )
     return row.rstrip()
 
@@ -192,8 +201,8 @@ def _text_team(team: TeamMatchup, week: int) -> str:
         lines += [f"    {describe_change(change)}" for change in outlook.changes]
     lines.append("  A riskier or steadier choice")
     lines += [f"    {line}" for line in risk(outlook)]
-    lines += _starters("Your starters as set", outlook.mine)
-    lines += _starters(f"Starters for {outlook.opponent.team_name}", outlook.opponent)
+    lines += _starters(MINE_TITLE, outlook.mine)
+    lines += _starters(their_title(outlook.opponent.team_name), outlook.opponent)
     lines += [f"  - {line}" for line in cautions(outlook, median=team.median)]
     return "\n".join(lines)
 

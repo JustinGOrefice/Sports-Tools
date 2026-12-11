@@ -242,6 +242,12 @@ def _add_routes(app: FastAPI, engine: Engine) -> None:
         found = engine.waivers(league_id, week, refresh=refresh)
         return schemas.waivers_page(found.report, found.weeks)
 
+    @app.get("/api/leagues/{league_id}/matchup")
+    def matchup(league_id: str, week: Week = None, refresh: Refresh = False) -> schemas.MatchupPage:
+        """The chance to win one league's matchup, as set and with the start/sit changes."""
+        found = engine.matchup(league_id, week, refresh=refresh)
+        return schemas.matchup_page(found.report, found.weeks)
+
 
 def _add_unknown_route(app: FastAPI) -> None:
     @app.api_route(

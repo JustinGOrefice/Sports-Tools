@@ -1,7 +1,15 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { lineupPage, noMovePage, notice, overview, settings, waiversPage } from "./fixtures";
+import {
+  lineupPage,
+  matchupPage,
+  noMovePage,
+  notice,
+  overview,
+  settings,
+  waiversPage,
+} from "./fixtures";
 import { links } from "./router";
 import { follow, open, Refusal, serve } from "./testing";
 
@@ -253,6 +261,109 @@ describe("a league's waivers", () => {
 
     expect(await screen.findByText("You have no team in this league.")).toBeTruthy();
     expect(screen.getByText("Trending adds: Sleeper.")).toBeTruthy();
+  });
+});
+
+describe("a league's matchup", () => {
+  const MATCHUP = `/api/leagues/${LEAGUE}/matchup`;
+
+  /** The cards in the section under a heading. */
+  function cardsUnder(name: string): HTMLElement[] {
+    const section = screen.getByRole("heading", { name }).parentElement;
+    if (section === null) throw new Error(`${name} has a section`);
+    return within(section)
+      .getAllByRole("listitem")
+      .filter((item) => item.className.startsWith("card"));
+  }
+
+  it("gives the chance to win, the changes and both lineups", async () => {
+    const asked = serve({ [`/api/leagues/${LEAGUE}/lineup`]: lineupPage, [MATCHUP]: matchupPage });
+    open(links.lineup(LEAGUE));
+    await screen.findByRole("heading", { name: "Synthetic League" });
+
+    follow(links.matchup(LEAGUE));
+
+    const headline = await screen.findByText(
+      "Chance to win: 20% with your lineup as set, 35% with the start/sit changes.",
+    );
+    expect(headline.tagName).toBe("STRONG");
+    expect(asked).toEqual([`/api/leagues/${LEAGUE}/lineup`, MATCHUP]);
+    expect(screen.getByRole("link", { name: "Matchup" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByText(/^Projected score: 51.3 ± 15.5 as set/)).toBeTruthy();
+    expect(screen.getByText(/^Games on now, counted at the points so far/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "The start/sit changes" })).toBeTruthy();
+    expect(screen.getByText(/^Start Spare Back \(RB, KC\) at FLEX/)).toBeTruthy();
+    expect(screen.getByText(/Make these in Sleeper/)).toBeTruthy();
+    expect(screen.getByText(/^No bench player raises the chance to win/)).toBeTruthy();
+
+    const [quarterback, flex, superflex] = cardsUnder("Your starters as set");
+    expect(quarterback?.textContent).toContain("QBQuinn Backer QB · KC · vs DAL");
+    expect(quarterback?.textContent).toContain("19.6 ± 8.3");
+    expect(flex?.textContent).toContain("Out");
+    expect(flex?.textContent).toContain("0.0 · ruled out");
+    expect(flex?.textContent).not.toContain("±");
+    expect(superflex?.textContent).toContain("SUPER_FLEXNobody0.0");
+    const [early, late] = cardsUnder("Starters for Rival Squad");
+    expect(early?.textContent).toContain("17.4 · scored");
+    expect(early?.textContent).not.toContain("±");
+    expect(late?.textContent).toContain("11.8 ± 3.5 · 4.2 so far, game on");
+    expect(screen.getByText(/nflverse \(CC BY 4.0\)/)).toBeTruthy();
+  });
+
+  it("leaves out the changes when there are none", async () => {
+    const { matchup } = matchupPage;
+    if (matchup === null) throw new Error("the fixture has a matchup");
+    const unchanged = {
+      ...matchup,
+      headline: ["Chance to win: 20% with your lineup as set."],
+      recommended_chance: null,
+      recommended_chance_text: "",
+      changes: [],
+      cautions: [],
+    };
+    serve({ [MATCHUP]: { ...matchupPage, matchup: unchanged } });
+
+    open(links.matchup(LEAGUE));
+
+    expect(await screen.findByText("Chance to win: 20% with your lineup as set.")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "The start/sit changes" })).toBeNull();
+    expect(screen.queryByText(/Make these in Sleeper/)).toBeNull();
+    expect(screen.getByRole("heading", { name: "A riskier or steadier choice" })).toBeTruthy();
+  });
+
+  it("says why there is no chance to win", async () => {
+    const skipped = "Sleeper lists no opponent for this team this week.";
+    serve({ [MATCHUP]: { ...matchupPage, matchup: null, skipped } });
+
+    open(links.matchup(LEAGUE));
+
+    expect(await screen.findByText(skipped)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Your starters as set" })).toBeNull();
+  });
+
+  it("says once that the user has no team", async () => {
+    const league = { ...matchupPage.league, team_name: null, record: null };
+    const skipped = "You have no team in this league.";
+    serve({ [MATCHUP]: { ...matchupPage, league, matchup: null, skipped } });
+
+    open(links.matchup(LEAGUE));
+
+    expect(await screen.findAllByText(skipped)).toHaveLength(1);
+  });
+
+  it("keeps the week chosen across the league's tabs", async () => {
+    const asked = serve({ [`${MATCHUP}?week=14`]: { ...matchupPage, week: 14 } });
+
+    open(links.matchup(LEAGUE, 14));
+
+    await screen.findByRole("heading", { name: "Synthetic League" });
+    expect(asked).toEqual([`${MATCHUP}?week=14`]);
+    expect(screen.getByRole("link", { name: "Lineup" }).getAttribute("href")).toBe(
+      links.lineup(LEAGUE, 14),
+    );
+    expect(screen.getByRole("link", { name: "Waivers" }).getAttribute("href")).toBe(
+      links.waivers(LEAGUE, 14),
+    );
   });
 });
 

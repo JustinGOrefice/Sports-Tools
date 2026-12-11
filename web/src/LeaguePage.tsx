@@ -2,6 +2,7 @@ import { paths } from "./api";
 import {
   Card,
   Figures,
+  Lines,
   Loaded,
   Notes,
   PlayerName,
@@ -9,9 +10,23 @@ import {
   Tag,
   WeekPicker,
 } from "./components";
-import { describe, signed } from "./format";
+import { describe, points, signed } from "./format";
 import { links } from "./router";
-import type { BenchCall, Call, League, Lineup, LineupPage, Waivers, WaiversPage } from "./types";
+import type { LeagueTab } from "./router";
+import type {
+  BenchCall,
+  Call,
+  Change,
+  League,
+  Lineup,
+  LineupPage,
+  Matchup,
+  MatchupPage,
+  Side,
+  Starter,
+  Waivers,
+  WaiversPage,
+} from "./types";
 import { useReport } from "./useReport";
 
 function CallCard({ call }: { call: Call }) {
@@ -46,6 +61,28 @@ function BenchCard({ call }: { call: BenchCall }) {
   );
 }
 
+/** Who to start and who to sit, with any starters who change slot to make room. */
+function ChangeList({ changes }: { changes: Change[] }) {
+  return (
+    <>
+      <ul>
+        {changes.map((change) => (
+          <li key={change.text}>
+            {change.text}
+            {change.room.map((step) => (
+              // A starter changing slot to make room. He starts either way.
+              <div key={step} className="soft">
+                {step}
+              </div>
+            ))}
+          </li>
+        ))}
+      </ul>
+      <p className="soft">The tool cannot change your lineup. Make these in Sleeper.</p>
+    </>
+  );
+}
+
 function LineupSection({ lineup }: { lineup: Lineup }) {
   return (
     <>
@@ -55,20 +92,7 @@ function LineupSection({ lineup }: { lineup: Lineup }) {
       {lineup.changes.length > 0 && (
         <section>
           <h2>Changes from your current lineup</h2>
-          <ul>
-            {lineup.changes.map((change) => (
-              <li key={change.text}>
-                {change.text}
-                {change.room.map((step) => (
-                  // A starter changing slot to make room. He starts either way.
-                  <div key={step} className="soft">
-                    {step}
-                  </div>
-                ))}
-              </li>
-            ))}
-          </ul>
-          <p className="soft">The tool cannot change your lineup. Make these in Sleeper.</p>
+          <ChangeList changes={lineup.changes} />
         </section>
       )}
       <section>
@@ -147,6 +171,77 @@ function WaiverSection({ waivers }: { waivers: Waivers }) {
   );
 }
 
+/**
+ * A starter and the points his slot counts for. Once his game has kicked off those are not
+ * his projection, so they are shown with the engine's words for what they are.
+ */
+function StarterCard({ starter }: { starter: Starter }) {
+  return (
+    <Card label={starter.slot} reasons={[]}>
+      {starter.player === null ? (
+        <span className="name">Nobody</span>
+      ) : (
+        <PlayerName player={starter.player} />
+      )}
+      <span className="figures">
+        {points(starter.points)}
+        {starter.spread !== null && <span className="soft"> ± {points(starter.spread)}</span>}
+        {starter.label && (
+          <>
+            {" · "}
+            <strong>{starter.label}</strong>
+          </>
+        )}
+      </span>
+    </Card>
+  );
+}
+
+function SideSection({ side }: { side: Side }) {
+  return (
+    <section>
+      <h2>{side.title}</h2>
+      <ul className="cards">
+        {side.starters.map((starter, index) => (
+          // A league can have two slots of the same name, so the position tells them apart.
+          <StarterCard key={`${starter.slot}-${String(index)}`} starter={starter} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function MatchupSection({ matchup }: { matchup: Matchup }) {
+  const [lead = "", ...rest] = matchup.headline;
+  return (
+    <>
+      <p>
+        <strong>{lead}</strong>
+      </p>
+      <Lines lines={rest} />
+      {matchup.cautions.length > 0 && (
+        <ul className="soft">
+          {matchup.cautions.map((caution) => (
+            <li key={caution}>{caution}</li>
+          ))}
+        </ul>
+      )}
+      {matchup.changes.length > 0 && (
+        <section>
+          <h2>The start/sit changes</h2>
+          <ChangeList changes={matchup.changes} />
+        </section>
+      )}
+      <section>
+        <h2>A riskier or steadier choice</h2>
+        <Lines lines={matchup.risk} />
+      </section>
+      <SideSection side={matchup.mine} />
+      <SideSection side={matchup.theirs} />
+    </>
+  );
+}
+
 function Team({ league, week }: { league: League; week: number }) {
   if (league.team_name === null) return <p>You have no team in this league.</p>;
   return (
@@ -194,6 +289,40 @@ function LineupTab({ leagueId, week }: TabProps) {
   );
 }
 
+function MatchupTab({ leagueId, week }: TabProps) {
+  const { report, reloading, reload } = useReport<MatchupPage>(paths.matchup(leagueId), { week });
+  return (
+    <Loaded
+      report={report}
+      back={
+        week === undefined ? undefined : { href: links.matchup(leagueId), text: "Show this week" }
+      }
+    >
+      {(page) => (
+        <>
+          <div className="heading">
+            <h1>{page.league.name}</h1>
+            <ReloadButton reloading={reloading} reload={reload} />
+          </div>
+          <Team league={page.league} week={page.week} />
+          <WeekPicker
+            weeks={page.weeks}
+            current={page.current_week}
+            week={page.week}
+            to={(chosen) => links.matchup(leagueId, chosen)}
+          />
+          {page.matchup !== null && <MatchupSection matchup={page.matchup} />}
+          {/* Without a team, the line under the heading has said so already. */}
+          {page.matchup === null && page.league.team_name !== null && page.skipped !== null && (
+            <p>{page.skipped}</p>
+          )}
+          <Notes notes={page.notes} />
+        </>
+      )}
+    </Loaded>
+  );
+}
+
 function WaiversTab({ leagueId, week }: TabProps) {
   const { report, reloading, reload } = useReport<WaiversPage>(paths.waivers(leagueId), { week });
   return (
@@ -224,29 +353,38 @@ function WaiversTab({ leagueId, week }: TabProps) {
   );
 }
 
-export function LeaguePage({
-  leagueId,
-  tab,
-  week,
-}: TabProps & { tab: "lineup" | "waivers" }) {
+const TABS: [LeagueTab, string][] = [
+  ["lineup", "Lineup"],
+  ["matchup", "Matchup"],
+  ["waivers", "Waivers"],
+];
+
+function Tab({ tab, leagueId, week }: TabProps & { tab: LeagueTab }) {
+  switch (tab) {
+    case "lineup":
+      return <LineupTab leagueId={leagueId} week={week} />;
+    case "matchup":
+      return <MatchupTab leagueId={leagueId} week={week} />;
+    case "waivers":
+      return <WaiversTab leagueId={leagueId} week={week} />;
+  }
+}
+
+export function LeaguePage({ leagueId, tab, week }: TabProps & { tab: LeagueTab }) {
   return (
     <main>
       <nav className="tabs" aria-label="League">
-        <a href={links.lineup(leagueId, week)} aria-current={tab === "lineup" ? "page" : undefined}>
-          Lineup
-        </a>
-        <a
-          href={links.waivers(leagueId, week)}
-          aria-current={tab === "waivers" ? "page" : undefined}
-        >
-          Waivers
-        </a>
+        {TABS.map(([name, label]) => (
+          <a
+            key={name}
+            href={links[name](leagueId, week)}
+            aria-current={tab === name ? "page" : undefined}
+          >
+            {label}
+          </a>
+        ))}
       </nav>
-      {tab === "lineup" ? (
-        <LineupTab leagueId={leagueId} week={week} />
-      ) : (
-        <WaiversTab leagueId={leagueId} week={week} />
-      )}
+      <Tab tab={tab} leagueId={leagueId} week={week} />
     </main>
   );
 }
