@@ -351,6 +351,35 @@ def test_a_season_is_added_up() -> None:
     assert summary.best_record == Record(2, 0, 0)
 
 
+def test_a_corrected_score_counts_in_every_record_alike() -> None:
+    # Sleeper's sum for the lineup is 47, the commissioner corrected it to 52, and the
+    # opponent scored 50. Nothing would have changed, so every record is the same win.
+    points = {"quinn": 20.0, "rush": 15.0, "wade": 4.0, "tad": 12.0, "spare": 3.0}
+    mine = side(["quinn", "rush", "tad"], points, custom_points=52.0)
+    rival = side([], {}, roster_id=2, points=50.0)
+
+    reviewed = review_week(LEAGUE, 5, mine, PLAYERS, PROJECTED, opponent=rival)
+    summary = summarize([reviewed])
+
+    assert (reviewed.points, reviewed.score) == (47.0, 52.0)
+    assert reviewed.tool_swaps == reviewed.best_swaps == ()
+    assert summary.record == summary.tool_record == summary.best_record == Record(1, 0, 0)
+
+
+def test_the_other_records_add_each_lineup_s_gain_to_the_official_score() -> None:
+    # Corrected down from 95 to 90, against 92: a loss as played. The tool's lineup adds
+    # 1 point, which still loses. The best lineup adds 4, which wins.
+    corrected = week(
+        1, points=95.0, tool_points=96.0, best_points=99.0, score=90.0, opponent_score=92.0
+    )
+
+    summary = summarize([corrected])
+
+    assert summary.record == Record(0, 1, 0)
+    assert summary.tool_record == Record(0, 1, 0)
+    assert summary.best_record == Record(1, 0, 0)
+
+
 def test_a_season_without_an_opponent_has_no_record() -> None:
     summary = summarize([week(1), week(2)])
 

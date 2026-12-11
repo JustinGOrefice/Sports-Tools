@@ -164,7 +164,9 @@ class Summary:
     empty: int
     empty_points: float
     # The record in the weeks with an opponent: as played, then with the tool's lineups
-    # and with the best lineups against the same opponents' scores. None without any.
+    # and with the best lineups against the same opponents' scores. Each of the other two
+    # is the game's own score plus what the lineup would have added, so a commissioner's
+    # correction counts in all three alike. None without any opponent.
     record: Record | None
     tool_record: Record | None
     best_record: Record | None
@@ -367,6 +369,6 @@ def summarize(weeks: Sequence[WeekReview]) -> Summary:
         empty=len(empty),
         empty_points=_total(swap.gain for swap in empty),
         record=record(week.score or 0.0 for week in games),
-        tool_record=record(week.tool_points for week in games),
-        best_record=record(week.best_points for week in games),
+        tool_record=record(_total([week.score or 0.0, week.tool_gain]) for week in games),
+        best_record=record(_total([week.score or 0.0, week.left_on_bench]) for week in games),
     )
