@@ -28,6 +28,7 @@ uv run sports-tools projections   # projected points this week for each of your 
 uv run sports-tools start-sit     # who to start in each league, and what to change
 uv run sports-tools waivers       # the free agents worth picking up, and who to drop
 uv run sports-tools review        # how the lineups you set did, week by week
+uv run sports-tools review draft  # how the picks you drafted have turned out
 uv run sports-tools promos        # the best play for each sportsbook promotion you have
 uv run sports-tools smart-bets    # the prices at your books that beat the fair price
 uv run sports-tools bets report   # the return and closing-line value of the bets you log
@@ -47,8 +48,8 @@ read-only and needs no login, so it can never change a lineup or submit a claim.
 only documented endpoints and stays far below Sleeper's limit of 1,000 calls a minute.
 
 Responses are cached in your user cache directory, outside the repository: rosters and
-matchups for five minutes, leagues for up to an hour, and the player list for a day, as
-Sleeper asks. `--refresh` fetches everything again except the player list. Set
+matchups for five minutes, leagues and drafts for up to an hour, and the player list for a
+day, as Sleeper asks. `--refresh` fetches everything again except the player list. Set
 `SPORTS_TOOLS_CACHE_DIR` to keep the cache somewhere else.
 
 ## Projections
@@ -224,10 +225,13 @@ Synthetic League (2026), week 15: Synthetic Squad
 
 ## Review
 
-`sports-tools review` looks back at the lineups you set. For every finished week of the
-season it sets your lineup beside two others made from the same players: the best lineup
-there was, picked with the results in hand, and the lineup `start-sit` would have picked
-before the games. With made-up players, and some rows left out:
+`sports-tools review` looks back at your own decisions: the lineups you set, and with
+`review draft` the picks your team made in [the draft](#the-draft).
+
+For every finished week of the season it sets your lineup beside two others made from the
+same players: the best lineup there was, picked with the results in hand, and the lineup
+`start-sit` would have picked before the games. With made-up players, and some rows left
+out:
 
 ```
 Review of the lineups you set in weeks 1 to 14 of 2026
@@ -288,11 +292,71 @@ What it cannot tell you: Sleeper's past weeks do not say who was on the reserve 
 list, so every player who was not starting counts as bench, and the best lineup can hold a
 player you could not have started without a roster move. Positions are the ones Sleeper
 lists now. The replay uses each game's betting line as it stood near kickoff, and knows
-nothing of the injury reports before a game. Drafts, trades and waiver moves are not
-reviewed yet.
+nothing of the injury reports before a game. Trades and waiver moves are not reviewed
+yet.
 
 The output holds your real league data, like the other reports, so it should not be
 committed or posted anywhere.
+
+### The draft
+
+`sports-tools review draft` grades the picks your team made in each league's draft on what
+the players have scored since. With made-up players, and some rows left out:
+
+```
+Review of your teams' picks in the 2026 drafts
+Graded on weeks 1 to 14.
+
+Synthetic League (2026): Synthetic Squad
+  A snake draft of 5 rounds and 2 teams.
+  Your team made 5 picks. The 3 with a going rate have scored 420.00 points where the going rate comes to 718.09, so they are 298.09 behind it. That is 2nd of the 2 teams.
+  0 beat the going rate and 3 fell short of it. The best against it was Wade Receiver in round 1 (-4.67), and the worst Last Man in round 5 (-221.67).
+  With the results in hand, 2 of your 5 graded picks were the best left at their position, and a player of the same position still on the board outscored the other 3.
+
+  Pick   Player                               Points  Games  Going rate  Against it  Best still on the board at his position
+  1.01   Wade Receiver (WR)                   245.00     14      249.67       -4.67  Sore Catcher 336.00, picked 1.02, and 1 other scored more too
+  3.01   Rush Carrier (RB)                     70.00     14                          Spare Back 126.00, picked 4.01
+  4.02   Sam Signal (QB)                      207.20     14                          nobody scored more
+```
+
+- **Points** are worked out from nflverse's statistics for the finished weeks, under the
+  league's own rules. Sleeper's own points only cover the players a team had, and a
+  draft is graded against players nobody picked as well, so the figures can differ a
+  little from Sleeper's.
+- **The going rate** of a pick is the average scored by the players of the same position
+  picked nearest to it: up to three before it and three after. It says what the league
+  got for that position at that point in the draft, so a pick ahead of it did better
+  than the going price and a pick behind it did worse. A position needs at least three
+  picks in the draft to have one. The first players picked at a position have nobody
+  before them, which flatters them a little.
+- **Your place** is among the teams that drafted, by the points their picks are ahead of
+  or behind their going rates. A pick counts for the team it was made for, whoever
+  entered it: you, a co-owner, the commissioner or the manager before you.
+- **Traded picks** count for the team that made them. A pick your team made with a pick
+  it traded for is in your table, marked `*`, and counts towards your figures. A pick of
+  your own that you traded away is listed under your table with the player the other
+  team took, graded the same way, so you can see what you gave up. Sleeper leaves a
+  traded pick in its first owner's column of the draft board, which is how the review
+  tells. What the pick was traded for is not looked at yet.
+- **Best still on the board** is hindsight: the player of the same position who was
+  picked later, or not drafted at all, and has scored the most, if he has scored more
+  than your pick. A player taken in another of the league's drafts, such as a draft for
+  veterans held apart from the one for rookies, was not on the board.
+- **Both measures are results.** An injury counts against a pick as much as a bad choice
+  does, and nobody knew either on draft day. The tool gave no advice on the draft, so
+  there is no pick of its own to compare, as there is for a lineup.
+- **Which drafts.** Every finished snake or linear draft Sleeper lists for the league.
+  An auction is named and not graded. A keeper is shown and not graded, because he was
+  not picked from the board. Team defences and individual defenders are not graded.
+- **Which weeks.** Every finished week of the season. A draft that ended after the
+  season had begun is graded on the weeks that kicked off after it only, and says so.
+- **Keeper and dynasty leagues.** A pick there can be worth more than this season, which
+  is all that is counted. Where rosters carry over, the players already on them were
+  not there to pick and Sleeper does not say who they were, so only the players picked
+  later and that year's undrafted rookies count as still on the board.
+
+`--week` and `--source` belong to the review of the lineups and are refused here. The
+output holds your real league data, so it should not be committed or posted anywhere.
 
 ## Promotions
 
@@ -820,7 +884,8 @@ src/sports_tools/   the package
   projections/      past results from nflverse, the baseline, the usage model and the spread
   lineup/           the lineup optimizer, the confidence in each call and the report
   waivers/          the free-agent pool, the ranked targets with drops and bids
-  review/           past weeks' lineups against the best there were and the tool's own
+  review/           past weeks' lineups against the best there were and the tool's own,
+                    and the draft's picks against the going rate
   odds/             odds maths, the client for The Odds API and the consensus fair chance
   promos/           promotion types, their valuation, the best-play search and the report
   smart_bets/       the prices that beat the fair price, their stakes and the list

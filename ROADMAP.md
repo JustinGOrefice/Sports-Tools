@@ -752,9 +752,8 @@ for the first kind:
   players for it again once the league is over, so nothing after a team's first empty
   week is reviewed.
 
-Left out so far:
+Left out of the review of the lineups:
 
-- Drafting, trades and waiver moves, the other three kinds in the issue.
 - The reserve and taxi lists of past weeks, which Sleeper does not give. Every player who
   was not starting counts as bench, so the best lineup can hold a player who could not
   have been started without a roster move.
@@ -768,6 +767,70 @@ It was run against the owner's leagues of 2025 and 2026, on 2026-12-11. The sums
 checked there: each week's differences add up to the gap between the lineups, and no
 lineup scored more than the best one. The 2025 run is what showed the weeks after an
 elimination. No result of those runs is recorded here, because it is real league data.
+
+Built on 2026-12-11 in the same package, with `sports-tools review draft` to show it, for
+the second kind:
+
+- Sleeper's documentation was read first. It documents the calls for a league's drafts
+  and for a draft's picks, and each pick comes with the round, the pick's number, the
+  roster, the user who made it and the player's position at the time. Both calls were
+  added to the client.
+- A pick is graded on what the player has scored in the season's finished weeks under
+  the league's own rules. The points are worked out from nflverse's statistics, because
+  Sleeper's matchups only hold the players a team had. A draft that ended after the
+  season had begun is graded on the weeks that kicked off after its last pick only.
+- Each pick is set against its going rate: the average of the players of the same
+  position picked nearest to it, up to three before and three after. That says what the
+  league got for the position at that point in the draft. The owner's picks are added up
+  against their going rates, and he is placed among the teams that drafted.
+- Each pick is also set against what was still on the board: the players of the same
+  position picked later, or not drafted, who went on to score more. That is hindsight.
+  A league can hold more than one draft, such as one for veterans and one for rookies,
+  and a player one of them took does not count as left on the board of another.
+- Traded picks are followed on the draft board. Sleeper leaves a traded pick in the
+  column of the team it began with and gives the roster that made it, and its call for
+  one draft says which roster each column began with. That was checked against the
+  owner's leagues, where it marks exactly the picks Sleeper's own list of traded picks
+  names. A pick counts for the team that made it. The picks the owner's team traded for
+  are marked among its own, and the picks it traded away are listed with what the other
+  team took with them, graded like any pick.
+- Every finished snake or linear draft of a league is reviewed. A keeper is shown and
+  not graded. In a dynasty league whose rosters carried over, only the players picked
+  later and that year's undrafted rookies count as still on the board, because Sleeper
+  does not say who was on the rosters then.
+
+Left out of the review of the draft:
+
+- The decision as it stood on draft day. Both measures are results, so an injury counts
+  against a pick as much as a bad choice does. The tool gave no advice on the draft, and
+  has no rating of players before a season, so it has no pick of its own to compare.
+  The draft assistant in "Other features worth building" would supply one.
+- Auction drafts, which are named and not graded.
+- What a pick is worth beyond this season, in a keeper or dynasty league. That needs the
+  player values of [#1](https://github.com/JustinGOrefice/Sports-Tools/issues/1).
+- What a pick was traded for. The review of trades, the third kind in the issue, is to
+  set the players and picks that changed hands against each other.
+- Who was managing a team. A pick counts for the team it was made for, whoever entered
+  it, so the picks of a manager the owner took over from count as the owner's.
+- Team defences and individual defenders, which the statistics do not follow.
+- A page in the web app.
+
+It was run against the owner's leagues on 2026-12-11: two snake drafts and a dynasty
+league's rookie draft. No result of that run is recorded here either.
+
+Still to do: trades and waiver moves, the other two kinds in the issue.
+
+A further feature, asked for by the owner on 2026-12-11 and not built:
+
+- **Draft day against today.** Each pick's worth on draft day set against its worth now.
+  The going rate only counts the points already scored. This would say what a pick's
+  place in the draft made the player worth then and what he is worth today, for the
+  rest of this season and, in a keeper or dynasty league, beyond it, so the picks that
+  have risen and the ones that have fallen stand out. It needs a value for each player
+  today, which [#1](https://github.com/JustinGOrefice/Sports-Tools/issues/1) is to
+  supply, and a value for each pick on draft day, which the draft order itself or a
+  rating made before the season can give. It would also supply the decision as it stood
+  on draft day, which the review leaves out now.
 
 ## Suggested order against the calendar
 
@@ -816,7 +879,8 @@ src/sports_tools/
   projections/   projection sources behind one interface; scoring under league rules
   lineup/        lineup optimizer and start/sit confidence
   waivers/       free-agent ranking, drop candidates, bid suggestions
-  review/        past lineups graded against the best there were and the tool's own
+  review/        past lineups graded against the best there were and the tool's own,
+                 and the draft's picks against the going rate
   odds/          odds provider client and odds maths
   promos/        promotion types and the optimizer for each
   smart_bets/    prices that beat the fair price, and the stake for each

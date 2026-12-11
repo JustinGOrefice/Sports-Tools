@@ -18,6 +18,8 @@ from pydantic import TypeAdapter, ValidationError
 from sports_tools import __version__
 from sports_tools.sleeper.cache import Cache, MemoryCache
 from sports_tools.sleeper.models import (
+    Draft,
+    DraftPick,
     League,
     LeagueUser,
     Matchup,
@@ -50,6 +52,8 @@ LEAGUE_USERS_MAX_AGE = HOUR
 ROSTERS_MAX_AGE = 5 * MINUTE
 MATCHUPS_MAX_AGE = 5 * MINUTE
 TRENDING_MAX_AGE = HOUR
+DRAFTS_MAX_AGE = HOUR
+DRAFT_PICKS_MAX_AGE = HOUR
 # Sleeper: the player list "is intended only to be used once per day at most".
 PLAYERS_MAX_AGE = DAY
 
@@ -65,6 +69,9 @@ _ROSTERS = TypeAdapter(list[Roster])
 _LEAGUE_USERS = TypeAdapter(list[LeagueUser])
 _MATCHUPS = TypeAdapter(list[Matchup])
 _TRENDING = TypeAdapter(list[TrendingPlayer])
+_DRAFT = TypeAdapter(Draft)
+_DRAFTS = TypeAdapter(list[Draft])
+_DRAFT_PICKS = TypeAdapter(list[DraftPick])
 
 
 class SleeperError(Exception):
@@ -76,7 +83,7 @@ class SleeperNotFoundError(SleeperError):
 
 
 class SleeperClient:
-    """Reads users, leagues, rosters, matchups and players. It cannot change anything."""
+    """Reads users, leagues, rosters, matchups, drafts and players. It cannot change anything."""
 
     def __init__(  # noqa: PLR0913 - every argument is an optional, named collaborator
         self,
@@ -152,6 +159,24 @@ class SleeperClient:
     def matchups(self, league_id: str, week: int) -> list[Matchup]:
         path = f"{self._league_path(league_id)}/matchups/{week}"
         return _parse(_MATCHUPS, self._get(path, max_age=MATCHUPS_MAX_AGE) or [], "matchups")
+
+    def drafts(self, league_id: str) -> list[Draft]:
+        """The league's drafts, the latest first. A dynasty league can have several."""
+        path = f"{self._league_path(league_id)}/drafts"
+        return _parse(_DRAFTS, self._get(path, max_age=DRAFTS_MAX_AGE) or [], "drafts")
+
+    def draft(self, draft_id: str) -> Draft:
+        """One draft, with the roster each column of its board began with."""
+        data = self._get(f"/draft/{quote(draft_id, safe='')}", max_age=DRAFTS_MAX_AGE)
+        if data is None:
+            raise SleeperNotFoundError(f"Sleeper has no draft with the id {draft_id!r}")
+        return _parse(_DRAFT, data, "draft")
+
+    def draft_picks(self, draft_id: str) -> list[DraftPick]:
+        """Every pick made in a draft so far."""
+        path = f"/draft/{quote(draft_id, safe='')}/picks"
+        data = self._get(path, max_age=DRAFT_PICKS_MAX_AGE) or []
+        return _parse(_DRAFT_PICKS, data, "draft picks")
 
     def state(self) -> NflState:
         """The current NFL season and week."""
