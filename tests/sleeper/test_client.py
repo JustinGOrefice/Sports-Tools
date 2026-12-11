@@ -86,6 +86,75 @@ def test_matchups(sleeper: FakeSleeper) -> None:
     assert mine.matchup_id == rival.matchup_id
 
 
+def test_drafts(sleeper: FakeSleeper) -> None:
+    sleeper.routes[f"/league/{LEAGUE_ID}/drafts"] = [
+        {
+            "draft_id": "700000000000000002",
+            "league_id": LEAGUE_ID,
+            "season": SEASON,
+            "type": "linear",
+            "status": "pre_draft",
+            "settings": {"rounds": 4, "teams": 2},
+            "draft_order": None,
+        },
+        {"draft_id": "700000000000000001", "type": "snake", "status": "complete"},
+    ]
+
+    latest, first = sleeper.client().drafts(LEAGUE_ID)
+
+    assert (latest.draft_id, latest.type, latest.season) == ("700000000000000002", "linear", SEASON)
+    assert (latest.settings.rounds, latest.settings.teams) == (4, 2)
+    assert not latest.is_complete
+    assert first.is_complete
+    assert not first.is_auction
+    assert first.settings.rounds is None
+
+
+def test_a_league_without_drafts(sleeper: FakeSleeper) -> None:
+    sleeper.routes[f"/league/{LEAGUE_ID}/drafts"] = None
+
+    assert sleeper.client().drafts(LEAGUE_ID) == []
+
+
+def test_draft_picks(sleeper: FakeSleeper) -> None:
+    sleeper.routes["/draft/700000000000000001/picks"] = [
+        {
+            "player_id": "103",
+            "picked_by": USER_ID,
+            # Sleeper's documentation shows the roster as text, and its answers as a number.
+            "roster_id": "1",
+            "round": 1,
+            "draft_slot": 1,
+            "pick_no": 1,
+            "is_keeper": None,
+            "draft_id": "700000000000000001",
+            "metadata": {
+                "first_name": "Wade",
+                "last_name": "Receiver",
+                "position": "WR",
+                "team": "MIA",
+                "years_exp": "4",
+            },
+        },
+        {"player_id": "DET", "picked_by": "", "roster_id": 2, "round": 1, "pick_no": 2},
+    ]
+
+    first, second = sleeper.client().draft_picks("700000000000000001")
+
+    assert (first.player_id, first.pick_no, first.round, first.roster_id) == ("103", 1, 1, 1)
+    assert (first.picked_by, first.is_keeper) == (USER_ID, None)
+    assert (first.metadata.name, first.metadata.position) == ("Wade Receiver", "WR")
+    assert (second.roster_id, second.picked_by, second.draft_slot) == (2, "", None)
+    assert (second.metadata.name, second.metadata.position) == (None, None)
+
+
+def test_a_draft_without_picks_and_an_escaped_id(sleeper: FakeSleeper) -> None:
+    sleeper.routes["/draft/odd/id/picks"] = None
+
+    assert sleeper.client().draft_picks("odd/id") == []
+    assert sleeper.requests == ["/draft/odd%2Fid/picks"]
+
+
 def test_state(sleeper: FakeSleeper) -> None:
     state = sleeper.client().state()
 

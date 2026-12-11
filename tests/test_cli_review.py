@@ -9,9 +9,11 @@ import pytest
 from sports_tools.cli import main
 from sports_tools.config import Settings
 from sports_tools.projections.models import Dataset, Schedule
+from sports_tools.review import draft_report
 from sports_tools.review.report import NOTES
-from tests.fakes import FakeSleeper, standard_dataset
-from tests.review.builders import review_dataset, review_sleeper
+from tests.fakes import LEAGUE_ID, USER_ID, FakeSleeper, league_json, standard_dataset
+from tests.review.builders import draft_json, draft_sleeper, review_dataset, review_sleeper
+from tests.waivers.builders import waiver_dataset
 
 FOOTER = "\n".join(
     (*NOTES, "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess.")
@@ -181,3 +183,164 @@ def test_review_is_listed_with_the_other_commands(capsys: pytest.CaptureFixture[
         main(["--help"])
 
     assert "review" in capsys.readouterr().out
+
+
+DRAFT_FOOTER = "\n".join(
+    (
+        *draft_report.NOTES,
+        "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess.",
+    )
+)
+
+
+@pytest.fixture
+def draft(settings: Settings) -> Callable[..., int]:
+    def run(*options: str, dataset: Dataset | None = None) -> int:
+        return main(
+            ["review", "draft", *options],
+            settings=settings,
+            client=draft_sleeper().client(),
+            dataset=dataset or waiver_dataset(),
+        )
+
+    return run
+
+
+def test_review_draft_grades_the_picks_made_in_every_league(
+    draft: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert draft() == 0
+
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out == (
+        "Review of the picks you made in the 2026 drafts\n"
+        "Graded on weeks 1 to 14.\n"
+        "\n"
+        "Synthetic League (2026): Synthetic Squad\n"
+        "  A snake draft of 5 rounds and 2 teams.\n"
+        "  You made 5 picks. The 3 with a going rate have scored 420.00 points where the "
+        "going rate comes to 718.09, so they are 298.09 behind it. That is 2nd of the 2 "
+        "teams.\n"
+        "  0 beat the going rate and 3 fell short of it. The best against it was Wade "
+        "Receiver in round 1 (-4.67), and the worst Last Man in round 5 (-221.67).\n"
+        "  With the results in hand, 2 of your 5 graded picks were the best left at their "
+        "position, and a player of the same position still on the board outscored the other "
+        "3.\n"
+        "\n"
+        "  Pick   Player                               Points  Games  Going rate  Against it"
+        "  Best still on the board at his position\n"
+        "  1.01   Wade Receiver (WR)                   245.00     14      249.67       -4.67"
+        "  Sore Catcher 336.00, picked 1.02, and 1 other scored more too\n"
+        "  2.02   Flex Option (WR)                     147.00     14      218.75      -71.75"
+        "  Wire Wonder 266.00, picked 3.02\n"
+        "  3.01   Rush Carrier (RB)                     70.00     14                        "
+        "  Spare Back 126.00, picked 4.01\n"
+        "  4.02   Sam Signal (QB)                      207.20     14                        "
+        "  nobody scored more\n"
+        "  5.01   Last Man (WR)                         28.00     14      249.67     -221.67"
+        "  nobody scored more\n"
+        "\n"
+        "Commissioner Only (2026)\n"
+        "  You have no team in this league.\n"
+        "\n"
+        f"{DRAFT_FOOTER}\n"
+    )
+
+
+def test_review_draft_says_when_a_league_keeps_its_players(
+    settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sleeper = draft_sleeper()
+    dynasty = league_json(settings={"type": 2}, previous_league_id="800000000000000009")
+    sleeper.routes[f"/user/{USER_ID}/leagues/nfl/2026"] = [dynasty]
+
+    code = main(
+        ["review", "draft"], settings=settings, client=sleeper.client(), dataset=waiver_dataset()
+    )
+
+    assert code == 0
+    out = capsys.readouterr().out
+    assert f"\n  {draft_report.CARRIED_OVER_NOTE}\n" in out
+    assert f"\n\n  {draft_report.KEEPER_NOTE}\n\n" in out
+
+
+def test_review_draft_shows_each_draft_of_a_league(
+    settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sleeper = draft_sleeper()
+    sleeper.routes[f"/league/{LEAGUE_ID}/drafts"] = [
+        draft_json(draft_id="700000000000000002", type="auction"),
+        draft_json(),
+    ]
+
+    code = main(
+        ["review", "draft", "--league", "synthetic"],
+        settings=settings,
+        client=sleeper.client(),
+        dataset=waiver_dataset(),
+    )
+
+    assert code == 0
+    out = capsys.readouterr().out
+    assert out.startswith(
+        "Review of the picks you made in the 2026 drafts\n"
+        "Graded on weeks 1 to 14.\n"
+        "\n"
+        "Synthetic League (2026): Synthetic Squad\n"
+        "  An auction draft of 5 rounds and 2 teams.\n"
+        "  This was an auction draft. Prices are not reviewed yet.\n"
+        "\n"
+        "  A snake draft of 5 rounds and 2 teams.\n"
+        "  You made 5 picks. "
+    )
+    assert "Commissioner Only" not in out
+
+
+def test_review_draft_takes_neither_a_week_nor_a_source(
+    draft: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    message = (
+        "error: --week and --source belong to `review lineups`. A draft is graded on every "
+        "finished week, and the tool made no pick of its own.\n"
+    )
+
+    assert draft("--week", "5") == 2
+    assert capsys.readouterr().err == message
+    assert draft("--source", "model") == 2
+    assert capsys.readouterr().err == message
+
+
+def test_review_draft_needs_a_finished_week(
+    draft: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    standard = standard_dataset()
+    unplayed = Schedule(game for game in standard.schedule.games if not game.played)
+
+    code = draft(dataset=Dataset(standard.logs, standard.positions, unplayed))
+
+    assert code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        "error: no week of 2026 is finished yet, so there is nothing to review.\n"
+    )
+
+
+def test_review_lineups_is_what_review_alone_does(
+    review: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert review() == 0
+    alone = capsys.readouterr().out
+
+    assert review("lineups") == 0
+
+    assert capsys.readouterr().out == alone
+
+
+def test_review_takes_no_other_kind(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["review", "trades"])
+
+    assert exc.value.code == 2
+    assert "invalid choice: 'trades'" in capsys.readouterr().err

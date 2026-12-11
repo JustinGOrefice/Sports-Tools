@@ -1,0 +1,327 @@
+"""A league's draft, read from a stand-in for Sleeper and graded on made-up results."""
+
+from typing import Any
+
+import pytest
+
+from sports_tools.backtest.replay import finished_weeks
+from sports_tools.projections.models import Dataset
+from sports_tools.review.draft import Alternative, Outcome
+from sports_tools.review.draft_review import (
+    AUCTION,
+    NO_DRAFT,
+    NO_PICKS,
+    UNFINISHED,
+    DraftsReview,
+    Results,
+    board_pick,
+    carries_rosters_over,
+    drafter_of,
+    review_drafts,
+    season_outcomes,
+)
+from sports_tools.review.season import NO_TEAM
+from sports_tools.sleeper.lineup import fetch_leagues, fetch_lineups
+from sports_tools.sleeper.models import DraftPick, League, Player, ScoringSettings
+from tests.fakes import LEAGUE_ID, RIVAL_ID, USER_ID, FakeSleeper, league_json
+from tests.review.builders import (
+    DRAFT_ID,
+    draft_json,
+    draft_picks_json,
+    draft_sleeper,
+    pick_json,
+)
+from tests.waivers.builders import waiver_dataset
+
+DRAFTS = f"/league/{LEAGUE_ID}/drafts"
+PICKS = f"/draft/{DRAFT_ID}/picks"
+
+
+@pytest.fixture
+def sleeper() -> FakeSleeper:
+    return draft_sleeper()
+
+
+def review(
+    sleeper: FakeSleeper, dataset: Dataset | None = None, rookie_years: int = 0
+) -> DraftsReview:
+    client = sleeper.client()
+    user, _, leagues = fetch_leagues(client, "test_manager")
+    lineups = fetch_lineups(client, user, leagues)
+    dataset = dataset or waiver_dataset()
+    weeks = finished_weeks(dataset.schedule, 2026)
+    return review_drafts(client, user, lineups, Results(dataset, 2026, weeks, rookie_years))
+
+
+def set_league(sleeper: FakeSleeper, **overrides: Any) -> None:
+    """Change the league the test manager has a team in."""
+    sleeper.routes[f"/user/{USER_ID}/leagues/nfl/2026"][0] = league_json(**overrides)
+
+
+def test_the_owner_s_picks_are_graded_on_the_finished_weeks(sleeper: FakeSleeper) -> None:
+    report = review(sleeper)
+
+    assert report.season == 2026
+    assert list(report.weeks) == list(range(1, 15))
+    team, other = report.teams
+    assert other.skipped == NO_TEAM
+    assert other.drafts == ()
+    (draft,) = team.drafts
+    assert draft.skipped is None
+    assert not draft.carried_over
+    assert [(pick.pick.round, pick.pick.slot, pick.pick.name) for pick in draft.picks] == [
+        (1, 1, "Wade Receiver"),
+        (2, 2, "Flex Option"),
+        (3, 1, "Rush Carrier"),
+        (4, 2, "Sam Signal"),
+        (5, 1, "Last Man"),
+    ]
+    # Fourteen games each, under the league's own scoring.
+    assert [pick.pick.outcome.points for pick in draft.picks if pick.pick.outcome] == [
+        245.0,
+        147.0,
+        70.0,
+        207.2,
+        28.0,
+    ]
+    assert {pick.pick.outcome.games for pick in draft.picks if pick.pick.outcome} == {14}
+    # Five receivers were picked, and only two running backs and two quarterbacks.
+    assert [pick.going_rate for pick in draft.picks] == [249.67, 218.75, None, None, 249.67]
+
+
+def test_the_owner_s_draft_is_added_up_and_placed(sleeper: FakeSleeper) -> None:
+    summary = review(sleeper).teams[0].drafts[0].summary
+
+    assert summary is not None
+    assert (summary.picks, summary.rated, summary.graded) == (5, 3, 5)
+    assert (summary.points, summary.going_rate, summary.against_rate) == (420.0, 718.09, -298.09)
+    assert (summary.ahead, summary.behind) == (0, 3)
+    assert (summary.rank, summary.drafters) == (2, 2)
+    assert summary.unbeaten == 2
+
+
+def test_the_best_still_on_the_board_is_another_team_s_later_pick(sleeper: FakeSleeper) -> None:
+    first, _, back, passer, _ = review(sleeper).teams[0].drafts[0].picks
+
+    assert first.outscored_by == 2
+    assert first.best_available == Alternative(
+        Outcome("204", "Sore Catcher", "WR", 336.0, 14), round=1, slot=2
+    )
+    assert back.best_available == Alternative(
+        Outcome("202", "Spare Back", "RB", 126.0, 14), round=4, slot=1
+    )
+    assert passer.best_available is None
+
+
+def test_a_player_nobody_drafted_was_on_the_board(sleeper: FakeSleeper) -> None:
+    sleeper.routes[PICKS] = [pick for pick in draft_picks_json() if pick["player_id"] != "201"]
+
+    last = review(sleeper).teams[0].drafts[0].picks[-1]
+
+    assert last.pick.name == "Last Man"
+    assert last.best_available == Alternative(Outcome("201", "Wire Wonder", "WR", 266.0, 14))
+
+
+def test_a_league_whose_rosters_carry_over_only_has_rookies_left_undrafted(
+    sleeper: FakeSleeper,
+) -> None:
+    set_league(sleeper, settings={"type": 2}, previous_league_id="800000000000000009")
+    sleeper.routes[PICKS] = [pick for pick in draft_picks_json() if pick["player_id"] != "201"]
+
+    draft = review(sleeper).teams[0].drafts[0]
+
+    # Wire Wonder is no rookie, so he was on somebody's roster and not there to pick.
+    assert draft.carried_over
+    assert draft.picks[-1].best_available is None
+
+    sleeper.routes["/players/nfl"]["201"]["years_exp"] = 0
+    assert review(sleeper).teams[0].drafts[0].picks[-1].best_available is not None
+    # A draft of an earlier season is asked about the players who were rookies then.
+    assert review(sleeper, rookie_years=1).teams[0].drafts[0].picks[-1].best_available is None
+
+
+@pytest.mark.parametrize(
+    ("league", "expected"),
+    [
+        ({"settings": {"type": 2}, "previous_league_id": "8"}, True),
+        # A dynasty league in its first season drafts every player.
+        ({"settings": {"type": 2}, "previous_league_id": None}, False),
+        # A keeper league enters its keepers as picks, and a redraft league starts empty.
+        ({"settings": {"type": 1}, "previous_league_id": "8"}, False),
+        ({"settings": {"type": 0}, "previous_league_id": "8"}, False),
+        ({"settings": {}, "previous_league_id": "8"}, False),
+    ],
+)
+def test_which_leagues_carry_their_rosters_over(league: dict[str, Any], expected: bool) -> None:
+    assert carries_rosters_over(League.model_validate(league_json(**league))) is expected
+
+
+def test_a_league_without_a_draft(sleeper: FakeSleeper) -> None:
+    sleeper.routes[DRAFTS] = []
+
+    team = review(sleeper).teams[0]
+
+    assert team.drafts == ()
+    assert team.skipped == NO_DRAFT
+    assert PICKS not in sleeper.requests
+
+
+def test_a_draft_that_has_not_finished_or_was_an_auction_is_not_graded(
+    sleeper: FakeSleeper,
+) -> None:
+    sleeper.routes[DRAFTS] = [
+        draft_json(draft_id="1", status="drafting"),
+        draft_json(draft_id="2", type="auction"),
+    ]
+
+    unfinished, auction = review(sleeper).teams[0].drafts
+
+    assert (unfinished.skipped, unfinished.picks, unfinished.summary) == (UNFINISHED, (), None)
+    assert (auction.skipped, auction.picks, auction.summary) == (AUCTION, (), None)
+    assert not [path for path in sleeper.requests if path.endswith("/picks")]
+
+
+def test_every_finished_draft_of_a_league_is_reviewed(sleeper: FakeSleeper) -> None:
+    sleeper.routes[DRAFTS] = [draft_json(draft_id="2", type="linear"), draft_json()]
+    sleeper.routes["/draft/2/picks"] = [pick_json(1, "106", "TE"), pick_json(2, "203", "TE")]
+
+    latest, first = review(sleeper).teams[0].drafts
+
+    # Sleeper gives the latest draft first.
+    assert latest.draft.type == "linear"
+    assert [pick.pick.name for pick in latest.picks] == ["Tad Ender"]
+    assert len(first.picks) == 5
+
+
+def test_a_draft_the_owner_made_no_pick_in(sleeper: FakeSleeper) -> None:
+    sleeper.routes[PICKS] = [
+        pick | {"picked_by": "900000000000000007", "roster_id": 7} for pick in draft_picks_json()
+    ]
+
+    draft = review(sleeper).teams[0].drafts[0]
+
+    assert (draft.skipped, draft.picks, draft.summary) == (NO_PICKS, (), None)
+
+
+def test_picks_without_a_user_go_by_the_roster(sleeper: FakeSleeper) -> None:
+    sleeper.routes[PICKS] = [pick | {"picked_by": ""} for pick in draft_picks_json()]
+
+    draft = review(sleeper).teams[0].drafts[0]
+
+    assert [pick.pick.name for pick in draft.picks][:2] == ["Wade Receiver", "Flex Option"]
+    assert {pick.pick.drafter for pick in draft.picks} == {"roster 1"}
+    assert draft.summary is not None
+    assert draft.summary.rank == 2
+
+
+def test_who_made_a_pick() -> None:
+    assert drafter_of(DraftPick.model_validate(pick_json(1, "103", "WR"))) == USER_ID
+    assert drafter_of(DraftPick.model_validate(pick_json(2, "204", "WR"))) == RIVAL_ID
+    no_user = pick_json(2, "204", "WR", picked_by=None)
+    assert drafter_of(DraftPick.model_validate(no_user)) == "roster 2"
+
+
+def test_a_keeper_is_shown_and_not_graded(sleeper: FakeSleeper) -> None:
+    sleeper.routes[PICKS] = [
+        pick | {"is_keeper": pick["player_id"] == "103"} for pick in draft_picks_json()
+    ]
+
+    draft = review(sleeper).teams[0].drafts[0]
+
+    kept = draft.picks[0]
+    assert kept.pick.keeper
+    assert not kept.pick.graded
+    assert kept.going_rate is None
+    assert draft.summary is not None
+    assert (draft.summary.picks, draft.summary.rated, draft.summary.graded) == (5, 2, 4)
+
+
+def test_the_pick_within_a_round_comes_from_the_size_of_the_draft(sleeper: FakeSleeper) -> None:
+    def slots() -> list[int]:
+        return [pick.pick.slot for pick in review(sleeper).teams[0].drafts[0].picks]
+
+    assert slots() == [1, 2, 1, 2, 1]
+    # Without the draft's own count of teams, the league's is used.
+    sleeper.routes[DRAFTS] = [draft_json(settings={})]
+    assert slots() == [1, 2, 1, 2, 1]
+    # Without either, the rosters that picked are counted.
+    set_league(sleeper, total_rosters=None)
+    assert slots() == [1, 2, 1, 2, 1]
+
+
+def players(**fields: Any) -> dict[str, Player]:
+    return {"103": Player(player_id="103", full_name="Wade Receiver", position="WR", **fields)}
+
+
+def test_a_pick_keeps_the_position_he_was_drafted_at() -> None:
+    scored = {"103": Outcome("103", "Wade Receiver", "WR", 245.0, 14)}
+    drafted_as_te = DraftPick.model_validate(pick_json(4, "103", "TE"))
+
+    pick = board_pick(drafted_as_te, 2, players(), scored)
+
+    assert (pick.pick_no, pick.round, pick.slot, pick.drafter) == (4, 2, 2, USER_ID)
+    assert pick.position == "TE"
+    assert pick.outcome == Outcome("103", "Wade Receiver", "TE", 245.0, 14)
+
+
+def test_a_pick_without_a_recorded_position_takes_the_player_list_s() -> None:
+    bare = DraftPick.model_validate(pick_json(1, "103", "WR", metadata=None))
+
+    pick = board_pick(bare, 2, players(), {})
+
+    assert pick.position == "WR"
+    # The statistics follow receivers and have nothing for him, so he did not play.
+    assert pick.outcome == Outcome("103", "Wade Receiver", "WR", 0.0, 0)
+
+
+def test_a_pick_sleeper_no_longer_lists_is_named_from_the_pick() -> None:
+    named = pick_json(1, "777", "RB", metadata={"first_name": "Gone", "last_name": "Away"})
+    unnamed = pick_json(1, "777", "RB", metadata={})
+
+    with_name = board_pick(DraftPick.model_validate(named), 2, {}, {})
+    without = board_pick(DraftPick.model_validate(unnamed), 2, {}, {})
+
+    assert (with_name.name, with_name.position, with_name.outcome) == ("Gone Away", None, None)
+    assert without.name == "Unknown player 777"
+
+
+def test_a_position_the_statistics_do_not_follow_has_no_outcome() -> None:
+    defence = DraftPick.model_validate(pick_json(10, "DET", "DEF"))
+
+    pick = board_pick(defence, 2, {}, {})
+
+    assert pick.outcome is None
+    assert not pick.graded
+
+
+def test_what_each_player_scored_in_the_weeks_graded() -> None:
+    dataset = waiver_dataset()
+    scoring = ScoringSettings({"rec": 1.0, "rec_yd": 0.1, "rec_td": 6.0})
+    listed = {
+        "103": Player(player_id="103", full_name="Wade Receiver", position="WR"),
+        # Sleeper lists him at a position the statistics do not follow.
+        "108": Player(player_id="108", full_name="Flex Option", position="DB"),
+    }
+
+    outcomes = season_outcomes(Results(dataset, 2026, [1, 2]), scoring, listed)
+
+    # Two weeks of 6 catches, 72 and 74 yards and half a touchdown.
+    assert outcomes["103"] == Outcome("103", "Wade Receiver", "WR", 32.6, 2)
+    # nflverse's position stands in for Sleeper's.
+    assert outcomes["108"] == Outcome("108", "Flex Option", "WR", 21.0, 2)
+    # A player Sleeper does not list is still there to be compared.
+    assert outcomes["204"] == Outcome("204", "Unknown player 204", "WR", 48.0, 2)
+    # Nobody has statistics in another season, or in a week that is not counted.
+    assert season_outcomes(Results(dataset, 2025, [1, 2]), scoring, listed) == {}
+    assert season_outcomes(Results(dataset, 2026, [16]), scoring, listed) == {}
+
+
+def test_no_finished_week_reviews_no_draft(sleeper: FakeSleeper) -> None:
+    client = sleeper.client()
+    user, _, leagues = fetch_leagues(client, "test_manager")
+    lineups = fetch_lineups(client, user, leagues)
+
+    report = review_drafts(client, user, lineups, Results(waiver_dataset(), 2026, []))
+
+    assert (report.season, list(report.weeks), list(report.teams)) == (2026, [], [])
+    assert DRAFTS not in sleeper.requests

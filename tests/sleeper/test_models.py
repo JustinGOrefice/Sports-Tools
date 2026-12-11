@@ -2,6 +2,8 @@ import pytest
 from pydantic import ValidationError
 
 from sports_tools.sleeper.models import (
+    Draft,
+    DraftPick,
     League,
     LeagueUser,
     Matchup,
@@ -151,3 +153,36 @@ def test_state_prefers_the_league_season() -> None:
 
     assert offseason.current_league_season == "2027"
     assert in_season.current_league_season == "2026"
+
+
+def test_a_draft_knows_when_it_is_finished_and_how_it_was_run() -> None:
+    snake = Draft.model_validate({"draft_id": 7, "type": "snake", "status": "complete"})
+    auction = Draft.model_validate({"draft_id": "8", "type": "auction", "status": "drafting"})
+    bare = Draft.model_validate({"draft_id": "9", "settings": None})
+
+    assert (snake.draft_id, snake.is_complete, snake.is_auction) == ("7", True, False)
+    assert (auction.is_complete, auction.is_auction) == (False, True)
+    assert (bare.is_complete, bare.is_auction, bare.settings.teams) == (False, False, None)
+
+
+def test_a_pick_tolerates_what_sleeper_leaves_out() -> None:
+    pick = DraftPick.model_validate({"player_id": 103, "pick_no": 12, "round": 1, "metadata": None})
+
+    assert (pick.player_id, pick.pick_no, pick.round) == ("103", 12, 1)
+    assert (pick.roster_id, pick.picked_by, pick.is_keeper, pick.draft_slot) == (
+        None,
+        None,
+        None,
+        None,
+    )
+    assert pick.metadata.name is None
+
+
+def test_a_pick_s_name_is_made_of_the_parts_there_are() -> None:
+    def name(**metadata: str) -> str | None:
+        pick = {"player_id": "1", "pick_no": 1, "round": 1, "metadata": metadata}
+        return DraftPick.model_validate(pick).metadata.name
+
+    assert name(first_name="Wade", last_name="Receiver") == "Wade Receiver"
+    assert name(last_name="Receiver") == "Receiver"
+    assert name() is None

@@ -1,0 +1,244 @@
+"""The drafts of the owner's leagues, read from Sleeper and graded on the season's results.
+
+Sleeper's documented draft calls give each of a league's drafts and every pick made in it.
+The points are worked out here, from nflverse's statistics for the finished weeks under
+the league's own scoring: Sleeper's matchups only hold the players a team had, and a draft
+is graded against players nobody picked as well.
+
+The command line calls this, and the web service can call the same function.
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+from sports_tools.projections.models import POSITIONS, Dataset
+from sports_tools.review.draft import (
+    DraftSummary,
+    GradedPick,
+    Outcome,
+    Pick,
+    grade_draft,
+    summarize,
+)
+from sports_tools.review.season import NO_TEAM
+from sports_tools.sleeper import SleeperClient
+from sports_tools.sleeper.lineup import LeagueLineup, find_roster
+from sports_tools.sleeper.models import (
+    DYNASTY_LEAGUE_TYPE,
+    Draft,
+    DraftPick,
+    League,
+    Player,
+    ScoringSettings,
+    User,
+)
+
+NO_DRAFT = "Sleeper lists no draft for this league."
+UNFINISHED = "This draft has not finished."
+AUCTION = "This was an auction draft. Prices are not reviewed yet."
+NO_PICKS = "You made no pick in this draft."
+
+
+@dataclass(frozen=True)
+class DraftReview:
+    draft: Draft
+    # The owner's picks, in the order he made them. Empty when the draft is not reviewed.
+    picks: tuple[GradedPick, ...] = ()
+    # None when the draft is not reviewed.
+    summary: DraftSummary | None = None
+    # Whether the league's rosters carried over into this draft. Then the players on them
+    # were not there to pick, and only the players picked later and that year's undrafted
+    # rookies count as still on the board.
+    carried_over: bool = False
+    # Why the draft is not reviewed, when it is not.
+    skipped: str | None = None
+
+
+@dataclass(frozen=True)
+class TeamDrafts:
+    entry: LeagueLineup
+    drafts: tuple[DraftReview, ...] = ()
+    # Why there is nothing to review, when there is not.
+    skipped: str | None = None
+
+
+@dataclass(frozen=True)
+class DraftsReview:
+    season: int
+    # The finished weeks the picks are graded on, in order. Empty when there is none.
+    weeks: Sequence[int]
+    teams: Sequence[TeamDrafts]
+
+
+@dataclass(frozen=True)
+class Results:
+    """What the picks are graded on, shared by every league."""
+
+    dataset: Dataset
+    season: int
+    # The finished weeks counted, in order.
+    weeks: Sequence[int]
+    # How many seasons a player drafted as a rookie that year has behind him now, which
+    # is how Sleeper's player list tells that year's rookies from everyone else.
+    rookie_years: int = 0
+
+
+def season_outcomes(
+    results: Results, scoring: ScoringSettings, players: Mapping[str, Player]
+) -> dict[str, Outcome]:
+    """What each player with statistics in the weeks graded has scored under `scoring`."""
+    weeks = set(results.weeks)
+    outcomes = {}
+    for player_id, logs in results.dataset.logs.items():
+        played = [log for log in logs if log.season == results.season and log.week in weeks]
+        if not played:
+            continue
+        listed = players.get(player_id)
+        # Sleeper's position, when it is one the statistics follow, and else nflverse's.
+        position = listed.position if listed and listed.position in POSITIONS else None
+        outcomes[player_id] = Outcome(
+            player_id=player_id,
+            name=listed.name if listed else f"Unknown player {player_id}",
+            position=position or results.dataset.positions.get(player_id, ""),
+            points=round(sum(scoring.points(log.stats) for log in played), 2),
+            games=len(played),
+        )
+    return outcomes
+
+
+def drafter_of(pick: DraftPick) -> str:
+    """Who made a pick: the user, or a name for the roster when Sleeper gives no user."""
+    return pick.picked_by or f"roster {pick.roster_id}"
+
+
+def board_pick(
+    pick: DraftPick, teams: int, players: Mapping[str, Player], outcomes: Mapping[str, Outcome]
+) -> Pick:
+    """A pick as the grading reads it, with what the player went on to score."""
+    listed = players.get(pick.player_id)
+    name = listed.name if listed else pick.metadata.name or f"Unknown player {pick.player_id}"
+    # His position when he was picked, which Sleeper keeps with the pick.
+    position = pick.metadata.position or (listed.position if listed else None)
+    outcome = None
+    if position in POSITIONS:
+        scored = outcomes.get(pick.player_id)
+        # A player the statistics follow who has none for these weeks did not play.
+        outcome = Outcome(
+            player_id=pick.player_id,
+            name=name,
+            position=position,
+            points=scored.points if scored else 0.0,
+            games=scored.games if scored else 0,
+        )
+    return Pick(
+        pick_no=pick.pick_no,
+        round=pick.round,
+        slot=(pick.pick_no - 1) % teams + 1,
+        drafter=drafter_of(pick),
+        name=name,
+        position=position,
+        outcome=outcome,
+        keeper=bool(pick.is_keeper),
+    )
+
+
+def carries_rosters_over(league: League) -> bool:
+    """Whether the league's teams came into this season's draft with players already."""
+    return league.settings.type == DYNASTY_LEAGUE_TYPE and league.previous_league_id is not None
+
+
+def _teams(draft: Draft, league: League, picks: Sequence[DraftPick]) -> int:
+    """How many picks a round of the draft has."""
+    counted = len({pick.roster_id for pick in picks})
+    return draft.settings.teams or league.total_rosters or counted or 1
+
+
+@dataclass(frozen=True)
+class LeagueResults:
+    """What one league's picks are graded on."""
+
+    players: Mapping[str, Player]
+    # What each player with statistics has scored under the league's rules.
+    outcomes: Mapping[str, Outcome]
+    # See `Results.rookie_years`.
+    rookie_years: int = 0
+
+
+def review_draft(
+    draft: Draft,
+    picks: Sequence[DraftPick],
+    league: League,
+    owner: Sequence[str],
+    scored: LeagueResults,
+) -> DraftReview:
+    """Grade one finished draft and pick out the owner's part of it.
+
+    `owner` holds the names the owner's picks can go under: his user id, and the name of
+    his roster for a draft in which Sleeper gives no user.
+    """
+    carried_over = carries_rosters_over(league)
+    teams = _teams(draft, league, picks)
+    board = [board_pick(pick, teams, scored.players, scored.outcomes) for pick in picks]
+    drafted = {pick.player_id for pick in picks}
+
+    def available(player_id: str) -> bool:
+        if player_id in drafted:
+            return False
+        if not carried_over:
+            return True
+        listed = scored.players.get(player_id)
+        return listed is not None and listed.years_exp == scored.rookie_years
+
+    undrafted = [player for player_id, player in scored.outcomes.items() if available(player_id)]
+    graded = grade_draft(board, undrafted)
+    drafters = {pick.pick.drafter for pick in graded}
+    drafter = next((name for name in owner if name in drafters), None)
+    if drafter is None:
+        return DraftReview(draft, carried_over=carried_over, skipped=NO_PICKS)
+    mine = tuple(pick for pick in graded if pick.pick.drafter == drafter)
+    return DraftReview(draft, mine, summarize(graded, drafter), carried_over)
+
+
+def review_team(
+    client: SleeperClient,
+    user: User,
+    entry: LeagueLineup,
+    players: Mapping[str, Player],
+    results: Results,
+) -> TeamDrafts:
+    """The owner's part of each draft of one league."""
+    league = entry.league
+    roster = find_roster(client.rosters(league.league_id), user.user_id)
+    if entry.lineup is None or roster is None:
+        return TeamDrafts(entry, skipped=NO_TEAM)
+    drafts = client.drafts(league.league_id)
+    if not drafts:
+        return TeamDrafts(entry, skipped=NO_DRAFT)
+    owner = (user.user_id, f"roster {roster.roster_id}")
+    scored = LeagueResults(
+        players, season_outcomes(results, league.scoring, players), results.rookie_years
+    )
+    reviews = []
+    for draft in drafts:
+        if not draft.is_complete:
+            reviews.append(DraftReview(draft, skipped=UNFINISHED))
+        elif draft.is_auction:
+            reviews.append(DraftReview(draft, skipped=AUCTION))
+        else:
+            picks = client.draft_picks(draft.draft_id)
+            reviews.append(review_draft(draft, picks, league, owner, scored))
+    return TeamDrafts(entry, tuple(reviews))
+
+
+def review_drafts(
+    client: SleeperClient, user: User, lineups: Sequence[LeagueLineup], results: Results
+) -> DraftsReview:
+    """Review the owner's picks in each league's drafts.
+
+    With no finished week to grade them on, no draft is reviewed.
+    """
+    if not results.weeks:
+        return DraftsReview(results.season, results.weeks, [])
+    players = client.players()
+    teams = [review_team(client, user, entry, players, results) for entry in lineups]
+    return DraftsReview(results.season, results.weeks, teams)

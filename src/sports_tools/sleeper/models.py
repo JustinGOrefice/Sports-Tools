@@ -18,6 +18,14 @@ BENCH_SLOT = "BN"
 # The value of a league's waiver_type when claims are paid for from a budget.
 BUDGET_WAIVER_TYPE = 2
 
+# The value of a league's type when its rosters carry over from one season to the next.
+DYNASTY_LEAGUE_TYPE = 2
+
+# The status of a draft in which every pick has been made, and the type of a draft in
+# which players are bought and not picked in turn.
+DRAFT_COMPLETE = "complete"
+AUCTION_DRAFT = "auction"
+
 # The positions each starting slot accepts. A slot that is not listed accepts only the
 # position of the same name.
 SLOT_ELIGIBILITY: Mapping[str, frozenset[str]] = {
@@ -198,6 +206,68 @@ class Matchup(SleeperModel):
     players: StrList = Field(default_factory=list)
     starters_points: FloatList = Field(default_factory=list)
     players_points: FloatMap = Field(default_factory=dict)
+
+
+class DraftSettings(SleeperModel):
+    """The draft settings the review reads. Sleeper sends many more."""
+
+    rounds: int | None = None
+    teams: int | None = None
+
+
+class Draft(SleeperModel):
+    """One of a league's drafts. Most leagues have one, and a dynasty league can have several."""
+
+    draft_id: str
+    league_id: str | None = None
+    season: str | None = None
+    # How the picks were made: "snake", "linear" or "auction".
+    type: str | None = None
+    # "complete" once every pick has been made.
+    status: str | None = None
+    settings: Annotated[DraftSettings, BeforeValidator(_none_to_empty_dict)] = Field(
+        default_factory=DraftSettings
+    )
+
+    @property
+    def is_complete(self) -> bool:
+        return self.status == DRAFT_COMPLETE
+
+    @property
+    def is_auction(self) -> bool:
+        return self.type == AUCTION_DRAFT
+
+
+class PickMetadata(SleeperModel):
+    """What Sleeper recorded about the player when he was picked."""
+
+    first_name: str | None = None
+    last_name: str | None = None
+    position: str | None = None
+    team: str | None = None
+
+    @property
+    def name(self) -> str | None:
+        parts = [part for part in (self.first_name, self.last_name) if part]
+        return " ".join(parts) or None
+
+
+class DraftPick(SleeperModel):
+    """One pick of a draft."""
+
+    player_id: str
+    # The pick's number in the whole draft, from 1.
+    pick_no: int
+    round: int
+    # The column of the draft board the pick was made from.
+    draft_slot: int | None = None
+    roster_id: int | None = None
+    # The user who made the pick. Sleeper leaves it empty for a team without a user.
+    picked_by: str | None = None
+    is_keeper: bool | None = None
+    metadata: Annotated[PickMetadata, BeforeValidator(_none_to_empty_dict)] = Field(
+        default_factory=PickMetadata
+    )
 
 
 class NflState(SleeperModel):

@@ -1,0 +1,225 @@
+"""The review of the owner's drafts, as text for the terminal.
+
+Everything shown comes from the owner's leagues, so the output is real league data and
+belongs outside the repository. The figures are results, so they keep two decimal places,
+as the review of the lineups does.
+"""
+
+from sports_tools.projections.nflverse import ATTRIBUTION
+from sports_tools.review.draft import NEIGHBOURS, Alternative, DraftSummary, GradedPick
+from sports_tools.review.draft_review import DraftReview, DraftsReview, TeamDrafts
+from sports_tools.review.report import amount, counted
+from sports_tools.waivers.report import KEEPER_TYPES, weeks_label
+
+NOTES = (
+    "Points are worked out from nflverse's statistics for the weeks graded, under the "
+    "league's own rules. They can differ a little from Sleeper's own.",
+    "The going rate of a pick is the average scored by the players of the same position "
+    f"picked nearest to it: up to {NEIGHBOURS} before it and {NEIGHBOURS} after. It says what "
+    "the league got for that position at that point in the draft.",
+    "The first players picked at a position have nobody before them to be set against, "
+    "which flatters them a little.",
+    "Still on the board means picked later in the draft, or not drafted at all. It is "
+    "hindsight: it shows what was there, not what could have been known.",
+    "Both measures are results. An injury counts against a pick as much as a bad choice "
+    "does, and nobody knew either on draft day. The tool gave no advice on the draft, so it "
+    "has no pick of its own to compare.",
+    "A player the statistics could not be matched to counts as not having played. Team "
+    "defences and individual defenders are not graded.",
+)
+
+KEEPER_NOTE = (
+    "This is a keeper or dynasty league. A pick there can be worth more than this season, "
+    "which is all that is counted here."
+)
+
+CARRIED_OVER_NOTE = (
+    "Rosters carry over in this league, so the players already on them were not there to "
+    "pick. Only the players picked later and that year's undrafted rookies count as still "
+    "on the board."
+)
+
+PLAYER_WIDTH = 34
+
+HEADER = (
+    f"  {'Pick':<7}{'Player':<{PLAYER_WIDTH}}{'Points':>9}{'Games':>7}{'Going rate':>12}"
+    f"{'Against it':>12}  Best still on the board at his position"
+)
+
+
+def title(report: DraftsReview) -> str:
+    return f"Review of the picks you made in the {report.season} drafts"
+
+
+def ordinal(number: int) -> str:
+    """A place in an order: 1st, 2nd, 3rd, 4th, 11th."""
+    teens = 10 < number % 100 < 14  # noqa: PLR2004 - 11th, 12th and 13th, not 11st
+    suffix = "th" if teens else {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")
+    return f"{number}{suffix}"
+
+
+def label(graded: GradedPick) -> str:
+    """Where a pick was made: the round, and the pick within it."""
+    return f"{graded.pick.round}.{graded.pick.slot:02d}"
+
+
+def describe(graded: GradedPick) -> str:
+    pick = graded.pick
+    return f"{pick.name} ({pick.position})" if pick.position else pick.name
+
+
+def describe_draft(review: DraftReview) -> str:
+    """The kind and size of a draft, as far as Sleeper gives them."""
+    kind = f"{review.draft.type} draft" if review.draft.type else "draft"
+    rounds, teams = review.draft.settings.rounds, review.draft.settings.teams
+    article = "An" if kind[0] in "aeiou" else "A"
+    if rounds is None or teams is None:
+        return f"{article} {kind}."
+    return f"{article} {kind} of {counted(rounds, 'round')} and {counted(teams, 'team')}."
+
+
+def rate_line(summary: DraftSummary) -> str:
+    """The owner's picks against their going rates, and his place among the drafters."""
+    made = f"You made {counted(summary.picks, 'pick')}."
+    if not summary.rated:
+        return f"{made} None has a going rate to be set against."
+    one = summary.rated == 1
+    if summary.rated == summary.picks:
+        subject = "It has" if one else "They have"
+    elif one:
+        subject = "The one with a going rate has"
+    else:
+        subject = f"The {summary.rated} with a going rate have"
+    margin = summary.against_rate
+    if margin == 0:
+        against = "which is level with it"
+    else:
+        side = "ahead of" if margin > 0 else "behind"
+        against = f"so {'it is' if one else 'they are'} {amount(abs(margin))} {side} it"
+    place = ""
+    if summary.rank is not None and summary.drafters > 1:
+        place = f" That is {ordinal(summary.rank)} of the {summary.drafters} teams."
+    return (
+        f"{made} {subject} scored {amount(summary.points)} points where the going rate "
+        f"{'is' if one else 'comes to'} {amount(summary.going_rate)}, {against}.{place}"
+    )
+
+
+def _extreme(graded: GradedPick) -> str:
+    return f"{graded.pick.name} in round {graded.pick.round} ({graded.against_rate:+,.2f})"
+
+
+def spread_line(summary: DraftSummary) -> str | None:
+    """How many picks beat their going rate, and the two furthest from it.
+
+    None with fewer than two rated picks, which the line before already covers.
+    """
+    if summary.best is None or summary.worst is None or summary.rated < 2:  # noqa: PLR2004
+        return None
+    return (
+        f"{summary.ahead} beat the going rate and {summary.behind} fell short of it. The "
+        f"best against it was {_extreme(summary.best)}, and the worst "
+        f"{_extreme(summary.worst)}."
+    )
+
+
+def hindsight_line(summary: DraftSummary) -> str | None:
+    """How many picks a player still on the board went on to outscore."""
+    graded, unbeaten = summary.graded, summary.unbeaten
+    if not graded:
+        return None
+    start = "With the results in hand,"
+    board = "a player of the same position still on the board"
+    if graded == 1:
+        outcome = f"no {board[2:]} outscored" if unbeaten else f"{board} outscored"
+        return f"{start} {outcome} your graded pick."
+    if unbeaten == graded:
+        return f"{start} no {board[2:]} outscored any of your {graded} graded picks."
+    if not unbeaten:
+        return f"{start} {board} outscored each of your {graded} graded picks."
+    return (
+        f"{start} {unbeaten} of your {graded} graded picks {'was' if unbeaten == 1 else 'were'} "
+        f"the best left at {'its' if unbeaten == 1 else 'their'} position, and {board} "
+        f"outscored the other {graded - unbeaten}."
+    )
+
+
+def summary_lines(review: DraftReview) -> list[str]:
+    """A draft in a few sentences."""
+    lines = [describe_draft(review)]
+    if review.skipped is not None or review.summary is None:
+        return [*lines, review.skipped or ""]
+    lines += [
+        line
+        for line in (
+            rate_line(review.summary),
+            spread_line(review.summary),
+            hindsight_line(review.summary),
+        )
+        if line
+    ]
+    if review.carried_over:
+        lines.append(CARRIED_OVER_NOTE)
+    return lines
+
+
+def describe_alternative(alternative: Alternative, more: int) -> str:
+    """The best player still on the board, and how many others also scored more."""
+    player = alternative.player
+    if alternative.round is None or alternative.slot is None:
+        where = "not drafted"
+    else:
+        where = f"picked {alternative.round}.{alternative.slot:02d}"
+    others = f", and {counted(more, 'other')} scored more too" if more else ""
+    return f"{player.name} {player.points:.2f}, {where}{others}"
+
+
+def pick_row(graded: GradedPick) -> str:
+    """One pick as a row of the table."""
+    start = f"  {label(graded):<7}{describe(graded):<{PLAYER_WIDTH}}"
+    outcome = graded.pick.outcome
+    if outcome is None:
+        return f"{start}no statistics for his position"
+    figures = f"{outcome.points:>9.2f}{outcome.games:>7}"
+    if graded.pick.keeper:
+        return f"{start}{figures}  kept from last season, so not picked from the board"
+    margin = graded.against_rate
+    if graded.going_rate is None or margin is None:
+        rate = f"{'':>24}"
+    else:
+        rate = f"{graded.going_rate:>12.2f}{margin:>+12.2f}"
+    if graded.best_available is None:
+        best = "nobody scored more"
+    else:
+        best = describe_alternative(graded.best_available, graded.outscored_by - 1)
+    return f"{start}{figures}{rate}  {best}"
+
+
+def _text_draft(review: DraftReview) -> list[str]:
+    lines = [f"  {line}" for line in summary_lines(review)]
+    if review.picks:
+        lines += ["", HEADER, *(pick_row(pick) for pick in review.picks)]
+    return lines
+
+
+def _text_team(team: TeamDrafts) -> str:
+    entry = team.entry
+    name = f": {entry.lineup.team_name}" if entry.lineup else ""
+    lines = [f"{entry.league.name} ({entry.league.season}){name}"]
+    if team.skipped is not None:
+        return "\n".join([*lines, f"  {team.skipped}"])
+    for index, review in enumerate(team.drafts):
+        if index:
+            lines.append("")
+        lines += _text_draft(review)
+    if entry.league.settings.type in KEEPER_TYPES:
+        lines += ["", f"  {KEEPER_NOTE}"]
+    return "\n".join(lines)
+
+
+def render_text(report: DraftsReview) -> str:
+    """The review for the terminal."""
+    header = f"{title(report)}\nGraded on {weeks_label(report.weeks)}."
+    sections = [_text_team(team) for team in report.teams]
+    notes = "\n".join((*NOTES, ATTRIBUTION))
+    return "\n\n".join([header, *sections, notes])
