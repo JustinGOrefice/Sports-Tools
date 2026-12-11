@@ -76,7 +76,8 @@ TRENDING_LIMIT = 50
 PROJECTION_NOTES = (
     "Points are the expected score under each league's own rules, if the player plays.\n"
     "+/- is how far projections of that size have typically missed (one standard deviation).\n"
-    "These figures have not been checked for calibration yet."
+    "Both are estimates. `sports-tools backtest` checks them against past seasons, counting "
+    "only players who went on to play, with each game's betting line as it stood near kickoff."
 )
 
 
@@ -349,7 +350,7 @@ def weekly_page(report: Report, waivers: WaiverReport) -> str:
         report,
         teams=teams,
         title="Start/sit and waiver report",
-        extra_notes=waiver_report.NOTES,
+        extra_notes=waiver_report.FOOTNOTES,
     )
     return render_html(page)
 

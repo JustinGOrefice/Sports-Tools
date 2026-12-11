@@ -96,7 +96,9 @@ Every start/sit call carries a percentage, so it needs a definition that can be 
 - In version 1 the spread comes from how wrong past projections have been, by position and
   projection size, times a setting that the Phase 7 backtest fits. The setting is 1.06.
 - Phase 7 measures calibration against past seasons: of all the calls labelled 70%, about 70%
-  should have been right. Until then the percentages are estimates that have not been checked.
+  should have been right. The backtest now does this on made-up leagues, for players who went
+  on to play. The percentages are still estimates: the owner's own rosters, injuries and late
+  scratches are outside what it checks.
 
 ## Phases
 
@@ -222,8 +224,8 @@ Built on 2026-12-10, in `src/sports_tools/lineup/`:
   alternative: the player who would come into the lineup if the starter were taken out,
   which is not always a player of the same position. Both scores are treated as normal
   and independent, with the projection's spread as the standard deviation. A call within
-  5 percentage points of 50% is labelled a coin flip, and the report says the figures
-  have not been checked.
+  5 percentage points of 50% is labelled a coin flip, and the report says what the
+  Phase 7 backtest checks about the figures and what it does not.
 - The reasons come from the outlook: the gap to the alternative, how that gap compares
   with the spread, who a new starter replaces and why, an injury status to check before
   kickoff, and a projection that rests on fewer than four games.
@@ -498,8 +500,18 @@ every spread 6% wider, and the owner asked for that to be applied:
 - The backtest grades the spreads with the setting in them. Its best-fitting spread is
   measured against the applied one, and the same line names the setting that would fit
   best, which is the figure to put in `SPREAD_SCALE` after a later run.
-- The notes in the reports that their figures have not been checked are left as they
-  were. The finding about two players in the same game is not acted on.
+- The finding about two players in the same game is not acted on.
+
+The reports used to say that their figures had not been checked. At the owner's request
+they now say what the backtest checks and what it does not, and they hold no results
+from any run:
+
+- `projections` and `start-sit` say that the figures are estimates and that
+  `sports-tools backtest` checks them against past seasons, counting only players who
+  went on to play, with each game's betting line as it stood near kickoff. `start-sit`
+  adds that the leagues are made up and are not the owner's rosters.
+- `waivers` says that the backtest checks the projections behind its figures, but not
+  the waiver percentages or the bids.
 
 ## Suggested order against the calendar
 
@@ -736,9 +748,9 @@ When to move a service off its free tier:
 | A law, a tax rule or a provider's terms change | Re-read them every year before the season, as [#11](https://github.com/JustinGOrefice/Sports-Tools/issues/11) tracks |
 | A data source changes or disappears | Adapters, synthetic fixtures and a second source identified in Phase 0 |
 | Sleeper treats its Terms of Use as covering the API | Call only documented endpoints, stay non-commercial and far below the rate limit, and stop if Sleeper objects |
-| The baseline projection is weaker than a professional one | Label the figures as unchecked, measure them in Phase 7, and keep the FantasyPros API as the backup |
+| The baseline projection is weaker than a professional one | Measure them in the Phase 7 backtest, say in the reports what it checks and what it does not, and keep the FantasyPros API as the backup |
 | A free odds quota is too small for a feature's refresh rate | Fetch on demand, cache, show each price's age, and upgrade at the points listed under "Decisions" |
-| Confidence figures look precise but are miscalibrated | Label them as unchecked until Phase 7, then publish the calibration results |
+| Confidence figures look precise but are miscalibrated | Measure their calibration in the Phase 7 backtest, say in each report what it checks and what it does not, and run it again as seasons are added |
 | Sportsbooks limit accounts that mostly play promotions | Show unhedged options and leave the choice to the owner |
 | Store review rejects or restricts the app | The PWA needs no review; treat native as optional |
 | The fantasy season ends before the engine is ready | Build against 2026 data in the offseason and target the 2027 draft |

@@ -207,7 +207,8 @@ PROJECTION_FOOTER = (
     "\n"
     "Points are the expected score under each league's own rules, if the player plays.\n"
     "+/- is how far projections of that size have typically missed (one standard deviation).\n"
-    "These figures have not been checked for calibration yet.\n"
+    "Both are estimates. `sports-tools backtest` checks them against past seasons, counting "
+    "only players who went on to play, with each game's betting line as it stood near kickoff.\n"
     "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess.\n"
 )
 
@@ -404,7 +405,9 @@ START_SIT_FOOTER = (
     "Confidence is the probability that the starter outscores the best alternative: the "
     "player who would come into the lineup in his place.\n"
     "A call within 5 percentage points of 50% is a coin flip.\n"
-    "These figures are estimates. They have not been checked against results yet.\n"
+    "These figures are estimates. `sports-tools backtest` checks them against past seasons, "
+    "on made-up leagues and not your own rosters, counting only players who went on to play, "
+    "with each game's betting line as it stood near kickoff.\n"
     "Projections assume the player plays, and do not know about snap counts or the "
     "opposing defence.\n"
     "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess.\n"
@@ -598,6 +601,9 @@ def test_start_sit_writes_the_html_report(
     assert "<p>No move this week: nobody available clearly beats your bench.</p>" in page
     assert page.count("<h3>Waiver targets") == 1
     assert "<p>Trending adds: Sleeper.</p>" in page
+    # The page says what the backtest checks for both halves: the calls and the targets.
+    assert "on made-up leagues and not your own rosters" in page
+    assert "but not the waiver percentages or the bids.</p>" in page
 
 
 def test_start_sit_does_not_write_a_report_unless_asked(
@@ -624,7 +630,8 @@ WAIVER_FOOTER = (
     "weeks shown. Each target is judged alone, against your roster as it is now.\n"
     "The percentage is the probability that the move adds points. A move within 5 percentage "
     "points of 50% is left out, so no move is a normal result.\n"
-    "These figures are estimates. They have not been checked against results yet.\n"
+    "These figures are estimates. `sports-tools backtest` checks the projections behind them "
+    "against past seasons, but not the waiver percentages or the bids.\n"
     "A dropped player's worth as cover for an injury is not counted, so look at the drop "
     "before you make it.\n"
     "A bid is a rule of thumb from the size of the gain. It knows nothing about how your "

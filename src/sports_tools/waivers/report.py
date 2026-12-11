@@ -47,7 +47,14 @@ NOTES = (
     "Trending adds: Sleeper.",
 )
 
-UNCHECKED = "These figures are estimates. They have not been checked against results yet."
+# What the backtest covers here. It grades projections and start/sit calls, not waiver moves.
+CHECKS = (
+    "These figures are estimates. `sports-tools backtest` checks the projections behind them "
+    "against past seasons, but not the waiver percentages or the bids."
+)
+
+# Every note in the order it is shown, without the credit for the statistics.
+FOOTNOTES = (*NOTES[:2], CHECKS, *NOTES[2:])
 
 
 @dataclass(frozen=True)
@@ -132,7 +139,7 @@ def _text_team(team: TeamWaivers, week: int) -> str:
 def render_text(report: WaiverReport) -> str:
     """The waiver targets for the terminal."""
     sections = [_text_team(team, report.week) for team in report.teams]
-    notes = "\n".join((*NOTES[:2], UNCHECKED, *NOTES[2:], ATTRIBUTION))
+    notes = "\n".join((*FOOTNOTES, ATTRIBUTION))
     return "\n\n".join([*sections, notes])
 
 
