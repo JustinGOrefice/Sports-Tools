@@ -313,6 +313,10 @@ def test_a_leagues_trades_in_a_sentence_or_two() -> None:
     assert summary_line(summary(trades=1, graded=0)) == (
         "Your team made 1 trade. No week has finished since, so there is nothing to grade."
     )
+    assert summary_line(summary(trades=1, graded=0), out_after=4) == (
+        "Your team made 1 trade. Your team was out of the league after week 4, so there is "
+        "nothing to grade them on."
+    )
 
 
 def entry(**settings: int) -> LeagueLineup:

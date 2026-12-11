@@ -93,14 +93,14 @@ def heading(trade: Trade, roster: int, names: Mapping[int, str]) -> str:
     return f"{when} with {partners}. {nothing_to_grade(trade.out_after)}"
 
 
-def nothing_to_grade(out_after: int | None) -> str:
-    """Why a trade or a move has no week to be graded on."""
+def nothing_to_grade(out_after: int | None, them: str = "it", since: str = "since") -> str:
+    """Why a trade or a move, or all of a team's, has no week to be graded on."""
     if out_after is not None:
         return (
             f"Your team was out of the league after week {out_after}, so there is nothing to "
-            "grade it on."
+            f"grade {them} on."
         )
-    return "No week has finished since, so there is nothing to grade."
+    return f"No week has finished {since}, so there is nothing to grade."
 
 
 def out_line(out_after: int | None) -> str | None:
@@ -222,11 +222,11 @@ def trade_lines(trade: Trade, roster: int, names: Mapping[int, str]) -> list[str
     return lines
 
 
-def summary_line(summary: TradesSummary) -> str:
+def summary_line(summary: TradesSummary, out_after: int | None = None) -> str:
     """A league's trades in a sentence or two."""
     made = f"Your team made {counted(summary.trades, 'trade')}."
     if not summary.graded:
-        return f"{made} No week has finished since, so there is nothing to grade."
+        return f"{made} {nothing_to_grade(out_after, 'them')}"
     if summary.graded < summary.trades:
         verb = "has" if summary.graded == 1 else "have"
         made += f" {summary.graded} of them {verb} a finished week since."
@@ -261,7 +261,7 @@ def _text_team(trades: TeamTrades) -> str:
     lines = [f"{entry.league.name} ({entry.league.season}){name}"]
     if trades.skipped is not None or trades.summary is None or trades.roster is None:
         return "\n".join([*lines, f"  {trades.skipped or ''}"])
-    lines.append(f"  {summary_line(trades.summary)}")
+    lines.append(f"  {summary_line(trades.summary, trades.out_after)}")
     out = out_line(trades.out_after)
     if out:
         lines.append(f"  {out}")

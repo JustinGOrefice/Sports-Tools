@@ -252,6 +252,9 @@ def test_moves_with_nothing_to_grade() -> None:
         ),
         "No week has finished since any of them, so there is nothing to grade.",
     ]
+    assert summary_lines(summary(graded=0, failed=0, spent=0), out_after=4)[1] == (
+        "Your team was out of the league after week 4, so there is nothing to grade them on."
+    )
 
 
 def test_the_pickups_with_the_results_in_hand() -> None:

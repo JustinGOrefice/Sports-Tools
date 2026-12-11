@@ -156,7 +156,7 @@ def move_lines(move: Move, roster: int, names: Mapping[int, str]) -> list[str]:
     return lines
 
 
-def summary_lines(summary: WaiversSummary) -> list[str]:
+def summary_lines(summary: WaiversSummary, out_after: int | None = None) -> list[str]:
     """A league's moves in a few sentences."""
     if not summary.moves:
         made = "No move of your team's went through."
@@ -171,7 +171,7 @@ def summary_lines(summary: WaiversSummary) -> list[str]:
     lines = [made]
     if not summary.graded:
         if summary.moves:
-            lines.append("No week has finished since any of them, so there is nothing to grade.")
+            lines.append(nothing_to_grade(out_after, "them", "since any of them"))
         return lines
     since = (
         f"Since the moves, wherever they played, the players you picked up scored "
@@ -216,7 +216,7 @@ def _text_team(waivers: TeamWaivers) -> str:
     lines = [f"{entry.league.name} ({entry.league.season}){name}"]
     if waivers.skipped is not None or waivers.summary is None or waivers.roster is None:
         return "\n".join([*lines, f"  {waivers.skipped or ''}"])
-    lines += [f"  {line}" for line in summary_lines(waivers.summary)]
+    lines += [f"  {line}" for line in summary_lines(waivers.summary, waivers.out_after)]
     out = out_line(waivers.out_after)
     if out:
         lines.append(f"  {out}")
