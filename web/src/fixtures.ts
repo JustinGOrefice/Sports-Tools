@@ -1,7 +1,20 @@
 // Made-up answers in the service's shapes, for the tests. Nothing here is a real league,
 // team or player.
 
-import type { LineupPage, Overview, Player, Settings, WaiversPage } from "./types";
+import type {
+  BacktestPage,
+  BankrollPage,
+  BetsPage,
+  Item,
+  LineupPage,
+  Overview,
+  Player,
+  PromosPage,
+  Settings,
+  SmartBetsPage,
+  SummaryPage,
+  WaiversPage,
+} from "./types";
 
 export function player(name: string, fields: Partial<Player> = {}): Player {
   return {
@@ -27,6 +40,12 @@ const league = {
   record: "8-5-1",
 };
 
+/** The weeks the made-up season has games in, and the week it is now. */
+const weeks = {
+  weeks: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
+  current_week: 15,
+};
+
 const noTeam = {
   league_id: "800000000000000002",
   name: "Commissioner Only",
@@ -39,6 +58,7 @@ export const overview: Overview = {
   user: "Test Manager",
   season: 2026,
   week: 15,
+  ...weeks,
   generated: "2026-12-17T12:00:00Z",
   teams: [
     {
@@ -60,6 +80,7 @@ export const lineupPage: LineupPage = {
   league,
   season: 2026,
   week: 15,
+  ...weeks,
   generated: "2026-12-17T12:00:00Z",
   lineup: {
     current_points: 61.0,
@@ -151,6 +172,7 @@ export const waiversPage: WaiversPage = {
   league,
   season: 2026,
   week: 15,
+  ...weeks,
   waivers: {
     heading: "Waiver targets for weeks 15 to 17",
     targets: [
@@ -202,3 +224,218 @@ export const settings: Settings = {
   odds_api_key_set: false,
   credits: ["Leagues, rosters and trending adds: Sleeper."],
 };
+
+/** A line of a report with the lines under it, each of which may have lines of its own. */
+export function item(text: string, ...items: (string | Item)[]): Item {
+  return {
+    text,
+    items: items.map((under) => (typeof under === "string" ? item(under) : under)),
+  };
+}
+
+const HELPLINE = "Bet only what you can afford to lose. Free, confidential help: 1-800-GAMBLER.";
+
+/** The promotions page as it opens: nothing has read a price yet. */
+export const promosUnread: PromosPage = {
+  heading: "Promotions",
+  promotions: [
+    item(
+      "Sunday boost: FanDuel 50% profit boost, stake up to $25.00",
+      "Expires Sun Dec 20, 1:00 PM EST",
+      "Limits: odds of -200 or longer",
+    ),
+  ],
+  remarks: [],
+  notes: ["Each promotion's own terms apply, and the tool checks only the limits entered with it."],
+  prices: {
+    read: false,
+    lines: [
+      "No prices have been read yet.",
+      "Reading them costs 20 of this month's credits at The Odds API.",
+    ],
+    can_read: true,
+    credits: 20,
+  },
+};
+
+/** The same page once the button has read prices. */
+export const promosRead: PromosPage = {
+  heading: "Promotions at Thu Dec 17, 7:00 AM EST",
+  promotions: [
+    item(
+      "Sunday boost: FanDuel 50% profit boost, stake up to $25.00",
+      "Expires Sun Dec 20, 1:00 PM EST",
+      item(
+        "Best play:",
+        item(
+          "Dallas Cowboys moneyline +150 at FanDuel",
+          "Kansas City Chiefs at Dallas Cowboys, Sun Dec 20, 1:00 PM EST",
+          "Fair chance 41.2% from 6 books. Price seen 2 min ago.",
+        ),
+        "Stake: $25.00",
+        "Expected value: $4.10",
+      ),
+      item("With a hedge, on the same bet:", "Hedge: $31.25 on Kansas City Chiefs moneyline -160 at DraftKings. Price seen 2 min ago."),
+    ),
+    item("Parlay cover: DraftKings insurance on a parlay of 3 legs", "No hedge is worked out for a parlay."),
+  ],
+  remarks: ["1 promotion has expired and is left out."],
+  notes: [
+    "Expected value is the average profit in dollars if the same bet were made many times.",
+    "Every bet is placed by you, by hand, in your own account, while in Pennsylvania.",
+  ],
+  prices: {
+    read: true,
+    lines: ["Prices read 2 min ago.", "The Odds API: 480 credits left this month."],
+    can_read: true,
+    credits: 0,
+  },
+};
+
+export const smartBetsUnread: SmartBetsPage = {
+  heading: "Smart bets",
+  summary: [],
+  bets: [],
+  notes: [
+    "The edges are small estimates. Most posted prices lose money on average, and a list with nothing on it is the usual result.",
+    HELPLINE,
+  ],
+  prices: {
+    read: false,
+    lines: ["No prices have been read yet.", "Reading them costs 1 of this month's credits."],
+    can_read: true,
+    credits: 1,
+  },
+};
+
+export const smartBetsRead: SmartBetsPage = {
+  heading: "Smart bets at Thu Dec 17, 7:00 AM EST",
+  summary: [
+    "1 price at FanDuel and DraftKings beats the fair price by 2% or more, in 2 upcoming games.",
+    "Stakes are 25% of the Kelly amount on a bankroll of $500.00, with at most $25.00 on one game. Together they come to $6.20.",
+  ],
+  bets: [
+    item(
+      "1. Dallas Cowboys +3.5 -105 at DraftKings",
+      "Kansas City Chiefs at Dallas Cowboys, Sun Dec 20, 1:00 PM EST",
+      "Fair chance 53.9% from 8 books, which is a fair price of -117. Price seen 3 min ago.",
+      "Estimated edge: 5.2%, or $5.20 for each $100 staked.",
+      "Stake: $6.20, which is 25% of the Kelly amount.",
+    ),
+  ],
+  notes: [
+    "Every bet is placed by you, by hand, in your own account, while in Pennsylvania.",
+    HELPLINE,
+  ],
+  prices: {
+    read: true,
+    lines: ["Prices read 3 min ago.", "The Odds API: 479 credits left this month."],
+    can_read: true,
+    credits: 0,
+  },
+};
+
+export const betsPage: BetsPage = {
+  heading: "Bet log: 3 bets",
+  notice: null,
+  sections: [
+    item("Results", "2 settled: 1 won, 1 lost", "Staked $30.00, returned $34.50, profit $4.50"),
+    item("Closing-line value", "1 of 2 beat the closing price"),
+  ],
+  open: "1 bet is open, with $10.00 at stake.",
+  bets: [
+    {
+      id: 3,
+      open: true,
+      item: item("3. Dallas Cowboys +3.5 -105 at DraftKings", "Placed Thu Dec 17. Stake $10.00. Open."),
+    },
+    {
+      id: 2,
+      open: false,
+      item: item("2. Over 44.5 -110 at FanDuel", "Placed Sun Dec 13. Stake $20.00. Lost."),
+    },
+    {
+      id: 1,
+      open: false,
+      item: item("1. Green Bay Packers moneyline +130 at FanDuel", "Placed Sun Dec 6. Stake $10.00. Won $13.00."),
+    },
+  ],
+  notes: ["Closing-line value compares the price you took with the last price before kickoff.", HELPLINE],
+};
+
+export const noBetsPage: BetsPage = {
+  heading: "Bet log",
+  notice: "There is no bet log yet. Add your first bet with `sports-tools bets add`.",
+  sections: [],
+  open: null,
+  bets: [],
+  notes: [HELPLINE],
+};
+
+export const bankrollPage: BankrollPage = {
+  notice: null,
+  sections: [
+    item("Bankroll", "Started the month at $500.00", "Now $504.50"),
+    item("Limits", "Loss limit: $100.00 a month, $100.00 left", "Maximum stake: $25.00"),
+  ],
+  notes: [HELPLINE],
+};
+
+export const noBankrollPage: BankrollPage = {
+  notice: "There is no bankroll file yet. Copy bankroll.example.toml to bankroll.toml to set your rules.",
+  sections: [],
+  notes: [HELPLINE],
+};
+
+export const summaryPage: SummaryPage = {
+  year: 2026,
+  years: [2025, 2026],
+  title: ["Betting results for 2026", "Made-up figures for your own records, not tax advice."],
+  sections: [
+    item("Totals", "3 bets settled", "Net result: $4.50"),
+    item("By book", item("FanDuel", "2 bets, net -$7.00"), item("DraftKings", "1 bet, net $11.50")),
+  ],
+  remarks: ["1 bet is still open and is not counted."],
+  notes: [HELPLINE],
+};
+
+export const backtestPage: BacktestPage = {
+  run: {
+    generated: "2026-12-17T12:00:00Z",
+    source: "the app",
+    title: "Backtest of the start/sit calls",
+    setup: ["Seasons 2024 to 2025, 20 made-up leagues of 12 teams.", "Scoring: half-point PPR."],
+    calls_title: "Start/sit calls: 4,321 graded",
+    bands: {
+      header: ["Stated", "Calls", "Average stated", "Right", "Difference", "Verdict"],
+      rows: [
+        ["50% to 60%", "2,000", "55.1%", "54.0%", "-1.1 points", "calibrated"],
+        ["90% to 100%", "321", "94.0%", "88.0%", "-6.0 points", "too confident"],
+        ["All calls", "4,321", "63.2%", "62.5%", "-0.7 points", "calibrated"],
+      ],
+    },
+    chart: [
+      { label: "50% to 60%", stated: 0.551, right: 0.54, margin: 0.022 },
+      { label: "90% to 100%", stated: 0.94, right: 0.88, margin: null },
+    ],
+    chart_note: "Each dot is one band of calls, with a bar for its margin of error.",
+    scores: ["Brier score: 0.231 (0.250 is a coin flip).", "A line the app has not seen before."],
+    accuracy_title: "Projection accuracy: 9,876 player weeks",
+    accuracy: {
+      header: ["Position", "Players", "Projected", "Scored", "Bias"],
+      rows: [
+        ["QB", "1,200", "16.1", "15.8", "+0.3"],
+        ["RB", "3,000", "9.4", "9.9", "-0.5"],
+      ],
+    },
+    accuracy_note: "Points are fantasy points.",
+    notes: ["A backtest grades the past. It does not promise the future."],
+  },
+  running: false,
+  how: [
+    "The backtest replays past seasons and grades the calls the tool would have made.",
+    "A run reads no league of yours and spends no credits.",
+  ],
+};
+
+export const noBacktestPage: BacktestPage = { run: null, running: false, how: backtestPage.how };

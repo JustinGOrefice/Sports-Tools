@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ApiError, get, paths } from "./api";
+import { address, ApiError, get, paths, post } from "./api";
 
 function answer(body: unknown, status = 200): Response {
   return new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
@@ -18,9 +18,31 @@ describe("get", () => {
   it("asks for Sleeper to be read again on a refresh", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(answer({}));
 
-    await get(paths.lineup("8001"), true);
+    await get(paths.lineup("8001"), { refresh: true });
 
     expect(fetch.mock.calls[0]?.[0]).toBe("/api/leagues/8001/lineup?refresh=true");
+  });
+
+  it("asks for a week, and for both a week and a refresh", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(() => Promise.resolve(answer({})));
+
+    await get(paths.overview, { week: 14 });
+    await get(paths.overview, { week: 14, refresh: true });
+    await get(paths.overview, { week: undefined });
+
+    expect(fetch.mock.calls.map(([asked]) => asked)).toEqual([
+      "/api/overview?week=14",
+      "/api/overview?week=14&refresh=true",
+      "/api/overview",
+    ]);
+  });
+
+  it("never sends the header that lets a POST through", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(answer({}));
+
+    await get(paths.promos);
+
+    expect(fetch.mock.calls[0]?.[1]).toEqual({ headers: { Accept: "application/json" } });
   });
 
   it("gives the service's own words for an error", async () => {
@@ -50,6 +72,56 @@ describe("get", () => {
 
     expect(error).toMatchObject({ status: 0 });
     expect((error as ApiError).message).toContain("uv run sports-tools serve");
+  });
+});
+
+describe("post", () => {
+  it("sends a POST with the header the service asks for, and no body", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(answer({ heading: "Promotions" }));
+
+    await expect(post(paths.promoPrices)).resolves.toEqual({ heading: "Promotions" });
+
+    expect(fetch).toHaveBeenCalledWith("/api/promos/prices", {
+      method: "POST",
+      headers: { Accept: "application/json", "X-Sports-Tools": "1" },
+    });
+  });
+
+  it("gives the service's own words for an error", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      answer({ detail: "A backtest is already running." }, 409),
+    );
+
+    const error = await post(paths.backtestRun).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 409, message: "A backtest is already running." });
+  });
+
+  it("says how to start the service when it cannot be reached", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
+
+    await expect(post(paths.smartBetPrices)).rejects.toMatchObject({ status: 0 });
+  });
+});
+
+describe("address", () => {
+  it("leaves a path alone when there is nothing to ask", () => {
+    expect(address("/api/bets")).toBe("/api/bets");
+    expect(address("/api/bets/summary", { year: undefined })).toBe("/api/bets/summary");
+  });
+
+  it("adds to a query the path already has", () => {
+    expect(address("/api/overview?week=14", { refresh: true })).toBe(
+      "/api/overview?week=14&refresh=true",
+    );
+    expect(address("/api/overview?week=14", { week: 15 })).toBe("/api/overview?week=15");
+  });
+
+  it("escapes what it is given", () => {
+    expect(address("/api/bets/summary", { year: "20 26&x=1" })).toBe(
+      "/api/bets/summary?year=20+26%26x%3D1",
+    );
   });
 });
 

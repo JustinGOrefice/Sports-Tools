@@ -4,6 +4,8 @@ The wording comes from the report modules, so the web app says what the command 
 `web/src/types.ts` mirrors these models for the front end.
 """
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
@@ -21,6 +23,16 @@ from sports_tools.waivers.targets import Target, WaiverAdvice, Watched
 
 class Schema(BaseModel):
     model_config = ConfigDict(frozen=True)
+
+
+@dataclass(frozen=True)
+class Weeks:
+    """The weeks a page can show, for its week picker."""
+
+    # The season's weeks that have regular-season games, in order.
+    choices: Sequence[int]
+    # The week it is now, by Sleeper. It may have no games, as in the offseason.
+    current: int
 
 
 class PlayerOut(Schema):
@@ -103,7 +115,10 @@ class TeamSummary(Schema):
 class OverviewOut(Schema):
     user: str
     season: int
+    # The week shown, the season's weeks that have games, and the week it is now.
     week: int
+    weeks: list[int]
+    current_week: int
     generated: datetime
     teams: list[TeamSummary]
 
@@ -112,6 +127,8 @@ class LineupPage(Schema):
     league: LeagueOut
     season: int
     week: int
+    weeks: list[int]
+    current_week: int
     generated: datetime
     # None when the user has no team in the league, or the team has no players.
     lineup: LineupOut | None
@@ -147,6 +164,8 @@ class WaiversPage(Schema):
     league: LeagueOut
     season: int
     week: int
+    weeks: list[int]
+    current_week: int
     # None when the user has no team in the league.
     waivers: WaiversOut | None
     notes: list[str]
@@ -255,23 +274,27 @@ def team_summary(team: TeamAdvice) -> TeamSummary:
     )
 
 
-def overview_out(user: str, report: Report) -> OverviewOut:
+def overview_out(user: str, report: Report, weeks: Weeks) -> OverviewOut:
     return OverviewOut(
         user=user,
         season=report.season,
         week=report.week,
+        weeks=list(weeks.choices),
+        current_week=weeks.current,
         generated=report.generated,
         teams=[team_summary(team) for team in report.teams],
     )
 
 
-def lineup_page(report: Report) -> LineupPage:
+def lineup_page(report: Report, weeks: Weeks) -> LineupPage:
     """The page for the one league in the report."""
     team = report.teams[0]
     return LineupPage(
         league=league_out(team.entry),
         season=report.season,
         week=report.week,
+        weeks=list(weeks.choices),
+        current_week=weeks.current,
         generated=report.generated,
         lineup=lineup_out(team.advice),
         notes=[*lineup_report.NOTES, ATTRIBUTION],
@@ -311,13 +334,15 @@ def waivers_out(team: TeamWaivers) -> WaiversOut | None:
     )
 
 
-def waivers_page(report: waiver_report.WaiverReport) -> WaiversPage:
+def waivers_page(report: waiver_report.WaiverReport, weeks: Weeks) -> WaiversPage:
     """The page for the one league in the report."""
     team = report.teams[0]
     return WaiversPage(
         league=league_out(team.entry),
         season=report.season,
         week=report.week,
+        weeks=list(weeks.choices),
+        current_week=weeks.current,
         waivers=waivers_out(team),
         # The notes the command line prints, in its order. One of them credits Sleeper.
         notes=[*waiver_report.FOOTNOTES, ATTRIBUTION],

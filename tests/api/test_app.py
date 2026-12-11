@@ -278,6 +278,17 @@ def test_the_week_can_be_chosen(client: TestClient) -> None:
     assert client.get("/api/overview", params={"week": 17}).json()["week"] == 17
 
 
+@pytest.mark.parametrize("path", ["/api/overview", LINEUP, WAIVERS])
+def test_every_weekly_page_lists_the_weeks_to_pick_from(client: TestClient, path: str) -> None:
+    """The week picker offers the weeks with games, and marks the one it is now."""
+    body = client.get(path, params={"week": 16}).json()
+
+    assert body["week"] == 16
+    assert body["current_week"] == 15
+    # The made-up schedule has games in weeks 1 to 17 and none in week 18.
+    assert body["weeks"] == list(range(1, 18))
+
+
 def test_refresh_reads_sleeper_again(recorder: Recorder, client: TestClient) -> None:
     client.get("/api/overview")
     client.get("/api/overview", params={"refresh": "true"})
@@ -318,7 +329,7 @@ def test_a_failure_to_load_the_results_is_a_bad_gateway(recorder: Recorder, tmp_
 
 @pytest.mark.parametrize("method", ["get", "post", "delete"])
 def test_an_unknown_address_under_api_answers_in_json(client: TestClient, method: str) -> None:
-    response = client.request(method, "/api/bets")
+    response = client.request(method, "/api/no-such-report")
 
     assert response.status_code == 404
     assert response.json() == {"detail": "Not found"}
@@ -357,6 +368,15 @@ def test_the_openapi_description_lists_the_reports(client: TestClient) -> None:
         "/api/overview",
         "/api/leagues/{league_id}/lineup",
         "/api/leagues/{league_id}/waivers",
+        "/api/promos",
+        "/api/promos/prices",
+        "/api/smart-bets",
+        "/api/smart-bets/prices",
+        "/api/bets",
+        "/api/bets/bankroll",
+        "/api/bets/summary",
+        "/api/backtest",
+        "/api/backtest/run",
     }
     assert client.get("/docs").status_code == 404
 

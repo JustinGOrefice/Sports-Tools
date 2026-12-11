@@ -343,15 +343,42 @@ to build and run it:
 - CI lints, type-checks, tests, builds and audits the web app inside the two jobs the
   ruleset already requires, and Dependabot watches `web/package-lock.json`.
 
-Left out so far: hosting, the login and a deployed copy, which wait for the owner's choice
-of host; installing to a phone's home screen, which needs https and so the hosted copy;
-SQLite, until there is something to store; settings that can be changed in the app; a
-week picker, though the service takes `?week=`; the promotions, smart bets, bet log and
-backtest screens; and scheduled jobs, the weekly digest and the pre-kickoff alert.
+A second part followed on 2026-12-11:
 
-Still to do: look at it in a browser and on a phone, and run it against the owner's
-leagues. It has only been tested against made-up leagues, by its own tests and by
-requests to the running service.
+- Screens for the commands that had none: promotions, smart bets, the bet log with its
+  bankroll rules and year's record, and the backtest's results with the calibration chart.
+  Each shows the report module's own lines, so a page says what the terminal says. The
+  work behind `promos` and `smart-bets` moved to `betting.py`, and the backtest's to one
+  function, so the command line and the service run the same code.
+- Opening a page never spends credits of The Odds API. The pages show the prices last
+  read, by the app or the command line, for up to 24 hours, with when they were read and
+  each price's age. Only a button reads new ones, it says what the read costs first, and
+  prices under 10 minutes old are reused. This is stricter than fetching when a page is
+  opened, which Phase 5 describes, because a page is opened far more often than a command
+  is run.
+- A week picker on the leagues and league pages.
+- Installing: the settings page says how, and offers a button where the browser does.
+  `serve` takes `--tls-cert` and `--tls-key`, because a phone installs an app only over
+  https. The certificate is the owner's to provide.
+- SQLite, for the one thing the app stores: backtest runs, kept in the user data
+  directory, outside the repository, so the Backtest page can show the last one. The
+  `backtest` command keeps its runs there too.
+- The service has three requests that do something: two read prices and one runs the
+  backtest. Each answers only a POST carrying a header that another website cannot send.
+- With no login, the betting pages are off whenever the service listens beyond the
+  owner's computer, unless `--betting-on-network` is passed.
+
+Left out so far: hosting, the login and a deployed copy, which wait for the owner's choice
+of host; settings that can be changed in the app, which would let a service with no login
+rewrite `.env`, so they wait for the login; adding, settling and closing bets in the app,
+and the promotions form of Phase 5, which are the app's first writes to the owner's money
+records and wait for the same; the bet log and the promotions in SQLite, which stay in
+their files while the command line writes them; and scheduled jobs, the weekly digest and
+the pre-kickoff alert.
+
+Still to do: look at it in a browser and on a phone, install it on a phone over https, and
+run it against the owner's leagues, promotions and bet log. It has only been tested
+against made-up data, by its own tests and by its pages drawn from the service's answers.
 
 ### Phase 5: Odds and promotion maximizer
 
@@ -527,7 +554,10 @@ it:
   loads nothing from the internet. The library takes any projection source, so a new
   model can be scored beside the baseline.
 
-Left out so far: the results in the web app, which waits for Phase 4; the in-house model;
+Since 2026-12-11 the web app's Backtest page shows the last run with its calibration
+chart and tables (Phase 4).
+
+Left out so far: the in-house model;
 injuries and late scratches, because nflverse's results only list who played; and the
 owner's real rosters. Each replayed game uses the betting line as it stood near kickoff,
 where the weekly commands see an earlier one.

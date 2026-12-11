@@ -206,7 +206,8 @@ def closing_line(bet: Bet) -> str | None:
     return text + "."
 
 
-def _bet_lines(bet: Bet, zone: tzinfo | None) -> list[str]:
+def bet_lines(bet: Bet, zone: tzinfo | None) -> list[str]:
+    """A bet as the list shows it: how it stands, then its game, its close and its note."""
     game = bet.event if bet.kickoff is None else f"{bet.event}, {when(bet.kickoff, zone)}"
     lines = [
         f"#{bet.id} {outcome(bet)}: {pick(bet)}",
@@ -219,12 +220,15 @@ def _bet_lines(bet: Bet, zone: tzinfo | None) -> list[str]:
     return lines
 
 
+def newest_first(bets: Sequence[Bet]) -> list[Bet]:
+    return sorted(bets, key=lambda bet: (bet.placed, bet.id), reverse=True)
+
+
 def render_list(bets: Sequence[Bet], now: datetime) -> str:
     """Every bet given, newest first."""
     if not bets:
         return "No bets to show."
-    ordered = sorted(bets, key=lambda bet: (bet.placed, bet.id), reverse=True)
-    return "\n".join(text for bet in ordered for text in _bet_lines(bet, now.tzinfo))
+    return "\n".join(text for bet in newest_first(bets) for text in bet_lines(bet, now.tzinfo))
 
 
 def _return(result: Tally) -> str:
@@ -298,20 +302,38 @@ def _closing(bets: Sequence[Bet]) -> list[str]:
     return lines
 
 
+def report_title(bets: Sequence[Bet], now: datetime) -> str:
+    waiting = sum(bet.is_open for bet in bets)
+    return (
+        f"Bet log at {when(now, now.tzinfo)}: {count(len(bets), 'bet')}, "
+        f"{len(bets) - waiting} settled and {waiting} open"
+    )
+
+
+def report_sections(bets: Sequence[Bet]) -> list[str]:
+    """The results and the closing-line value, each as the lines the terminal shows."""
+    return ["\n".join(_results(bets)), "\n".join(_closing(bets))]
+
+
+def open_line(bets: Sequence[Bet]) -> str | None:
+    """How many bets are open and what is on them. None when every bet has settled."""
+    waiting = [bet for bet in bets if bet.is_open]
+    if not waiting:
+        return None
+    at_risk = sum(bet.cash_staked for bet in waiting)
+    return f"Open bets: {len(waiting)}, with {money(at_risk)} of your own money on them."
+
+
+# Under the report. The helpline is the one the bankroll rules show.
+REPORT_NOTES = (*NOTES, HELPLINE)
+
+
 def render_report(bets: Sequence[Bet], now: datetime) -> str:
     """How the logged bets have done: return on the money staked, and closing-line value."""
-    waiting = [bet for bet in bets if bet.is_open]
-    title = (
-        f"Bet log at {when(now, now.tzinfo)}: {count(len(bets), 'bet')}, "
-        f"{len(bets) - len(waiting)} settled and {len(waiting)} open"
-    )
-    sections = [title, "\n".join(_results(bets)), "\n".join(_closing(bets))]
-    if waiting:
-        at_risk = sum(bet.cash_staked for bet in waiting)
-        sections.append(
-            f"Open bets: {len(waiting)}, with {money(at_risk)} of your own money on them."
-        )
-    sections.append("\n".join((*NOTES, HELPLINE)))
+    sections = [report_title(bets, now), *report_sections(bets)]
+    if (waiting := open_line(bets)) is not None:
+        sections.append(waiting)
+    sections.append("\n".join(REPORT_NOTES))
     return "\n\n".join(sections)
 
 
@@ -352,8 +374,12 @@ def _limit(standing: Standing) -> str:
     return f"{text}, {MAX_STAKE}."
 
 
-def render_bankroll(standing: Standing, now: datetime) -> str:
-    """The bankroll rules, and where the bankroll stands under them."""
+# Under the bankroll rules, wherever they are shown.
+BANKROLL_NOTE = "The tool never suggests a stake beyond these rules. " + HELPLINE
+
+
+def bankroll_sections(standing: Standing, now: datetime) -> list[str]:
+    """The rules, then where the bankroll stands under them, as the terminal shows each."""
     rules = standing.rules
     zone = now.tzinfo
     period = PERIOD_NAMES[rules.loss_period]
@@ -364,25 +390,33 @@ def render_bankroll(standing: Standing, now: datetime) -> str:
     )
     # A stake on an open bet may yet be lost, so it is held against the loss limit.
     open_bets = ", with the open bets counted as lost" if standing.at_risk > 0 else ""
-    return "\n".join(
-        [
-            "Bankroll rules",
-            f"  Budget: {money(rules.budget)}",
-            f"  Maximum stake: {money(rules.max_stake)}",
-            f"  Loss limit: {money(rules.loss_limit)} a {period}",
-            f"  Counting {counting}",
-            "",
-            f"Where it stands at {when(now, zone)}",
-            f"  Settled bets: {signed(standing.settled_profit)}",
-            f"  On open bets: {money(standing.at_risk)} of your own money",
-            f"  Bankroll now: {money(standing.available)}",
-            (
-                f"  Lost this {period}, since {when(standing.period_start, zone)}: "
-                f"{money(standing.period_loss)}, which leaves {money(standing.loss_room)} "
-                f"before the loss limit{open_bets}"
-            ),
-            _limit(standing),
-            "",
-            "The tool never suggests a stake beyond these rules. " + HELPLINE,
-        ]
-    )
+    return [
+        "\n".join(
+            [
+                "Bankroll rules",
+                f"  Budget: {money(rules.budget)}",
+                f"  Maximum stake: {money(rules.max_stake)}",
+                f"  Loss limit: {money(rules.loss_limit)} a {period}",
+                f"  Counting {counting}",
+            ]
+        ),
+        "\n".join(
+            [
+                f"Where it stands at {when(now, zone)}",
+                f"  Settled bets: {signed(standing.settled_profit)}",
+                f"  On open bets: {money(standing.at_risk)} of your own money",
+                f"  Bankroll now: {money(standing.available)}",
+                (
+                    f"  Lost this {period}, since {when(standing.period_start, zone)}: "
+                    f"{money(standing.period_loss)}, which leaves {money(standing.loss_room)} "
+                    f"before the loss limit{open_bets}"
+                ),
+                _limit(standing),
+            ]
+        ),
+    ]
+
+
+def render_bankroll(standing: Standing, now: datetime) -> str:
+    """The bankroll rules, and where the bankroll stands under them."""
+    return "\n\n".join([*bankroll_sections(standing, now), BANKROLL_NOTE])

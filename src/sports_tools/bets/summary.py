@@ -115,19 +115,29 @@ def _lines(result: Totals, indent: str) -> list[str]:
     ]
 
 
-def render_summary(summary: YearSummary, now: datetime) -> str:
-    """The summary for the terminal."""
+def summary_title(summary: YearSummary, now: datetime) -> list[str]:
+    """What the record covers, and that it is not final while the year is running."""
+    lines = [f"Betting record for {summary.year}: bets settled from Jan 1 to Dec 31, Eastern time"]
+    if now.astimezone(PENNSYLVANIA).year <= summary.year:
+        lines.append("The year is not over, so these totals are not final.")
+    return lines
+
+
+def summary_sections(summary: YearSummary) -> list[str]:
+    """The totals for every bet and for each book, as the lines the terminal shows."""
     year, total = summary.year, summary.total
-    title = f"Betting record for {year}: bets settled from Jan 1 to Dec 31, Eastern time"
-    if now.astimezone(PENNSYLVANIA).year <= year:
-        title += "\nThe year is not over, so these totals are not final."
     if not total.bets:
-        sections = [title, f"The log has no bet that settled in {year}."]
-    else:
-        sections = [title, "\n".join([f"All bets: {total.bets} settled", *_lines(total, "  ")])]
-        for book, result in summary.by_book.items():
-            heading = f"{BOOK_NAMES[book]}: {result.bets} settled"
-            sections.append("\n".join([heading, *_lines(result, "  ")]))
+        return [f"The log has no bet that settled in {year}."]
+    sections = ["\n".join([f"All bets: {total.bets} settled", *_lines(total, "  ")])]
+    for book, result in summary.by_book.items():
+        heading = f"{BOOK_NAMES[book]}: {result.bets} settled"
+        sections.append("\n".join([heading, *_lines(result, "  ")]))
+    return sections
+
+
+def summary_remarks(summary: YearSummary) -> list[str]:
+    """What to know about the totals: bonus bets, missing dates and bets still open."""
+    year = summary.year
     remarks = []
     if summary.bonus_bets:
         remarks.append(
@@ -146,7 +156,13 @@ def render_summary(summary: YearSummary, now: datetime) -> str:
             f"{count(summary.still_open, 'bet')} placed in {year} or earlier {verb} still "
             "open and not counted. `sports-tools bets settle` records how each one ended."
         )
-    if remarks:
+    return remarks
+
+
+def render_summary(summary: YearSummary, now: datetime) -> str:
+    """The summary for the terminal."""
+    sections = ["\n".join(summary_title(summary, now)), *summary_sections(summary)]
+    if remarks := summary_remarks(summary):
         sections.append("\n".join(remarks))
     sections.append("\n".join(NOTES))
     return "\n\n".join(sections)

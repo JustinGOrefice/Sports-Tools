@@ -21,8 +21,15 @@ from sports_tools.backtest.leagues import (
     grade,
     playable_slots,
 )
+from sports_tools.backtest.page import FROM_COMMAND_LINE, run_page, save_run
 from sports_tools.backtest.replay import replay
-from sports_tools.backtest.report import Setup, build_report, render_html, render_text
+from sports_tools.backtest.report import (
+    BacktestReport,
+    Setup,
+    build_report,
+    render_html,
+    render_text,
+)
 from sports_tools.config import Settings
 from sports_tools.projections.models import Dataset
 from sports_tools.projections.nflverse import load_dataset
@@ -221,9 +228,7 @@ def rules(args: argparse.Namespace, client: SleeperClient, settings: Settings) -
     """The scoring and the lineup shape asked for on the command line."""
     if args.league is None:
         ppr = DEFAULT_PPR if args.ppr is None else args.ppr
-        return Rules(
-            standard_scoring(ppr), describe_ppr(ppr), DEFAULT_SLOTS, args.teams or DEFAULT_TEAMS
-        )
+        return standard_rules(ppr, args.teams or DEFAULT_TEAMS)
     if args.ppr is not None:
         raise BacktestError("--ppr and --league are two ways to set the scoring. Pass one.")
     found = league_rules(args, client, settings)
@@ -232,6 +237,61 @@ def rules(args: argparse.Namespace, client: SleeperClient, settings: Settings) -
             "That league has no starting slot for a position the projections cover."
         )
     return found
+
+
+@dataclass(frozen=True)
+class Choices:
+    """What a backtest replays, and how."""
+
+    # The seasons to replay. None is the latest season and the one before it.
+    seasons: Sequence[int] | None = None
+    first_week: int = 1
+    leagues: int = DEFAULT_LEAGUES
+    seed: int = DEFAULT_SEED
+    min_points: float = DEFAULT_MIN_POINTS
+
+
+def standard_rules(ppr: float = DEFAULT_PPR, teams: int = DEFAULT_TEAMS) -> Rules:
+    """Standard scoring and the default lineup shape, which need no league."""
+    return Rules(standard_scoring(ppr), describe_ppr(ppr), DEFAULT_SLOTS, teams)
+
+
+def backtest(
+    chosen: Rules,
+    choices: Choices,
+    settings: Settings,
+    dataset: Dataset | None,
+    now: datetime,
+) -> BacktestReport:
+    """Replay the seasons chosen and score the calls and the projections.
+
+    The command line and the web service both run this, so they report the same figures.
+    """
+    seasons = sorted(set(choices.seasons or default_seasons(now.date())))
+    if dataset is None:
+        dataset = load_dataset(
+            seasons_to_load(seasons), settings.cache_dir / "nflverse", FileCache(settings.cache_dir)
+        )
+    weeks = replay(dataset, seasons, chosen.scoring, first_week=choices.first_week)
+    if not weeks:
+        raise BacktestError(
+            "nflverse has no finished week to replay in "
+            f"{' or '.join(str(season) for season in seasons)}."
+        )
+    calls = grade(
+        weeks, chosen.slots, teams=chosen.teams, leagues=choices.leagues, seed=choices.seed
+    )
+    setup = Setup(
+        seasons=seasons,
+        scoring=chosen.described,
+        slots=RosterSlots(playable_slots(chosen.slots), chosen.slots.bench),
+        teams=chosen.teams,
+        leagues=choices.leagues,
+        seed=choices.seed,
+        first_week=choices.first_week,
+        min_points=choices.min_points,
+    )
+    return build_report(weeks, calls, setup, now)
 
 
 def run_backtest(
@@ -247,34 +307,18 @@ def run_backtest(
     except BacktestError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    seasons = sorted(set(args.seasons or default_seasons(now.date())))
-    if dataset is None:
-        dataset = load_dataset(
-            seasons_to_load(seasons), settings.cache_dir / "nflverse", FileCache(settings.cache_dir)
-        )
-    weeks = replay(dataset, seasons, chosen.scoring, first_week=args.first_week)
-    if not weeks:
-        print(
-            "error: nflverse has no finished week to replay in "
-            f"{' or '.join(str(season) for season in seasons)}. Pass --seasons to choose others.",
-            file=sys.stderr,
-        )
+    choices = Choices(args.seasons, args.first_week, args.leagues, args.seed, args.min_points)
+    try:
+        report = backtest(chosen, choices, settings, dataset, now)
+    except BacktestError as error:
+        print(f"error: {error} Pass --seasons to choose others.", file=sys.stderr)
         return 1
-    calls = grade(weeks, chosen.slots, teams=chosen.teams, leagues=args.leagues, seed=args.seed)
-    setup = Setup(
-        seasons=seasons,
-        scoring=chosen.described,
-        slots=RosterSlots(playable_slots(chosen.slots), chosen.slots.bench),
-        teams=chosen.teams,
-        leagues=args.leagues,
-        seed=args.seed,
-        first_week=args.first_week,
-        min_points=args.min_points,
-    )
-    report = build_report(weeks, calls, setup, now)
     print(render_text(report))
     if args.html is not None:
         args.html.parent.mkdir(parents=True, exist_ok=True)
         args.html.write_text(render_html(report), encoding="utf-8")
         print(f"\nWrote the results to {args.html}")
+    # Kept for the web app, which shows the last run. It holds what was just printed.
+    if save_run(settings, run_page(report, FROM_COMMAND_LINE)):
+        print("\nKept for the web app's Backtest page.")
     return 0

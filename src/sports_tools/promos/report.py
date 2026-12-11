@@ -269,32 +269,61 @@ def usage_note(usage: Usage, zone: tzinfo | None) -> str:
     )
 
 
+def title(report: PromoReport) -> str:
+    now = report.generated
+    return f"Promotions at {when(now, now.tzinfo)}"
+
+
+def sections(report: PromoReport) -> list[str]:
+    """Each promotion's best use, as the lines the terminal shows for it."""
+    return [_section(recommendation, report.generated) for recommendation in report.recommendations]
+
+
+def remarks(report: PromoReport) -> list[str]:
+    """What the report says beside the promotions: that none is active, and which expired."""
+    found = []
+    if not report.recommendations:
+        found.append("No promotion in the file is active.")
+    if report.expired:
+        found.append(expired_line(report.expired))
+    return found
+
+
+def expired_line(expired: Sequence[AnyPromotion]) -> str:
+    return f"Expired and left out: {', '.join(promotion.name for promotion in expired)}"
+
+
+def footnotes(report: PromoReport) -> list[str]:
+    """The notes under the recommendations. None when there is nothing to recommend."""
+    if not report.recommendations:
+        return []
+    notes = list(NOTES)
+    if report.usage is not None:
+        notes.append(usage_note(report.usage, report.generated.tzinfo))
+    return notes
+
+
 def render_text(report: PromoReport) -> str:
     """The report for the terminal."""
-    now = report.generated
-    sections = [f"Promotions at {when(now, now.tzinfo)}"]
-    sections += [_section(recommendation, now) for recommendation in report.recommendations]
-    if not report.recommendations:
-        sections.append("No promotion in the file is active.")
-    if report.expired:
-        names = ", ".join(promotion.name for promotion in report.expired)
-        sections.append(f"Expired and left out: {names}")
-    if report.recommendations:
-        notes = list(NOTES)
-        if report.usage is not None:
-            notes.append(usage_note(report.usage, now.tzinfo))
-        sections.append("\n".join(notes))
-    return "\n\n".join(sections)
+    parts = [title(report), *sections(report), *remarks(report)]
+    if notes := footnotes(report):
+        parts.append("\n".join(notes))
+    return "\n\n".join(parts)
+
+
+def listing(promotions: Sequence[AnyPromotion], now: datetime) -> list[str]:
+    """Each promotion as the tool read it, without any prices."""
+    found = []
+    for promotion in promotions:
+        lines = _heading(promotion, now.tzinfo)
+        if not promotion.active(now):
+            lines.append("  Expired: it is left out of the recommendations.")
+        found.append("\n".join(lines))
+    return found
 
 
 def render_list(promotions: Sequence[AnyPromotion], now: datetime) -> str:
     """The promotions in the file as the tool read them, without any prices."""
     if not promotions:
         return "The promotions file has no promotions."
-    sections = []
-    for promotion in promotions:
-        lines = _heading(promotion, now.tzinfo)
-        if not promotion.active(now):
-            lines.append("  Expired: it is left out of the recommendations.")
-        sections.append("\n".join(lines))
-    return "\n\n".join(sections)
+    return "\n\n".join(listing(promotions, now))
