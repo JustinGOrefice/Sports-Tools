@@ -5,7 +5,7 @@ prices, so a figure in the browser is the figure the terminal prints.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from sports_tools.bets.bankroll import Standing, find_rules, standing
@@ -73,15 +73,23 @@ def boosted_reads(
 
     A boosted price names its game, which is found in the list of the sport's games.
     Listing them is free. Each read then costs a credit for each market.
+
+    A market the sport-wide read already brings for that sport is left out, so a game is
+    never read twice for it and no book's line is counted twice. A boosted price whose
+    markets are all brought that way needs no read of its own.
     """
+    covered = promo_markets(active)
     wanted: dict[tuple[str, str], set[str]] = {}
     for promotion in active:
         if not isinstance(promotion, BoostedPrice):
             continue
         for sport in promotion.sports:
+            markets = set(promotion.market_keys) - set(covered.get(sport, ()))
+            if not markets:
+                continue
             for event in source.events(sport):
                 if promotion.names(event) and not event.started(now):
-                    wanted.setdefault((sport, event.event_id), set()).update(promotion.market_keys)
+                    wanted.setdefault((sport, event.event_id), set()).update(markets)
     return [
         GameRead(sport, event_id, tuple(sorted(markets)))
         for (sport, event_id), markets in sorted(wanted.items())
@@ -98,8 +106,34 @@ def read_promo_prices(
     }
     for read in boosted_reads(active, source, now):
         game = source.event_odds(read.sport, read.event_id, read.markets, CONSENSUS_BOOKS)
-        prices.setdefault(read.sport, []).append(game)
+        prices[read.sport] = with_game(prices.get(read.sport, ()), game)
     return prices
+
+
+def with_game(events: Sequence[Event], game: Event) -> list[Event]:
+    """A sport's games with one game's further markets added to it.
+
+    The game is one event however many reads its prices came from. A second copy of it
+    would have every book's line counted twice in the consensus, and a fair chance from
+    two books would say four.
+    """
+    if not any(event.event_id == game.event_id for event in events):
+        return [*events, game]
+    return [_merged(event, game) if event.event_id == game.event_id else event for event in events]
+
+
+def _merged(event: Event, more: Event) -> Event:
+    """The event with the markets `more` has that it lacks, book by book."""
+    books = {book.book: book for book in event.books}
+    for book in more.books:
+        held = books.get(book.book)
+        if held is None:
+            books[book.book] = book
+            continue
+        keys = {market.key for market in held.markets}
+        new = tuple(market for market in book.markets if market.key not in keys)
+        books[book.book] = replace(held, markets=(*held.markets, *new))
+    return replace(event, books=tuple(books.values()))
 
 
 def rules_standing(settings: Settings, now: datetime) -> Standing | None:

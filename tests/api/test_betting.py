@@ -352,6 +352,26 @@ def test_a_boosted_price_is_read_for_its_one_game_and_the_page_says_what_that_co
     assert later["prices"]["lines"][0].startswith("Prices read 30 min ago")
 
 
+def test_a_boosted_price_on_a_market_the_sport_is_read_for_adds_nothing_to_the_cost(
+    client: TestClient, settings: Settings, odds_api: FakeOddsApi, command_line: Any
+) -> None:
+    moneyline = BOOSTED.replace(
+        'market = ["player_pass_yds", "player_pass_yds_alternate"]', 'market = "h2h"'
+    ).replace('player = "backer"\npick = "over"\npoint = 251.5', 'pick = "Cowboys"')
+    write_promos(settings, PROMOS + moneyline)
+
+    unread = client.get("/api/promos").json()
+
+    # The bonus bet has the sport read for its three markets, the moneyline among them.
+    assert unread["prices"]["credits"] == 3
+    page = client.post("/api/promos/prices", headers=FROM_APP).json()
+    assert [request.partition("?")[0] for request in odds_api.requests] == [ODDS_PATH]
+    lines = [page["heading"], *flat(page["promotions"]), *page["remarks"], *page["notes"]]
+    assert lines == command_line("promos")
+    assert "Dallas Cowboys moneyline +120 at DraftKings" in lines
+    assert page["prices"]["credits"] == 0
+
+
 def test_with_no_active_promotion_there_is_nothing_to_read(
     client: TestClient, settings: Settings, odds_api: FakeOddsApi
 ) -> None:

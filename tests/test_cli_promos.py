@@ -218,6 +218,60 @@ def test_promos_value_a_boosted_price_from_its_one_game(
     assert out[-1].startswith("Prices come from The Odds API, which reported 499 credits left")
 
 
+BOOSTED_MONEYLINE = """
+[[promotion]]
+name = "Underdog boost"
+book = "fanduel"
+kind = "boosted_price"
+odds = 220
+max_stake = 20
+games = ["Chiefs"]
+market = "h2h"
+pick = "Cowboys"
+"""
+
+
+def test_a_boosted_price_on_a_market_already_read_makes_no_read_of_its_own(
+    odds_api: FakeOddsApi, settings: Settings, promos: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The bonus bet has the whole sport read, moneylines among its markets.
+    promos.write_text(BONUS_BET + BOOSTED_MONEYLINE, encoding="utf-8")
+
+    assert main(["promos"], settings=settings, odds=odds_api.client()) == 0
+
+    assert [request.partition("?")[0] for request in odds_api.requests] == [ODDS_PATH]
+    out = capsys.readouterr().out
+    boost = out[out.index("Underdog boost:") :].splitlines()
+    assert boost[3:6] == [
+        "  The bet, at its boosted price:",
+        "    Dallas Cowboys moneyline +220 at FanDuel",
+        "      Dallas Cowboys at Kansas City Chiefs, Sun Dec 13, 1:00 PM EST",
+    ]
+    # Two books price the game, and each is counted once: for the boosted price and for
+    # the bonus bet alike. A second copy of the game would have made it four.
+    assert out.count("Fair chance 34.4% from 2 books.") == 2
+    assert "from 4 books" not in out
+    assert out.count("Only 2 books price this line") == 2
+    assert "credits left this month" in out
+    assert "497 credits" in out
+
+
+def test_a_boosted_price_reads_only_the_markets_the_sport_wide_read_lacks(
+    odds_api: FakeOddsApi, settings: Settings, promos: Path
+) -> None:
+    both = BOOSTED.replace('market = "player_pass_yds"', 'market = ["h2h", "player_pass_yds"]')
+    promos.write_text(BONUS_BET + both, encoding="utf-8")
+
+    assert main(["promos"], settings=settings, odds=odds_api.client()) == 0
+
+    assert [request.partition("?")[0] for request in odds_api.requests] == [
+        ODDS_PATH,
+        EVENTS_PATH,
+        EVENT_ODDS_PATH,
+    ]
+    assert query(odds_api.requests[2])["markets"] == "player_pass_yds"
+
+
 def test_two_boosted_prices_on_one_game_read_it_once(
     odds_api: FakeOddsApi, settings: Settings, promos: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

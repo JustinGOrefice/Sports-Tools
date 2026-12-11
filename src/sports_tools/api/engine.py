@@ -144,10 +144,16 @@ def _boosted_cost(active: Sequence[AnyPromotion], kept: KeptPrices, now: datetim
     try:
         reads = boosted_reads(active, kept, now)
     except OddsNotKeptError:
+        # A market the sport-wide read brings is not read again, as `boosted_reads` has it.
+        covered = promo_markets(active)
         return sum(
-            credit_cost(promotion.market_keys, CONSENSUS_BOOKS) * len(promotion.sports)
+            credit_cost(
+                sorted(set(promotion.market_keys) - set(covered.get(sport, ()))),
+                CONSENSUS_BOOKS,
+            )
             for promotion in active
             if isinstance(promotion, BoostedPrice)
+            for sport in promotion.sports
         )
     return sum(
         credit_cost(read.markets, CONSENSUS_BOOKS)

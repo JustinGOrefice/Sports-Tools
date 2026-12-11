@@ -593,7 +593,9 @@ The boosted price was built on 2026-12-11 as a kind of promotion, `boosted_price
   the boosted odds and the most that can be staked.
 - Its game is found in the free list of the sport's games and read apart, at a credit for
   each market named. Two boosted prices on one game share one read. The other kinds'
-  reads of a whole sport are as they were.
+  reads of a whole sport are as they were, and a market one of them already brings for
+  the sport is not read again for the game: what the one-game read adds is joined to the
+  game, so that no book's line is counted twice in the consensus.
 - The fair chance is the consensus of the books that price both sides of that line, in
   the market the most of them price in full. The bet is valued at the boosted price and
   the whole stake, and hedged with the other side at the owner's other book when that
