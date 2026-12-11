@@ -353,8 +353,8 @@ for it. No result of that run is recorded here.
 - A login protects the deployed app, since it will hold the bet log and bankroll.
 - Scheduled jobs refresh players and projections. A weekly digest and a pre-kickoff alert go
   out by email or web push.
-- Hosting starts on a free tier. Scheduled jobs can run from GitHub Actions until alerts need
-  an always-on service.
+- Hosting starts on a free tier. Scheduled jobs can run from GitHub Actions until notifications
+  need an always-on service.
 - Adding `web/` means adding JavaScript jobs to CI and an npm entry to Dependabot.
 
 Built so far, on 2026-12-11, in `src/sports_tools/api/` and `web/`, with `scripts/serve.sh`
@@ -1002,8 +1002,9 @@ is built:
   owner's own promotions, and `smart-bets` and the bet log against real prices, which
   Phases 5 and 6 still list.
 - **March to July 2027.** The offseason work. Hosting and a login for the web app, with the
-  scheduled jobs and alerts that wait for them. The confidence settings under other scoring
-  ([#31](https://github.com/JustinGOrefice/Sports-Tools/issues/31)). The player values of
+  scheduled jobs and notifications that wait for them. The confidence settings under other
+  scoring ([#31](https://github.com/JustinGOrefice/Sports-Tools/issues/31)). The player
+  values of
   [#1](https://github.com/JustinGOrefice/Sports-Tools/issues/1), which the trade analyzer
   and "draft day against today" wait for. Week 1 of a season, which the baseline cannot
   project yet. And the owner's decision on making the usage model the default.
@@ -1249,7 +1250,7 @@ When to move a service off its free tier:
 |---------|--------------|
 | Odds data | Prop lines are needed every day as projection input, the Phase 6 bet list needs fresher prices than on-demand fetching gives, or closing-line value needs historical odds |
 | Projections | The baseline built from nflverse results proves too weak in the Phase 7 backtest, or its data breaks during a season |
-| Hosting | Alerts need an always-on service |
+| Hosting | Notifications need an always-on service |
 
 ## Risks
 
