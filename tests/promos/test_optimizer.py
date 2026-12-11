@@ -1,3 +1,4 @@
+import math
 from datetime import timedelta
 from itertools import combinations, product
 
@@ -17,6 +18,7 @@ from tests.promos.builders import (
     book,
     event,
     moneyline,
+    points,
     price,
     promotion,
     spread,
@@ -675,16 +677,6 @@ def test_a_search_starts_from_a_bounded_pool_of_games(monkeypatch: pytest.Monkey
     assert unhedged.expected_value == pytest.approx(best)
 
 
-def points(
-    player: str, line: float, over: float, under: float | None = None, key: str = "player_points"
-) -> Market:
-    """A player's points at one line, in American odds. Without `under` it has one side."""
-    sides = [Outcome("Over", price(over), line, player)]
-    if under is not None:
-        sides.append(Outcome("Under", price(under), line, player))
-    return Market(key, UPDATED, tuple(sides))
-
-
 def boosted(**settings: object) -> AnyPromotion:
     values: dict[str, object] = {
         "book": "draftkings",
@@ -750,7 +742,17 @@ def test_a_boosted_price_is_hedged_with_the_other_side_at_the_other_book() -> No
     assert hedge.guaranteed > 0
 
 
-def test_a_boosted_price_on_a_line_with_one_side_says_what_it_can() -> None:
+def estimate(alternate: float, main: tuple[float, float]) -> float:
+    """What a book's one price is worth once its margin on its full line is taken out."""
+    over, _ = main
+    fair_main = fair_probabilities([price(over), price(main[1])], "power")[0]
+    exponent = math.log(fair_main) / math.log(1 / price(over))
+    return float((1 / price(alternate)) ** exponent)
+
+
+def test_a_line_with_one_side_is_valued_by_the_margin_on_the_book_s_full_line() -> None:
+    # 24.5 has the over alone. FanDuel prices the same player on both sides at 25.5.
+    # DraftKings prices nothing of his in full, so it has no margin to take out.
     game = event(
         book("draftkings", points("Star Scorer", 24.5, -125)),
         book("fanduel", points("Star Scorer", 24.5, -156), points("Star Scorer", 25.5, -130, -102)),
@@ -758,14 +760,52 @@ def test_a_boosted_price_on_a_line_with_one_side_says_what_it_can() -> None:
 
     found = one(boosted(point=24.5), [game])
 
-    assert found.unhedged is None
+    leg = only_leg(found)
+    expected = estimate(-156, (-130, -102))
+    assert (leg.chance.books, leg.chance.estimated) == (1, 1)
+    assert leg.probability == pytest.approx(expected)
+    # The margin came out: the estimate is below what -156 implies, which is 60.9%.
+    assert 0.55 < expected < 1 / price(-156)
+    assert found.unhedged is not None
+    assert found.unhedged.expected_value == pytest.approx(20 * (expected * 1.3 - (1 - expected)))
     assert found.hedged is None
     assert found.remarks == (
-        optimizer.ONE_SIDED,
         "Without the boost, the books read pay: Draftkings -125, Fanduel -156.",
-        "The boosted price breaks even at a 43.5% chance. The prices without it imply 55.6% "
-        "to 60.9%, with each book's margin still in them.",
     )
+
+
+def test_a_book_s_full_line_counts_before_its_estimate_and_each_book_counts_once() -> None:
+    alternate = "player_points_alternate"
+    game = event(
+        # A full line at the number itself, and the same over again among the alternates.
+        book(
+            "draftkings",
+            points("Star Scorer", 29.5, -120, None, alternate),
+            points("Star Scorer", 29.5, -120, -106),
+        ),
+        # The over alone at the number, and a full line a point away.
+        book(
+            "fanduel",
+            points("Star Scorer", 29.5, -128, None, alternate),
+            points("Star Scorer", 30.5, -104, -128),
+        ),
+        # A full line among the alternates.
+        book("pinnacle", points("Star Scorer", 29.5, -115, -105, alternate)),
+        # The over alone and nothing in full: it is left out.
+        book("betmgm", points("Star Scorer", 29.5, -125, None, alternate)),
+    )
+
+    leg = only_leg(one(boosted(market=["player_points", alternate]), [game]))
+
+    chances = [
+        fair([(-120, -106)], 0),
+        estimate(-128, (-104, -128)),
+        fair([(-115, -105)], 0),
+    ]
+    assert (leg.chance.books, leg.chance.estimated) == (3, 1)
+    assert leg.probability == pytest.approx(sum(chances) / 3)
+    # The bet is shown in the market of the first book that prices it in full.
+    assert leg.market == "player_points"
 
 
 def test_a_boosted_price_that_one_book_shows_implies_one_chance() -> None:
@@ -900,22 +940,6 @@ def test_a_boosted_price_with_no_game_still_to_come_says_so() -> None:
     assert elsewhere.remarks == (optimizer.NO_GAME,)
     assert too_late.remarks == (optimizer.NO_GAME,)
     assert (elsewhere.unhedged, elsewhere.hedged) == (None, None)
-
-
-def test_a_boosted_price_takes_the_market_most_books_price_in_full() -> None:
-    alternate = "player_points_alternate"
-    game = event(
-        book("draftkings", points("Star Scorer", 29.5, -120, -106)),
-        book("betmgm", points("Star Scorer", 29.5, -122, -104, alternate)),
-        book("pinnacle", points("Star Scorer", 29.5, -115, -105, alternate)),
-        book("fanduel", points("Star Scorer", 29.5, -128, None, alternate)),
-    )
-
-    leg = only_leg(one(boosted(market=["player_points", alternate]), [game]))
-
-    assert leg.market == alternate
-    assert leg.chance.books == 2
-    assert leg.probability == pytest.approx(fair([(-122, -104), (-115, -105)], 0))
 
 
 def test_a_boosted_price_can_be_on_a_team() -> None:

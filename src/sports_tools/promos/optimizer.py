@@ -20,7 +20,15 @@ from dataclasses import dataclass
 from datetime import datetime
 from itertools import combinations, permutations, product
 
-from sports_tools.odds.consensus import FairChance, Selection, fair_chances, opposite, selection
+from sports_tools.odds.consensus import (
+    BookChance,
+    FairChance,
+    Selection,
+    book_chance,
+    fair_chances,
+    opposite,
+    selection,
+)
 from sports_tools.odds.maths import Hedge, MarginMethod, american_from_decimal
 from sports_tools.odds.models import Event, Market, Outcome
 from sports_tools.promos import valuation
@@ -49,10 +57,11 @@ NOT_FOUND = (
     "None of the books read shows this bet. Check the game, the market, the side, the line "
     "and the spelling of the player's name."
 )
-# And when they show it, but none prices both of its sides.
+# And when they show it, but none prices both of its sides, here or on another line for
+# the same player whose margin could be taken out of this one.
 ONE_SIDED = (
-    "No book read prices both sides of this line, so there is no fair chance to set the "
-    "boosted price against."
+    "No book read prices both sides of this line, or of another line for the same player "
+    "to take its margin from, so there is no fair chance to set the boosted price against."
 )
 
 # Every parlay is tried when there are no more than this many, which takes about a second.
@@ -334,12 +343,10 @@ def _boosted_game(
         return Recommendation(promotion, remarks=(NO_GAME,))
     if game.started(now):
         return Recommendation(promotion, remarks=(KICKED_OFF,))
-    return _boosted(promotion, game, fair_chances([game], method))
+    return _boosted(promotion, game, method)
 
 
-def _boosted(
-    promotion: BoostedPrice, game: Event, chances: Mapping[Selection, FairChance]
-) -> Recommendation:
+def _boosted(promotion: BoostedPrice, game: Event, method: MarginMethod) -> Recommendation:
     """The promotion's own bet at its own price, against the books' fair chance for it."""
     quotes = _quotes(promotion, [game])
     if not quotes:
@@ -352,30 +359,48 @@ def _boosted(
             remarks=(f"More than one bet fits what was entered: {', '.join(fits)}. {AMBIGUOUS}",),
         )
     elsewhere = _elsewhere(promotion, quotes)
-    priced = [
-        (chances[key], quote)
-        for quote in quotes
-        for key in [selection(quote.event, quote.market, quote.outcome)]
-        if key in chances
-    ]
-    if not priced:
+    counted = _counted(quotes, method)
+    if not counted:
         remarks = (ONE_SIDED, elsewhere, _break_even(promotion, quotes))
         return Recommendation(promotion, remarks=remarks)
-    # The market most books price in full, and in it the first book in the order read.
-    chance, quote = max(priced, key=lambda item: item[0].books)
-    same = [other for _, other in priced if other.market.key == quote.market.key]
+    chance = FairChance(
+        sum(found.probability for found, _ in counted) / len(counted),
+        len(counted),
+        sum(found.estimated for found, _ in counted),
+    )
+    # The bet is shown in the market of the first book that prices it in full, or else
+    # of the first book counted.
+    _, quote = min(counted, key=lambda item: item[0].estimated)
+    used = [other for _, other in counted]
     outcome = Outcome(
         quote.outcome.name, promotion.price, quote.outcome.point, quote.outcome.description
     )
-    seen = max(other.market.updated for other in same)
+    seen = max(other.market.updated for other in used)
     leg = Leg(quote.event, promotion.book, quote.market.key, outcome, seen, chance)
     played = Position(
         promotion.max_stake, promotion.max_stake * (promotion.price - 1.0), -promotion.max_stake
     )
     unhedged = Option((leg,), played.stake, played.expected_value(chance.probability))
     return Recommendation(
-        promotion, unhedged, _boosted_hedge(promotion, leg, played, same), (elsewhere,)
+        promotion, unhedged, _boosted_hedge(promotion, leg, played, used), (elsewhere,)
     )
+
+
+def _counted(quotes: Sequence[_Quote], method: MarginMethod) -> list[tuple[BookChance, _Quote]]:
+    """One fair chance for the bet from each book that gives one, in the order read.
+
+    A book that shows the line in full, in any of the markets named, counts by that. A
+    book that shows it with one side counts by an estimate, when it prices another line
+    for the same player in full to take its margin from. A book with neither is left out.
+    """
+    counted: dict[str, tuple[BookChance, _Quote]] = {}
+    for quote in quotes:
+        book = quote.event.book(quote.book)
+        found = book_chance(book, quote.market, quote.outcome, method) if book else None
+        held = counted.get(quote.book)
+        if found is not None and (held is None or (held[0].estimated and not found.estimated)):
+            counted[quote.book] = (found, quote)
+    return list(counted.values())
 
 
 def _boosted_hedge(

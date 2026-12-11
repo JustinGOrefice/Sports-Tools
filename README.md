@@ -565,9 +565,18 @@ Sunday bonus bet: FanDuel bonus bet of $25.00
   has kicked off, the report says so. Part of a name that fits two players, or both
   teams, is not guessed at: the report names the bets it fits. It
   also shows what the books pay for the same bet without the boost, and the hedge when
-  your other book prices the other side. When no book prices both sides, as with most
-  alternate lines such as "25 points or more", it says so, and gives the chance at which
-  the boosted price breaks even beside the chances the ordinary prices imply.
+  your other book prices the other side.
+- **A line with one side.** Books show a player's main line with an over and an under,
+  and his other lines, such as "25 points or more", with the over alone. A margin cannot
+  be taken out of one price. So a book that shows a boosted price's line that way counts
+  by an estimate: the margin on the nearest line it prices in full, for the same player,
+  is taken out of its one price. The report says how many of the books behind a fair
+  chance were counted like that. It is a rougher figure than a full line gives: on real
+  lines where the answer was known from other books it was about 2.8 points out on
+  average, and a little high, against about 1 point between books that price both sides.
+  When no book prices any line for the player in full, there is no fair chance, and the
+  report gives the chance at which the boosted price breaks even beside the chances the
+  ordinary prices imply.
 - **Fair chance** is the average, across up to ten books that show the same line, of each
   book's prices with its margin removed. **Expected value** is what the promotion is worth
   on average at that chance. Both are estimates.
