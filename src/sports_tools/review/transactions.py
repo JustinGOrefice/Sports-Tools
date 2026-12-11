@@ -5,7 +5,7 @@ waiver claim and free-agent move. The reviews of the trades and the waiver moves
 it, from the first week to the last finished one.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from sports_tools.sleeper import SleeperClient
 from sports_tools.sleeper.models import League, Transaction
@@ -44,7 +44,30 @@ def owner_transactions(
     return involving(listed, roster_id)
 
 
-def involving(listed: dict[int, list[Transaction]], roster_id: int) -> list[Transaction]:
+def let_go(
+    listed: Mapping[int, Sequence[Transaction]],
+    player_id: str,
+    roster_id: int,
+    after: Transaction,
+) -> int | None:
+    """The week a roster next dropped or traded a player away, after a transaction.
+
+    None when it kept him through the weeks read. A team's lineup credit for a player it
+    acquired stops there, so that getting him back later does not count the weeks twice.
+    """
+    since = _order(after)
+    for transaction in involving(listed, roster_id):
+        if (
+            _order(transaction) > since
+            and transaction.is_complete
+            and transaction.leg is not None
+            and transaction.drops.get(player_id) == roster_id
+        ):
+            return transaction.leg
+    return None
+
+
+def involving(listed: Mapping[int, Sequence[Transaction]], roster_id: int) -> list[Transaction]:
     """The transactions a roster was in, in the order they went through."""
     found = [
         transaction

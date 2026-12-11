@@ -2,7 +2,12 @@
 
 from datetime import UTC, datetime
 
-from sports_tools.review.transactions import involving, league_transactions, owner_transactions
+from sports_tools.review.transactions import (
+    involving,
+    league_transactions,
+    let_go,
+    owner_transactions,
+)
 from sports_tools.sleeper.models import League, Transaction
 from tests.fakes import FakeSleeper, league_json
 from tests.review.trade_builders import (
@@ -74,6 +79,45 @@ def test_the_owners_transactions_are_ordered_by_when_they_went_through() -> None
         "9",
         TRADE_ID,
     ]
+
+
+def test_let_go_finds_the_week_the_roster_next_dropped_the_player() -> None:
+    october = millis(datetime(2026, 10, 1, tzinfo=UTC))
+    november = millis(datetime(2026, 11, 1, tzinfo=UTC))
+    got = Transaction.model_validate(
+        transaction_json("1", 4, status_updated=october, adds={"108": 1}, drops={"108": 2})
+    )
+    listed = {
+        # Before the trade: counts for nothing.
+        2: [Transaction.model_validate(transaction_json("0", 2, drops={"108": 1}))],
+        6: [
+            # The rival dropping him, and a failed drop of the owner's, do not end it.
+            Transaction.model_validate(transaction_json("2", 6, roster_ids=[2], drops={"108": 2})),
+            Transaction.model_validate(
+                transaction_json("3", 6, status="failed", roster_ids=[1], drops={"108": 1})
+            ),
+        ],
+        8: [
+            Transaction.model_validate(
+                transaction_json(
+                    "4",
+                    8,
+                    type="free_agent",
+                    status_updated=november,
+                    roster_ids=[1],
+                    drops={"108": 1},
+                    adds={"109": 1},
+                )
+            )
+        ],
+        9: [
+            Transaction.model_validate(transaction_json("5", 9, drops={"108": 1}, adds={"108": 2}))
+        ],
+    }
+
+    assert let_go(listed, "108", 1, got) == 8
+    assert let_go(listed, "109", 1, got) is None
+    assert let_go({}, "108", 1, got) is None
 
 
 def test_involving_keeps_the_transactions_of_one_roster() -> None:

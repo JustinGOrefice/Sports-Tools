@@ -18,6 +18,7 @@ from sports_tools.review.trade_review import (
     review_trades,
     team_names,
 )
+from sports_tools.review.transactions import league_transactions
 from sports_tools.sleeper.lineup import fetch_leagues, fetch_lineups
 from sports_tools.sleeper.models import League, Matchup, Roster
 from tests.fakes import LEAGUE_ID, RIVAL_ID, USER_ID, FakeSleeper, league_json
@@ -31,6 +32,7 @@ from tests.review.trade_builders import (
     swap_json,
     trade_json,
     trade_sleeper,
+    transaction_json,
     transactions_path,
 )
 from tests.waivers.builders import waiver_dataset
@@ -387,16 +389,46 @@ def test_nothing_is_read_without_a_finished_week(sleeper: FakeSleeper) -> None:
     assert len(sleeper.requests) == before
 
 
-def test_owner_trades_reads_every_week_up_to_the_last_finished_one(sleeper: FakeSleeper) -> None:
+def test_owner_trades_keeps_the_completed_trades_of_the_roster(sleeper: FakeSleeper) -> None:
     client = sleeper.client()
     league = League.model_validate(league_json())
 
-    found = owner_trades(client, league, 1, [3, 5])
+    found = owner_trades(league_transactions(client, league, [3, 5]), 1)
 
     assert [trade.transaction_id for trade in found] == [SWAP_ID]
     assert [request for request in sleeper.requests if "/transactions/" in request] == [
         transactions_path(week) for week in (1, 2, 3, 4, 5)
     ]
+
+
+def test_credit_stops_where_the_team_let_the_player_go(sleeper: FakeSleeper) -> None:
+    """The test manager drops Flex Option in week 13 and gets him back in week 14, so the
+    trade is credited with weeks 11 and 12 only, although week 14 lists him again."""
+    for week, change in ((13, {"drops": {"108": 1}}), (14, {"adds": {"108": 1}})):
+        sleeper.routes[transactions_path(week)] = [
+            transaction_json(
+                str(week),
+                week,
+                type="free_agent",
+                status_updated=millis(TRADE_MADE + timedelta(weeks=week - 10)),
+                roster_ids=[1],
+                consenter_ids=[1],
+                **change,
+            )
+        ]
+    week = sleeper.routes[f"/league/{LEAGUE_ID}/matchups/13"][0]
+    week["starters"].remove("108")
+    week["players"].remove("108")
+    del week["players_points"]["108"]
+
+    _, trade = my_team(sleeper).trades
+
+    (got,) = trade.got(1)
+    assert (got.started, got.rostered) == (20.0, 20.0)
+    assert (got.weeks_started, got.weeks_rostered) == (2, 2)
+    # Wherever he played, he still scored every week.
+    assert got.since is not None
+    assert got.since.points == 42.0
 
 
 def test_team_names_fall_back_to_the_roster_number() -> None:

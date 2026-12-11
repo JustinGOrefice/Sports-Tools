@@ -1,5 +1,7 @@
 """A league's waiver moves, read from a stand-in for Sleeper and graded on made-up results."""
 
+from datetime import UTC, datetime
+
 import pytest
 
 from sports_tools.backtest.replay import finished_weeks
@@ -22,7 +24,7 @@ from sports_tools.review.waivers import Pickup
 from sports_tools.sleeper.lineup import fetch_leagues, fetch_lineups
 from sports_tools.sleeper.models import League, Matchup, Transaction
 from tests.fakes import LEAGUE_ID, FakeSleeper, league_json
-from tests.review.trade_builders import transaction_json, transactions_path
+from tests.review.trade_builders import millis, transaction_json, transactions_path
 from tests.review.waiver_builders import (
     CLAIM_ID,
     CLAIM_MADE,
@@ -110,6 +112,45 @@ def test_a_pickup_is_set_against_the_free_agents_of_his_position(sleeper: FakeSl
     assert back.best_available is not None
     assert (back.best_available.name, back.best_available.points) == ("Hot Hand", 126.0)
     assert not back.unbeaten
+
+
+def test_credit_stops_where_the_team_let_the_player_go(sleeper: FakeSleeper) -> None:
+    """Deep Reserve is dropped in week 7 and claimed again in week 10. The week 3 claim is
+    credited with weeks 3 to 6, and the week 10 claim with weeks 10 to 14, not both with
+    the later weeks."""
+    sleeper.routes[transactions_path(7)] = [
+        move_json(
+            transaction_id="610000000000000007",
+            leg=7,
+            status_updated=millis(datetime(2026, 10, 21, 12, tzinfo=UTC)),
+            adds=None,
+            drops={"203": 1},
+        )
+    ]
+    sleeper.routes[transactions_path(10)] = [
+        claim_json(
+            transaction_id="610000000000000010",
+            leg=10,
+            status_updated=millis(datetime(2026, 11, 11, 12, tzinfo=UTC)),
+            adds={"203": 1},
+            drops=None,
+        )
+    ]
+    for week in (7, 8, 9):
+        side = sleeper.routes[f"/league/{LEAGUE_ID}/matchups/{week}"][0]
+        side["players"].remove("203")
+        del side["players_points"]["203"]
+
+    first, _, _, _, again = my_team(sleeper).moves
+
+    (reserve,) = first.adds
+    assert (reserve.started, reserve.rostered) == (14.0, 14.0)
+    assert (reserve.weeks_started, reserve.weeks_rostered) == (4, 4)
+    assert reserve.since is not None
+    assert reserve.since.games == 12
+    (back,) = again.adds
+    assert (back.started, back.rostered) == (0.0, 17.5)
+    assert (back.weeks_started, back.weeks_rostered) == (0, 5)
 
 
 def test_a_dropped_player_is_listed_with_what_he_scored(sleeper: FakeSleeper) -> None:

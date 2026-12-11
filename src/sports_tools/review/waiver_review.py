@@ -26,7 +26,7 @@ from sports_tools.review.trade_review import (
     team_names,
     weeks_in_play,
 )
-from sports_tools.review.transactions import involving, league_transactions
+from sports_tools.review.transactions import involving, league_transactions, let_go
 from sports_tools.review.waivers import Dropped, Move, Pickup, WaiversSummary, summarize
 from sports_tools.sleeper import SleeperClient
 from sports_tools.sleeper.lineup import LeagueLineup, find_roster
@@ -184,7 +184,8 @@ def grade_move(transaction: Transaction, context: LeagueContext) -> Move:
         name, position = _describe(player_id, players)
         pickup = Pickup(player_id, name, position, outcome_of(player_id, name, position, outcomes))
         if not failed:
-            given = lineup_credit(player_id, context.roster_id, weeks, context.lineups)
+            until = let_go(context.listed, player_id, context.roster_id, transaction)
+            given = lineup_credit(player_id, context.roster_id, weeks, context.lineups, until)
             pickup = replace(
                 pickup,
                 started=given.started,

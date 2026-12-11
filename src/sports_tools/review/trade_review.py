@@ -18,7 +18,7 @@ from sports_tools.review.draft import Outcome
 from sports_tools.review.draft_review import Results, season_outcomes, weeks_after
 from sports_tools.review.season import NO_TEAM, counts
 from sports_tools.review.trades import Moved, Released, Trade, TradesSummary, summarize
-from sports_tools.review.transactions import owner_transactions
+from sports_tools.review.transactions import involving, league_transactions, let_go
 from sports_tools.sleeper import SleeperClient
 from sports_tools.sleeper.lineup import LeagueLineup, find_roster
 from sports_tools.sleeper.models import (
@@ -82,11 +82,9 @@ def member_names(client: SleeperClient, league: League) -> dict[str, str]:
     }
 
 
-def owner_trades(
-    client: SleeperClient, league: League, roster_id: int, weeks: Sequence[int]
-) -> list[Transaction]:
+def owner_trades(listed: Mapping[int, Sequence[Transaction]], roster_id: int) -> list[Transaction]:
     """The completed trades the owner's roster was in, in the order they went through."""
-    found = owner_transactions(client, league, roster_id, weeks)
+    found = involving(listed, roster_id)
     return [transaction for transaction in found if transaction.is_completed_trade]
 
 
@@ -164,12 +162,22 @@ class Credit:
 
 
 def lineup_credit(
-    player_id: str, roster_id: int, weeks: Sequence[int], lineups: LeagueWeeks
+    player_id: str,
+    roster_id: int,
+    weeks: Sequence[int],
+    lineups: LeagueWeeks,
+    until: int | None = None,
 ) -> Credit:
-    """A player's points in a team's lineup and on its roster, in the weeks given."""
+    """A player's points in a team's lineup and on its roster, in the weeks given.
+
+    `until` is the week the team let him go, from which nothing counts: a week he is not
+    listed on the roster before it, such as one on IR, does not end the count.
+    """
     started = rostered = 0.0
     weeks_started = weeks_rostered = 0
     for week in weeks:
+        if until is not None and week >= until:
+            break
         side = lineups.side(roster_id, week)
         if side is None or player_id not in side.players:
             continue
@@ -182,9 +190,11 @@ def lineup_credit(
     return Credit(round(started, 2), round(rostered, 2), weeks_started, weeks_rostered)
 
 
-def credit(moved: Moved, weeks: Sequence[int], lineups: LeagueWeeks) -> Moved:
-    """What a player gave the team that got him, in the weeks given."""
-    given = lineup_credit(moved.player_id, moved.receiver, weeks, lineups)
+def credit(
+    moved: Moved, weeks: Sequence[int], lineups: LeagueWeeks, until: int | None = None
+) -> Moved:
+    """What a player gave the team that got him, in the weeks given, until it let him go."""
+    given = lineup_credit(moved.player_id, moved.receiver, weeks, lineups, until)
     return replace(
         moved,
         started=given.started,
@@ -259,6 +269,8 @@ class LeagueContext:
     results: Results
     lineups: LeagueWeeks
     drafted: Drafted | None = None
+    # Every transaction of the league by week, to see when a team let a player go again.
+    listed: Mapping[int, Sequence[Transaction]] = field(default_factory=dict)
 
     @property
     def out_after(self) -> int | None:
@@ -291,7 +303,8 @@ def grade_trade(transaction: Transaction, context: LeagueContext) -> Trade:
         name, position = _describe(player_id, players)
         since = outcome_of(player_id, name, position, outcomes)
         played = Moved(player_id, name, position, sender, receiver, since)
-        moved.append(credit(played, weeks, context.lineups))
+        until = let_go(context.listed, player_id, receiver, transaction)
+        moved.append(credit(played, weeks, context.lineups, until))
     released = []
     for player_id, roster in transaction.drops.items():
         if player_id in transaction.adds:
@@ -321,7 +334,8 @@ def grade_trade(transaction: Transaction, context: LeagueContext) -> Trade:
             outcome_of(made.player_id, name, position, scored),
             pick=pick,
         )
-        moved.append(credit(player, after, context.lineups))
+        until = let_go(context.listed, made.player_id, player.receiver, transaction)
+        moved.append(credit(player, after, context.lineups, until))
     return Trade(
         transaction_id=transaction.transaction_id,
         week=transaction.leg,
@@ -349,7 +363,8 @@ def review_team(
     roster = find_roster(rosters, user.user_id)
     if entry.lineup is None or roster is None:
         return TeamTrades(entry, skipped=NO_TEAM)
-    found = owner_trades(client, league, roster.roster_id, results.weeks)
+    listed = league_transactions(client, league, results.weeks)
+    found = owner_trades(listed, roster.roster_id)
     if not found:
         return TeamTrades(entry, roster.roster_id, skipped=NO_TRADES)
     lineups = LeagueWeeks(
@@ -365,6 +380,7 @@ def review_team(
         results,
         lineups,
         drafted_picks(client, league) if this_season else None,
+        listed,
     )
     trades = tuple(grade_trade(transaction, context) for transaction in found)
     return TeamTrades(
