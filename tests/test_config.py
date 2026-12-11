@@ -2,7 +2,12 @@ from pathlib import Path
 
 import pytest
 
-from sports_tools.config import default_cache_dir, load_settings, read_env_file
+from sports_tools.config import (
+    default_cache_dir,
+    default_data_dir,
+    load_settings,
+    read_env_file,
+)
 
 
 def test_read_env_file(tmp_path: Path) -> None:
@@ -86,6 +91,32 @@ def test_default_cache_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
         tmp_path / "xdg" / "sports-tools"
     )
     assert default_cache_dir({}) == tmp_path / "home" / ".cache" / "sports-tools"
+
+
+def test_default_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+
+    assert default_data_dir({"LOCALAPPDATA": str(tmp_path / "local")}) == (
+        tmp_path / "local" / "sports-tools" / "data"
+    )
+    assert default_data_dir({"XDG_DATA_HOME": str(tmp_path / "xdg")}) == (
+        tmp_path / "xdg" / "sports-tools"
+    )
+    assert default_data_dir({}) == tmp_path / "home" / ".local" / "share" / "sports-tools"
+
+
+def test_the_data_directory_is_outside_the_repository_unless_moved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    absent = tmp_path / "absent.env"
+
+    assert load_settings({}, absent).data_dir == (
+        tmp_path / "home" / ".local" / "share" / "sports-tools"
+    )
+    assert load_settings({"SPORTS_TOOLS_DATA_DIR": str(tmp_path / "kept")}, absent).data_dir == (
+        tmp_path / "kept"
+    )
 
 
 def test_the_odds_api_key_is_read_and_kept_out_of_the_repr(tmp_path: Path) -> None:

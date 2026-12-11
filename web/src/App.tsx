@@ -1,13 +1,17 @@
+import { BacktestPage } from "./BacktestPage";
+import { BetsPage } from "./BetsPage";
 import { Dashboard } from "./Dashboard";
 import { LeaguePage } from "./LeaguePage";
+import { PromosPage } from "./PromosPage";
 import { links, parse, useHash } from "./router";
 import type { Route } from "./router";
 import { SettingsPage } from "./SettingsPage";
+import { SmartBetsPage } from "./SmartBetsPage";
 
 function Page({ route }: { route: Route }) {
   switch (route.page) {
     case "dashboard":
-      return <Dashboard />;
+      return <Dashboard week={route.week} />;
     case "league":
       // The key starts the page afresh when the league or the tab changes.
       return (
@@ -15,8 +19,17 @@ function Page({ route }: { route: Route }) {
           key={`${route.leagueId}/${route.tab}`}
           leagueId={route.leagueId}
           tab={route.tab}
+          week={route.week}
         />
       );
+    case "promos":
+      return <PromosPage />;
+    case "smart-bets":
+      return <SmartBetsPage />;
+    case "bets":
+      return <BetsPage tab={route.tab} year={route.year} />;
+    case "backtest":
+      return <BacktestPage />;
     case "settings":
       return <SettingsPage />;
     case "unknown":
@@ -24,7 +37,7 @@ function Page({ route }: { route: Route }) {
         <main>
           <h1>Page not found</h1>
           <p>
-            <a href={links.dashboard}>Back to your leagues</a>
+            <a href={links.dashboard()}>Back to your leagues</a>
           </p>
         </main>
       );
@@ -33,19 +46,28 @@ function Page({ route }: { route: Route }) {
 
 export function App() {
   const route = parse(useHash());
+  // A week chosen on a league's page is kept on the way back to the leagues.
+  const week = route.page === "dashboard" || route.page === "league" ? route.week : undefined;
+  const pages: [Route["page"], string, string][] = [
+    ["dashboard", "Leagues", links.dashboard(week)],
+    ["promos", "Promotions", links.promos],
+    ["smart-bets", "Smart bets", links.smartBets],
+    ["bets", "Bets", links.bets],
+    ["backtest", "Backtest", links.backtest],
+    ["settings", "Settings", links.settings],
+  ];
   return (
     <>
       <header className="bar">
-        <a className="brand" href={links.dashboard}>
+        <a className="brand" href={links.dashboard()}>
           Sports Tools
         </a>
         <nav aria-label="Main">
-          <a href={links.dashboard} aria-current={route.page === "dashboard" ? "page" : undefined}>
-            Leagues
-          </a>
-          <a href={links.settings} aria-current={route.page === "settings" ? "page" : undefined}>
-            Settings
-          </a>
+          {pages.map(([page, label, href]) => (
+            <a key={page} href={href} aria-current={route.page === page ? "page" : undefined}>
+              {label}
+            </a>
+          ))}
         </nav>
       </header>
       <Page route={route} />

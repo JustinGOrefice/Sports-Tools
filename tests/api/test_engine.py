@@ -31,8 +31,8 @@ def test_lineup_and_waivers_cover_one_league(engine: Engine) -> None:
 
     assert [team.entry.league.league_id for team in lineup.report.teams] == [LEAGUE_ID]
     assert lineup.report.week == 16
-    assert [team.entry.league.league_id for team in waivers.teams] == [LEAGUE_ID]
-    assert waivers.teams[0].advice is not None
+    assert [team.entry.league.league_id for team in waivers.report.teams] == [LEAGUE_ID]
+    assert waivers.report.teams[0].advice is not None
 
 
 def test_an_unknown_league_and_a_week_without_games_are_not_found(engine: Engine) -> None:

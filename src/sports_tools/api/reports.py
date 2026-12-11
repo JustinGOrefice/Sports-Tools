@@ -1,0 +1,319 @@
+"""The betting pages: promotions, smart bets, the bet log and the backtest.
+
+Each page carries the lines the command line prints for the same report, as an outline,
+so the web app words nothing and works nothing out. What the pages add is where the
+prices stand, because the web app never reads them unasked: a read costs credits.
+
+The pages hold the owner's own promotions, bets and bankroll. They are sent to the
+browser and stored nowhere.
+"""
+
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+
+from sports_tools.api.schemas import Schema
+from sports_tools.backtest.page import BacktestRun
+from sports_tools.bets import report as bets_report
+from sports_tools.bets import summary as bets_summary
+from sports_tools.bets.bankroll import Standing
+from sports_tools.bets.models import Bet
+from sports_tools.bets.summary import YearSummary
+from sports_tools.odds.models import Usage
+from sports_tools.odds.the_odds_api import API_KEY_SETTING, ODDS_MAX_AGE
+from sports_tools.promos import report as promos_report
+from sports_tools.promos.models import AnyPromotion
+from sports_tools.promos.report import PromoReport, age, usage_note, when
+from sports_tools.smart_bets import report as smart_bets_report
+from sports_tools.smart_bets.report import SmartBetReport
+
+BACKTEST_HOW = (
+    "The backtest replays past seasons week by week, from only what was known before "
+    "each week, and checks the projections and the start/sit confidence against what "
+    "happened. It uses nflverse's public results and made-up leagues, not your own.",
+    "A run from this page uses the defaults: the latest season and the one before, "
+    "standard scoring with half a point for each reception. For other seasons, scoring "
+    "or one of your leagues, run `sports-tools backtest` with its options; the page "
+    "shows the last run from either.",
+)
+
+NOT_READ = (
+    "Prices have not been read. Opening this page never reads them, because a read can "
+    "cost credits: press the button when you want them."
+)
+NO_KEY = (
+    f"No API key for The Odds API is set, so prices cannot be read. Add {API_KEY_SETTING} "
+    "to .env and start the service again."
+)
+NOTHING_TO_READ = "No promotion is active, so there are no prices to read."
+REUSED = (
+    f"Prices under {ODDS_MAX_AGE / 60:g} minutes old are reused, so reading again now "
+    "costs nothing."
+)
+
+
+class ItemOut(Schema):
+    """A line of a report, with the lines the command line indents under it."""
+
+    text: str
+    items: list[ItemOut]
+
+
+class PricesOut(Schema):
+    """Where a page's prices stand. Only the page's button reads them."""
+
+    # Whether the page holds prices.
+    read: bool
+    # What to say about them: their age, what a read costs, the credits left.
+    lines: list[str]
+    # Whether the button can read prices now: there is a key and something to read.
+    can_read: bool
+    # What a read costs, in credits of The Odds API. 0 when recent prices are reused.
+    credits: int
+
+
+class PromosPage(Schema):
+    heading: str
+    promotions: list[ItemOut]
+    remarks: list[str]
+    notes: list[str]
+    prices: PricesOut
+
+
+class SmartBetsPage(Schema):
+    heading: str
+    summary: list[str]
+    bets: list[ItemOut]
+    notes: list[str]
+    prices: PricesOut
+
+
+class BetItemOut(Schema):
+    id: int
+    # Whether the bet is still to be settled.
+    open: bool
+    item: ItemOut
+
+
+class BetsPage(Schema):
+    heading: str
+    # What to say in place of the log, such as that there is none yet.
+    notice: str | None
+    sections: list[ItemOut]
+    open: str | None
+    bets: list[BetItemOut]
+    notes: list[str]
+
+
+class BankrollPage(Schema):
+    notice: str | None
+    sections: list[ItemOut]
+    notes: list[str]
+
+
+class SummaryPage(Schema):
+    year: int
+    # The years the log holds settled bets for, and this one, earliest first.
+    years: list[int]
+    title: list[str]
+    sections: list[ItemOut]
+    remarks: list[str]
+    notes: list[str]
+
+
+class BacktestPage(Schema):
+    # The last run kept, if there is one.
+    run: BacktestRun | None
+    # Whether the service is running one now.
+    running: bool
+    how: list[str]
+
+
+@dataclass
+class _Node:
+    text: str
+    items: list[_Node]
+
+    def out(self) -> ItemOut:
+        return ItemOut(text=self.text, items=[item.out() for item in self.items])
+
+
+def outline(lines: Iterable[str]) -> list[ItemOut]:
+    """The lines of a report as an outline, each under the line it is indented beneath."""
+    roots: list[_Node] = []
+    above: list[tuple[int, _Node]] = []
+    for line in lines:
+        text = line.strip()
+        if not text:
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        node = _Node(text, [])
+        while above and above[-1][0] >= indent:
+            above.pop()
+        (above[-1][1].items if above else roots).append(node)
+        above.append((indent, node))
+    return [node.out() for node in roots]
+
+
+def sections(texts: Iterable[str]) -> list[ItemOut]:
+    """Each section of a report, which starts at the margin, as one item."""
+    return [item for text in texts for item in outline(text.splitlines())]
+
+
+@dataclass(frozen=True)
+class PriceState:
+    """What the engine knows of a page's prices."""
+
+    # When the oldest of the prices shown was read. None when the page shows none.
+    read_at: datetime | None
+    # What a read now would cost, in credits.
+    cost: int
+    key_set: bool
+    # The provider's credits, as it last reported them.
+    usage: Usage | None = None
+    # False when there is nothing to read prices for.
+    needed: bool = True
+
+
+def prices_out(state: PriceState, now: datetime) -> PricesOut:
+    """Where the prices stand, in sentences, and whether the button can read them."""
+    if not state.needed:
+        return PricesOut(read=False, lines=[NOTHING_TO_READ], can_read=False, credits=0)
+    zone = now.tzinfo
+    lines = []
+    if state.read_at is None:
+        lines.append(NOT_READ)
+    else:
+        lines.append(
+            f"Prices read {age(now - state.read_at)} ago, at {when(state.read_at, zone)}. "
+            "Each price below says how long ago it was seen at its book."
+        )
+    if not state.key_set:
+        lines.append(NO_KEY)
+    elif state.cost:
+        credit = "1 credit" if state.cost == 1 else f"{state.cost} credits"
+        lines.append(f"A new read costs {credit} of The Odds API.")
+    else:
+        lines.append(REUSED)
+    # With prices on the page, its own notes say what credits are left.
+    if state.read_at is None and state.usage is not None:
+        lines.append(usage_note(state.usage, zone))
+    return PricesOut(
+        read=state.read_at is not None, lines=lines, can_read=state.key_set, credits=state.cost
+    )
+
+
+def promos_page(report: PromoReport, state: PriceState) -> PromosPage:
+    """The promotions with the best use of each, from prices already read."""
+    return PromosPage(
+        heading=promos_report.title(report),
+        promotions=sections(promos_report.sections(report)),
+        remarks=promos_report.remarks(report),
+        notes=promos_report.footnotes(report),
+        prices=prices_out(state, report.generated),
+    )
+
+
+def promos_unread(
+    active: Sequence[AnyPromotion],
+    expired: Sequence[AnyPromotion],
+    now: datetime,
+    state: PriceState,
+) -> PromosPage:
+    """The active promotions as they were entered, while there are no prices to rate them."""
+    return PromosPage(
+        heading=promos_report.title(PromoReport(now, [])),
+        promotions=sections(promos_report.listing(active, now)),
+        remarks=[promos_report.expired_line(expired)] if expired else [],
+        notes=[],
+        prices=prices_out(state, now),
+    )
+
+
+def promos_missing(notice: str, now: datetime) -> PromosPage:
+    """The page while there is no promotions file: what to do, and nothing to read."""
+    state = PriceState(read_at=None, cost=0, key_set=False, needed=False)
+    return PromosPage(
+        heading=promos_report.title(PromoReport(now, [])),
+        promotions=[],
+        remarks=[notice],
+        notes=[],
+        prices=prices_out(state, now),
+    )
+
+
+def smart_bets_page(report: SmartBetReport, state: PriceState) -> SmartBetsPage:
+    """The bets that beat the fair price, from prices already read."""
+    return SmartBetsPage(
+        heading=smart_bets_report.title(report),
+        summary=smart_bets_report.summary(report),
+        bets=sections(smart_bets_report.sections(report)),
+        notes=smart_bets_report.footnotes(report),
+        prices=prices_out(state, report.generated),
+    )
+
+
+def smart_bets_unread(now: datetime, state: PriceState) -> SmartBetsPage:
+    """The page before any prices are read. The helpline is shown all the same."""
+    return SmartBetsPage(
+        heading=smart_bets_report.title(SmartBetReport(now, [], 0)),
+        summary=[],
+        bets=[],
+        notes=[smart_bets_report.HELPLINE],
+        prices=prices_out(state, now),
+    )
+
+
+def bets_page(bets: Sequence[Bet], now: datetime, notice: str | None = None) -> BetsPage:
+    """The bet log: how it has done, then every bet, newest first."""
+    if notice is not None:
+        return BetsPage(
+            heading="Bet log",
+            notice=notice,
+            sections=[],
+            open=None,
+            bets=[],
+            notes=list(bets_report.REPORT_NOTES),
+        )
+    return BetsPage(
+        heading=bets_report.report_title(bets, now),
+        notice=None,
+        sections=sections(bets_report.report_sections(bets)),
+        open=bets_report.open_line(bets),
+        bets=[
+            BetItemOut(
+                id=bet.id,
+                open=bet.is_open,
+                item=outline(bets_report.bet_lines(bet, now.tzinfo))[0],
+            )
+            for bet in bets_report.newest_first(bets)
+        ],
+        notes=list(bets_report.REPORT_NOTES),
+    )
+
+
+def bankroll_page(standing: Standing | None, now: datetime, notice: str | None) -> BankrollPage:
+    """The bankroll rules and where the bankroll stands, or why there is nothing to show."""
+    if standing is None:
+        return BankrollPage(notice=notice, sections=[], notes=[bets_report.BANKROLL_NOTE])
+    return BankrollPage(
+        notice=None,
+        sections=sections(bets_report.bankroll_sections(standing, now)),
+        notes=[bets_report.BANKROLL_NOTE],
+    )
+
+
+def summary_page(summary: YearSummary, years: Sequence[int], now: datetime) -> SummaryPage:
+    """A year's settled bets added up, for tax records."""
+    return SummaryPage(
+        year=summary.year,
+        years=list(years),
+        title=bets_summary.summary_title(summary, now),
+        sections=sections(bets_summary.summary_sections(summary)),
+        remarks=bets_summary.summary_remarks(summary),
+        notes=list(bets_summary.NOTES),
+    )
+
+
+def backtest_page(run: BacktestRun | None, running: bool) -> BacktestPage:
+    return BacktestPage(run=run, running=running, how=list(BACKTEST_HOW))

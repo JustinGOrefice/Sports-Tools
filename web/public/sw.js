@@ -2,7 +2,9 @@
 // cannot be reached, and it never keeps an answer from /api: those are real league data,
 // and a stale lineup call is worse than none.
 
-const CACHE = "sports-tools-shell-v1";
+// The number goes up when a kept file changes, here the manifest, so that a browser
+// holding the last copy fetches the new one.
+const CACHE = "sports-tools-shell-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/icon-192.png"];
 
 self.addEventListener("install", (event) => {

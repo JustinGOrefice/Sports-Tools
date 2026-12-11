@@ -38,6 +38,10 @@ class OddsNotFoundError(OddsError):
     """The provider has no such sport or event."""
 
 
+class OddsNotKeptError(OddsError):
+    """No answer kept from the provider holds these prices, and none is to be fetched."""
+
+
 @dataclass(frozen=True)
 class Outcome:
     """One side of a market, and its price."""

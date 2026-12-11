@@ -1,7 +1,8 @@
 {
+  "id": "/",
   "name": "Sports Tools",
   "short_name": "Sports Tools",
-  "description": "Start/sit calls and waiver targets for your fantasy leagues.",
+  "description": "Start/sit calls and waiver targets for your fantasy leagues, with your promotions, smart bets, bet log and backtest.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -12,5 +13,10 @@
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
     { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Leagues", "url": "/#/" },
+    { "name": "Smart bets", "url": "/#/smart-bets" },
+    { "name": "Bets", "url": "/#/bets" }
   ]
 }

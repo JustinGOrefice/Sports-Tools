@@ -34,6 +34,7 @@ from sports_tools.odds.models import (
     OddsError,
     OddsKeyError,
     OddsNotFoundError,
+    OddsNotKeptError,
     OddsQuotaError,
     OddsSource,
     Outcome,
@@ -66,6 +67,9 @@ EVENTS_MAX_AGE = HOUR
 ODDS_MAX_AGE = 10 * MINUTE
 # The quota resets every month, so an older report says nothing about what is left.
 USAGE_MAX_AGE = 31 * DAY
+# How long prices are worth showing again without a new read. Past this the games they
+# are for have mostly kicked off, and a price that old says little about the one posted.
+KEPT_MAX_AGE = DAY
 
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 MAX_RETRY_AFTER = 60.0
@@ -240,11 +244,11 @@ class TheOddsApiClient(OddsSource):
 
     def _get(self, path: str, params: Mapping[str, str], max_age: float) -> tuple[object, datetime]:
         """The answer for a path, and when it was fetched."""
-        key = f"{CACHE_PREFIX}{path}?{urlencode(sorted(params.items()))}"
+        key = _cache_key(path, params)
         if not self._refresh:
-            cached = self._cache.get(key, max_age)
-            if isinstance(cached, dict) and isinstance(cached.get("fetched_at"), int | float):
-                return cached.get("body"), _utc(cached["fetched_at"])
+            kept = _kept(self._cache, key, max_age)
+            if kept is not None:
+                return kept
         body = self._fetch(path, params)
         fetched_at = self._clock()
         self._cache.set(key, {"fetched_at": fetched_at, "body": body})
@@ -287,6 +291,68 @@ class TheOddsApiClient(OddsSource):
             USAGE_KEY,
             {"remaining": remaining, "used": used, "last_cost": last_cost, "as_of": as_of},
         )
+
+
+class KeptPrices(OddsSource):
+    """The prices already kept from The Odds API, read without a call to it.
+
+    It needs no API key and spends no credits, so a page can be opened on it freely. What
+    it cannot find in the cache it does not fetch: it raises `OddsNotKeptError`.
+    """
+
+    def __init__(self, cache: Cache, *, max_age: float = KEPT_MAX_AGE) -> None:
+        """Read from `cache`, taking answers up to `max_age` seconds old."""
+        self._cache = cache
+        self._max_age = max_age
+        # When each answer given out was fetched, so a caller can say how old they are.
+        self.fetched: list[datetime] = []
+
+    def events(self, sport: str = NFL) -> list[Event]:
+        data, fetched_at = self._get(f"{_sport_path(sport)}/events", {"dateFormat": "iso"})
+        return [_to_event(raw, fetched_at) for raw in _parse(_EVENTS, data, "events")]
+
+    def odds(self, sport: str, markets: Sequence[str], books: Sequence[str]) -> list[Event]:
+        data, fetched_at = self._get(f"{_sport_path(sport)}/odds", _price_params(markets, books))
+        return [_to_event(raw, fetched_at) for raw in _parse(_EVENTS, data, "odds")]
+
+    def event_odds(
+        self, sport: str, event_id: str, markets: Sequence[str], books: Sequence[str]
+    ) -> Event:
+        path = f"{_sport_path(sport)}/events/{quote(event_id, safe='')}/odds"
+        data, fetched_at = self._get(path, _price_params(markets, books))
+        return _to_event(_parse(_EVENT, data, "event odds"), fetched_at)
+
+    def usage(self) -> Usage | None:
+        return _usage_from_cache(self._cache.get(USAGE_KEY, USAGE_MAX_AGE))
+
+    def holds(
+        self, sport: str, markets: Sequence[str], books: Sequence[str], max_age: float
+    ) -> bool:
+        """Whether every game's prices are kept from the last `max_age` seconds.
+
+        With `ODDS_MAX_AGE` it says whether a client would reuse them, at no cost.
+        """
+        key = _cache_key(f"{_sport_path(sport)}/odds", _price_params(markets, books))
+        return _kept(self._cache, key, max_age) is not None
+
+    def _get(self, path: str, params: Mapping[str, str]) -> tuple[object, datetime]:
+        kept = _kept(self._cache, _cache_key(path, params), self._max_age)
+        if kept is None:
+            raise OddsNotKeptError("No prices have been read for this yet.")
+        self.fetched.append(kept[1])
+        return kept
+
+
+def _cache_key(path: str, params: Mapping[str, str]) -> str:
+    return f"{CACHE_PREFIX}{path}?{urlencode(sorted(params.items()))}"
+
+
+def _kept(cache: Cache, key: str, max_age: float) -> tuple[object, datetime] | None:
+    """A kept answer no older than `max_age` seconds, and when it was fetched."""
+    cached = cache.get(key, max_age)
+    if isinstance(cached, dict) and isinstance(cached.get("fetched_at"), int | float):
+        return cached.get("body"), _utc(cached["fetched_at"])
+    return None
 
 
 def _sport_path(sport: str) -> str:
