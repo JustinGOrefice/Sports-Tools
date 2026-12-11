@@ -9,6 +9,7 @@ from sports_tools.projections.baseline import Baseline
 from sports_tools.projections.models import Dataset, Game, GameLog, Schedule
 from sports_tools.projections.outlook import Projector
 from sports_tools.projections.scoring import score
+from sports_tools.projections.spread import SPREAD_SCALE
 from sports_tools.sleeper.models import ScoringSettings
 from tests.backtest.builders import season_dataset
 
@@ -78,6 +79,10 @@ def test_a_week_is_replayed_as_the_weekly_commands_would_have_projected_it() -> 
         expected = score(projection, SCORING, spreads)
         assert player.projected == pytest.approx(expected.mean)
         assert player.spread == pytest.approx(expected.sd)
+        # The replay grades against the spreads the weekly commands use, which hold the
+        # setting, so its best-fitting spread is measured against the applied one.
+        miss = spreads.typical_miss(player.position, expected.mean)
+        assert player.spread == pytest.approx(SPREAD_SCALE * miss)
         assert player.actual == pytest.approx(SCORING.points(log.stats))
         assert (player.team, player.opponent) == (log.team, log.opponent)
         assert player.position == dataset.positions[player.player_id]

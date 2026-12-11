@@ -7,7 +7,7 @@ import pytest
 from sports_tools.projections.base import PointsProjection, StatProjection
 from sports_tools.projections.baseline import BaselineConfig
 from sports_tools.projections.outlook import PlayerOutlook, Projector
-from sports_tools.projections.spread import DEFAULT_SPREAD
+from sports_tools.projections.spread import DEFAULT_SPREAD, SPREAD_SCALE
 from sports_tools.sleeper.models import League, Player, ScoringSettings
 from tests.fakes import league_json, players_json, standard_dataset
 
@@ -55,8 +55,9 @@ def test_the_spread_is_the_typical_miss_of_past_projections() -> None:
 
     # In each of weeks 4 to 14 the quarterback's projection missed by 0.02 points times the
     # week, the receiver's by 0.1 times the week, and the other five players' by nothing.
-    # The squares of those weeks add up to 1,001, over 77 projections.
-    expected = math.sqrt((0.02**2 + 0.1**2) * 1001 / 77)
+    # The squares of those weeks add up to 1,001, over 77 projections. Every spread is
+    # that typical miss, widened by the setting.
+    expected = SPREAD_SCALE * math.sqrt((0.02**2 + 0.1**2) * 1001 / 77)
     assert quarterback.spread == pytest.approx(expected)
     assert tight_end.spread == pytest.approx(expected)
 
@@ -110,7 +111,8 @@ def test_the_spread_is_measured_once_for_each_scoring() -> None:
     assert model.samples == 77
     # Catches never vary in the synthetic data, so those projections never miss.
     assert projector.spread_model(catches, 2026, WEEK).spread("WR", 6.0) == pytest.approx(0.0)
-    assert model.spread("WR", 6.0) == pytest.approx(math.sqrt(0.1**2 * 1001 / 77))
+    assert model.typical_miss("WR", 6.0) == pytest.approx(math.sqrt(0.1**2 * 1001 / 77))
+    assert model.spread("WR", 6.0) == pytest.approx(SPREAD_SCALE * model.typical_miss("WR", 6.0))
 
 
 def test_an_outlook_gives_its_points_projection() -> None:
@@ -143,7 +145,8 @@ def test_any_projection_source_can_stand_in_for_the_baseline() -> None:
 
     # 4 catches at a point each. The spread is measured on the same source's past weeks,
     # 4 to 14, which are too few projections to measure, so the default is used.
-    assert (receiver.points, receiver.spread, receiver.games) == (4.0, DEFAULT_SPREAD, 3)
+    assert (receiver.points, receiver.games) == (4.0, 3)
+    assert receiver.spread == pytest.approx(SPREAD_SCALE * DEFAULT_SPREAD)
     assert projector.spread_model(league.scoring, 2026, WEEK).samples == 11
     assert quarterback.projection is None
     # The week asked for gets every player's current team; the past weeks do not.

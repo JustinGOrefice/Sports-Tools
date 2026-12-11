@@ -4,7 +4,8 @@ A projection source is run against past weeks, using only what was known before 
 and its projected points are compared with what the players scored. The spread for a new projection
 is the typical miss for the same position and a similar projection size.
 
-This is version 1 of the confidence figures in ROADMAP.md. Phase 7 checks its calibration.
+This is version 1 of the confidence figures in ROADMAP.md. The Phase 7 backtest checks its
+calibration, and `SPREAD_SCALE` holds what that check found.
 """
 
 import bisect
@@ -29,6 +30,12 @@ DEFAULT_SPREAD = 6.0
 # The first week of a season to test against, so every projection has some games behind it.
 FIRST_TEST_WEEK = 4
 
+# How much wider every spread is than the typical miss it is measured from. The start/sit
+# calls of the 2025 and 2026 seasons fitted best with every spread 6% wider than the
+# typical miss: `sports-tools backtest`, run on 2026-12-10. That command reports the
+# setting that fits best, so a later run can update this figure.
+SPREAD_SCALE = 1.06
+
 
 @dataclass(frozen=True)
 class Sample:
@@ -44,9 +51,13 @@ def _typical_miss(misses: Sequence[float]) -> float:
 
 
 class SpreadModel:
-    """The typical miss (root mean square) by position and projection size."""
+    """The typical miss (root mean square) by position and projection size.
 
-    def __init__(self, samples: Iterable[Sample]) -> None:
+    A spread is that typical miss times `scale`, which is `SPREAD_SCALE` unless given.
+    """
+
+    def __init__(self, samples: Iterable[Sample], scale: float = SPREAD_SCALE) -> None:
+        self.scale = scale
         by_group: dict[tuple[str, int], list[float]] = defaultdict(list)
         by_position: dict[str, list[float]] = defaultdict(list)
         everything: list[float] = []
@@ -75,7 +86,11 @@ class SpreadModel:
         return bisect.bisect_right(BUCKET_EDGES, projected)
 
     def spread(self, position: str, projected: float) -> float:
-        """One standard deviation around a projection, in fantasy points.
+        """One standard deviation around a projection, in fantasy points."""
+        return self.scale * self.typical_miss(position, projected)
+
+    def typical_miss(self, position: str, projected: float) -> float:
+        """How far projections like this one have missed, before `scale` widens it.
 
         A size group with too little history borrows from the nearest group of the same
         position that has enough, then from the whole position, then from every position.

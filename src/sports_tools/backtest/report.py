@@ -27,6 +27,7 @@ from sports_tools.backtest.scores import (
 )
 from sports_tools.lineup.report import CSS
 from sports_tools.projections.nflverse import ATTRIBUTION
+from sports_tools.projections.spread import SPREAD_SCALE
 from sports_tools.sleeper.models import RosterSlots
 
 TITLE = "Backtest of the projections and the start/sit confidence"
@@ -62,6 +63,8 @@ class Setup:
     first_week: int = 1
     # The smallest projection counted in the accuracy table.
     min_points: float = 0.0
+    # How much wider the spreads the replay used are than the typical miss.
+    applied_scale: float = SPREAD_SCALE
 
 
 @dataclass(frozen=True)
@@ -136,6 +139,8 @@ def setup_lines(report: BacktestReport) -> list[str]:
         f"Scoring: {setup.scoring}.",
         f"Made-up leagues: {setup.leagues:,} a week, each of {setup.teams:,} teams starting "
         f"{slots} with a bench of {setup.slots.bench} (seed {setup.seed}).",
+        f"Spreads: the typical past miss times {setup.applied_scale:.2f}, the setting the "
+        "weekly commands use (SPREAD_SCALE).",
     ]
 
 
@@ -154,8 +159,12 @@ def headline(overall: Band) -> str:
     return f"{start}, {endings[overall.verdict]}"
 
 
-def spread_line(scale: float) -> str:
-    """What the best-fitting spread says about the spreads the calls used."""
+def spread_line(scale: float, applied: float = SPREAD_SCALE) -> str:
+    """What the best-fitting spread says about the spreads the calls used.
+
+    `scale` is measured against the spreads as used, which already hold the `applied`
+    setting, so the setting that would have fitted best is the two multiplied.
+    """
     if abs(scale - 1.0) <= ABOUT_RIGHT:
         verdict = "so the spreads are about the right size for these calls"
     elif scale > 1.0:
@@ -164,7 +173,11 @@ def spread_line(scale: float) -> str:
         verdict = (
             f"so the calls would have fitted best with every spread {1.0 - scale:.0%} narrower"
         )
-    return f"Best-fitting spread: {scale:.2f} times the spreads used, {verdict}."
+    return (
+        f"Best-fitting spread: {scale:.2f} times the spreads used, {verdict}. "
+        f"The spreads used already hold the setting of {applied:.2f}, so the setting that "
+        f"fits these calls best is {scale * applied:.2f}."
+    )
 
 
 def score_lines(report: BacktestReport) -> list[str]:
@@ -185,7 +198,7 @@ def score_lines(report: BacktestReport) -> list[str]:
             f"{report.calibration_gap * 100:.1f} points."
         )
     if report.spread_scale is not None:
-        lines.append(spread_line(report.spread_scale))
+        lines.append(spread_line(report.spread_scale, report.setup.applied_scale))
     for title, band in (
         ("Two players in the same game", report.same_game),
         ("Two players in different games", report.other_games),
