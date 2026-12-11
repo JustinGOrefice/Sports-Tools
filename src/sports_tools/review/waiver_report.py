@@ -36,7 +36,9 @@ NOTES = (
     "another did, and what he scored since.",
     "Team defences and individual defenders have no statistics here, so they count only in "
     "the lineup.",
-    "Weeks started counts the weeks he was in the lineup out of the weeks he was on the active roster, as Sleeper lists it for each week. That list leaves out the reserve and taxi lists, so a week a player spent on IR counts as a week he was not on the roster, and his points that week, if any, as scored elsewhere.",
+    "Weeks started counts the weeks he was in the lineup out of the weeks he was on the "
+    "active roster, as Sleeper lists it for each week. That list leaves out the reserve and "
+    "taxi lists, so a week a player spent on IR counts as a week he was not on the roster.",
     "Sleeper's transactions are read week by week, from week 1 to the last finished week.",
 )
 
