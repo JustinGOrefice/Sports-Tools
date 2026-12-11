@@ -126,6 +126,35 @@ def test_the_options_are_bench_players_who_fit_and_can_still_play() -> None:
     assert [option.name for option in quarterback.options] == ["Passer"]
 
 
+def test_a_bench_that_fits_the_slot_but_cannot_play_is_told_from_one_with_nobody() -> None:
+    lineup = team_lineup(
+        [("RB", None), ("TE", None), ("K", None)],
+        bench=[
+            player("Ruled", "RB", 5.0, injury_status="Out"),
+            player("Resting", "RB", 5.0, team="SEA"),
+            player("Started", "TE", 5.0, team="GB"),
+        ],
+    )
+    after_early = GameWeek(SCHEDULE, 2026, 15, EARLY)
+
+    back, end, kicker = find_alerts(lineup, after_early)
+    assert (back.options, back.fitting) == ((), 2)
+    assert (end.options, end.fitting) == ((), 1)
+    assert (kicker.options, kicker.fitting) == ((), 0)
+    report = render_text(
+        AlertReport(after_early, [TeamAlerts(entry(lineup), (back, kicker))], None)
+    )
+    assert (
+        "  RB          Nobody starts here.\n"
+        "              Nobody on your bench who fits this slot can play: each is on a bye, in "
+        "a game that has kicked off, or ruled out by injury. `sports-tools waivers` ranks the "
+        "free agents.\n"
+        "  K           Nobody starts here.\n"
+        "              Nobody on your bench fits this slot. `sports-tools waivers` ranks the "
+        "free agents.\n"
+    ) in report
+
+
 def league(**settings: object) -> League:
     data = league_json()
     return League.model_validate(data | {"settings": data["settings"] | settings})
@@ -232,8 +261,8 @@ def test_the_report_lists_each_alert_with_who_could_take_the_slot() -> None:
         "His game kicks off Sun Dec 20, 6:00 PM UTC.\n"
         "              If he sits, you could start: Other (WR, DAL).\n"
         "  TE          Nobody starts here.\n"
-        "              Nobody on your bench who fits this slot has a game still to come. "
-        "`sports-tools waivers` ranks the free agents.\n"
+        "              Nobody on your bench fits this slot. `sports-tools waivers` ranks the "
+        "free agents.\n"
         "\n"
         "Second League (2026): Second Squad\n"
         "  Nothing to fix: every starter whose game is still to come has a game and no injury "

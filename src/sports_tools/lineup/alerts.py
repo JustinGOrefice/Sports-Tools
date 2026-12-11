@@ -43,9 +43,11 @@ LOCKED = "Every game this week has kicked off, so the lineup is locked."
 NOTHING_TO_FIX = (
     "Nothing to fix: every starter whose game is still to come has a game and no injury listed."
 )
-NOBODY = (
-    "Nobody on your bench who fits this slot has a game still to come. "
-    "`sports-tools waivers` ranks the free agents."
+FREE_AGENTS = "`sports-tools waivers` ranks the free agents."
+NOBODY_FITS = f"Nobody on your bench fits this slot. {FREE_AGENTS}"
+NOBODY_CAN_PLAY = (
+    "Nobody on your bench who fits this slot can play: each is on a bye, in a game that "
+    f"has kicked off, or ruled out by injury. {FREE_AGENTS}"
 )
 WHICH_ONE = "`sports-tools start-sit` says which bench player to start, from the projections."
 
@@ -70,6 +72,9 @@ class Alert:
     message: str
     # The bench players who could take the slot, in the order Sleeper lists the bench.
     options: tuple[LineupPlayer, ...]
+    # How many bench players have a position that fits the slot, whether or not they can
+    # play. With no options, it tells a bench that cannot help from one that has nobody.
+    fitting: int = 0
 
     @property
     def certain(self) -> bool:
@@ -157,12 +162,9 @@ def find_alerts(lineup: TeamLineup, context: GameWeek) -> tuple[Alert, ...]:
             continue
         problem, message = found
         eligible = RosterSlots.eligible_positions(item.slot)
-        options = tuple(
-            player
-            for player in lineup.bench
-            if player.position in eligible and context.can_start(player)
-        )
-        alerts.append(Alert(item.slot, item.player, problem, message, options))
+        fitting = [player for player in lineup.bench if player.position in eligible]
+        options = tuple(player for player in fitting if context.can_start(player))
+        alerts.append(Alert(item.slot, item.player, problem, message, options, len(fitting)))
     return tuple(alerts)
 
 
@@ -218,7 +220,7 @@ def _text_alert(alert: Alert) -> list[str]:
     indent = " " * (2 + SLOT_WIDTH)
     lines = [f"  {alert.slot:<{SLOT_WIDTH}}{alert.message}"]
     if not alert.options:
-        lines.append(f"{indent}{NOBODY}")
+        lines.append(f"{indent}{NOBODY_CAN_PLAY if alert.fitting else NOBODY_FITS}")
         return lines
     lead = "If he sits, you could start" if not alert.certain else "You could start"
     lines.append(f"{indent}{lead}: {', '.join(describe(player) for player in alert.options)}.")
