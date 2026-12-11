@@ -113,7 +113,7 @@ Sizes are rough, for part-time work: S is a few days, M is one to two weeks, L i
 | 1 | Sleeper connection | S | One command lists every league and current lineup for a username | [#3](https://github.com/JustinGOrefice/Sports-Tools/issues/3) | Done |
 | 2 | Start/sit engine | M | A weekly report per league gives the recommended lineup with a confidence for each call | [#4](https://github.com/JustinGOrefice/Sports-Tools/issues/4) | In progress |
 | 3 | Waiver wire | S | Each league gets ranked pickups with a drop for each, or "no move this week" | [#5](https://github.com/JustinGOrefice/Sports-Tools/issues/5) | In progress |
-| 4 | Web app | L | The same reports are usable from a phone browser and install to the home screen | [#6](https://github.com/JustinGOrefice/Sports-Tools/issues/6) | |
+| 4 | Web app | L | The same reports are usable from a phone browser and install to the home screen | [#6](https://github.com/JustinGOrefice/Sports-Tools/issues/6) | In progress |
 | 5 | Odds and promotion maximizer | M | Each active promotion gets a recommended play and its expected value in dollars | [#7](https://github.com/JustinGOrefice/Sports-Tools/issues/7) | In progress |
 | 6 | Smart bets and tracking | M | A list of bets priced better than fair value, with stakes, and a log that scores past bets | [#8](https://github.com/JustinGOrefice/Sports-Tools/issues/8) |In progress |
 | 7 | Model quality | L | Confidence figures are calibrated against past seasons and the results are published in the app | [#9](https://github.com/JustinGOrefice/Sports-Tools/issues/9) |In progress |
@@ -319,6 +319,34 @@ Still to do: run it against the owner's leagues.
 - Hosting starts on a free tier. Scheduled jobs can run from GitHub Actions until alerts need
   an always-on service.
 - Adding `web/` means adding JavaScript jobs to CI and an npm entry to Dependabot.
+
+Built so far, on 2026-12-11, in `src/sports_tools/api/` and `web/`, with `scripts/serve.sh`
+to build and run it:
+
+- The service answers the dashboard, one league's lineup and one league's waivers as JSON
+  under `/api`. It calls the same functions as `start-sit` and `waivers`, which moved to
+  `weekly.py` so the two share them, and it takes the reports' wording and notes from the
+  engine, so the pages and the command line cannot drift apart.
+- The front end has the all-leagues dashboard, the league page with its lineup and waivers,
+  and a read-only settings page. It is a PWA in form: a manifest, icons drawn for this
+  project and a service worker that keeps the pages but never an answer from `/api`.
+- It runs on the owner's computer only. The service has no login, so it listens on
+  `127.0.0.1` unless told otherwise, refuses requests for any other host name, and warns
+  when it is opened to a network. The pages load nothing from outside the service.
+- The service only reads Sleeper and nflverse. It stores nothing of its own yet, so there
+  is no database.
+- CI lints, type-checks, tests, builds and audits the web app inside the two jobs the
+  ruleset already requires, and Dependabot watches `web/package-lock.json`.
+
+Left out so far: hosting, the login and a deployed copy, which wait for the owner's choice
+of host; installing to a phone's home screen, which needs https and so the hosted copy;
+SQLite, until there is something to store; settings that can be changed in the app; a
+week picker, though the service takes `?week=`; the promotions, smart bets, bet log and
+backtest screens; and scheduled jobs, the weekly digest and the pre-kickoff alert.
+
+Still to do: look at it in a browser and on a phone, and run it against the owner's
+leagues. It has only been tested against made-up leagues, by its own tests and by
+requests to the running service.
 
 ### Phase 5: Odds and promotion maximizer
 

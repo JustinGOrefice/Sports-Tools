@@ -1,0 +1,237 @@
+/* The colours and the cards match the HTML report in src/sports_tools/lineup/report.py. */
+:root {
+  color-scheme: light dark;
+  --line: #d0d7de;
+  --soft: #57606a;
+  --new: #1a7f37;
+  --flip: #9a6700;
+  --card: #f6f8fa;
+  --error: #cf222e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --line: #30363d;
+    --soft: #8b949e;
+    --new: #3fb950;
+    --flip: #d29922;
+    --card: #161b22;
+    --error: #f85149;
+  }
+}
+
+body {
+  font:
+    16px/1.45 system-ui,
+    sans-serif;
+  margin: 0;
+}
+
+.bar,
+main {
+  box-sizing: border-box;
+  margin: 0 auto;
+  max-width: 44rem;
+  padding: 0 1rem;
+}
+
+.bar {
+  align-items: center;
+  border-bottom: 2px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  justify-content: space-between;
+  padding-bottom: 0.6rem;
+  padding-top: max(0.6rem, env(safe-area-inset-top));
+}
+
+.brand {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+nav {
+  display: flex;
+  gap: 1rem;
+}
+
+nav a {
+  color: var(--soft);
+  padding: 0.25rem 0;
+  text-decoration: none;
+}
+
+nav a[aria-current="page"] {
+  border-bottom: 2px solid var(--new);
+  color: inherit;
+  font-weight: 600;
+}
+
+.tabs {
+  border-bottom: 1px solid var(--line);
+  margin: 0.75rem 0 0;
+}
+
+main {
+  padding-bottom: max(2rem, env(safe-area-inset-bottom));
+}
+
+.heading {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  justify-content: space-between;
+  margin-top: 1rem;
+}
+
+h1 {
+  font-size: 1.5rem;
+  margin: 1rem 0 0;
+}
+
+.heading h1 {
+  margin: 0;
+}
+
+h2 {
+  font-size: 1rem;
+  margin: 1.25rem 0 0.5rem;
+}
+
+p {
+  margin: 0.25rem 0;
+}
+
+ul {
+  margin: 0.25rem 0;
+  padding-left: 1.25rem;
+}
+
+button {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.75rem;
+}
+
+button:disabled {
+  color: var(--soft);
+  cursor: progress;
+}
+
+.soft,
+.reasons {
+  color: var(--soft);
+  font-size: 0.9rem;
+}
+
+.error {
+  border-left: 4px solid var(--error);
+  margin-top: 1rem;
+  padding-left: 0.75rem;
+}
+
+.cards {
+  list-style: none;
+  padding: 0;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin: 0.5rem 0;
+  padding: 0.6rem 0.8rem;
+}
+
+.card.changed {
+  border-left: 4px solid var(--new);
+}
+
+.top {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+
+.slot {
+  font-size: 0.85rem;
+  font-weight: 600;
+  min-width: 5.5rem;
+}
+
+.name {
+  flex: 1 1 12rem;
+  font-weight: 600;
+}
+
+.name .soft {
+  font-weight: 400;
+}
+
+.figures {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tag {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 400;
+  margin-right: 0.25rem;
+  padding: 0 0.45rem;
+  white-space: nowrap;
+}
+
+.tag.new {
+  border-color: var(--new);
+  color: var(--new);
+}
+
+.tag.flip {
+  border-color: var(--flip);
+  color: var(--flip);
+}
+
+.league {
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  text-decoration: none;
+}
+
+.tags {
+  margin-top: 0.25rem;
+}
+
+dl {
+  display: grid;
+  gap: 0.25rem 1rem;
+  grid-template-columns: max-content 1fr;
+  margin: 1rem 0;
+}
+
+dt {
+  color: var(--soft);
+}
+
+dd {
+  margin: 0;
+}
+
+footer {
+  border-top: 2px solid var(--line);
+  margin-top: 2rem;
+  padding-top: 1rem;
+}

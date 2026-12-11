@@ -6,7 +6,8 @@ So far it reads your Sleeper leagues, projects each of your players' points unde
 league's scoring, recommends who to start, with a confidence for each call, and ranks the
 free agents worth picking up, with a drop for each. It also values the sportsbook promotions
 you enter and picks the best play for each, and keeps a log of your bets with their return
-and closing-line value. The rest of the betting tools are still to come.
+and closing-line value. A first web app shows the lineup and waiver calls in a browser on
+your own computer. The rest of the betting tools are still to come.
 [ROADMAP.md](ROADMAP.md) has the plan, the
 phases and the legal and compliance rules that all work here follows.
 
@@ -28,6 +29,7 @@ uv run sports-tools promos        # the best play for each sportsbook promotion 
 uv run sports-tools smart-bets    # the prices at your books that beat the fair price
 uv run sports-tools bets report   # the return and closing-line value of the bets you log
 uv run sports-tools backtest      # how the projections and the confidence figures did on past weeks
+scripts/serve.sh                  # the web app at http://127.0.0.1:8000 (needs Node.js)
 ```
 
 `--league <id or part of the name>` shows one league, `--season 2025` looks at another
@@ -453,6 +455,69 @@ month, and set `ODDS_API_KEY` in `.env`. The key is sent in a request header, so
 appears in a URL, the cache, a log or an error message. The tool only ever reads prices.
 It never logs in to a sportsbook, and every bet is placed by you, by hand.
 
+## Web app
+
+`scripts/serve.sh` builds the web app and starts the service behind it. Open
+<http://127.0.0.1:8000> in a browser on the same computer. Under WSL, a browser on Windows
+usually reaches it at <http://localhost:8000>.
+
+```bash
+scripts/serve.sh              # build, then serve at http://127.0.0.1:8000
+scripts/serve.sh --port 9000  # another port; every option of `sports-tools serve` works
+```
+
+It needs [Node.js](https://nodejs.org/) 22.22 or newer (24.15 or newer on Node 24), with
+npm, as well as uv. The first run installs the web app's packages into `web/node_modules`,
+and later runs install them again only when `web/package-lock.json` has changed.
+
+This is the first part of the web app, and it shows what `start-sit` and `waivers` print:
+
+- **Dashboard.** Every league for `SLEEPER_USERNAME`, with your team, its record, the
+  lineup's summary line, how many changes it asks for and how many calls are coin flips.
+- **League page.** The recommended lineup with a confidence for each call and the reasons
+  behind it, the bench with the chance each player outscores a starter, and the waiver
+  targets with a drop and a bid for each.
+- **Settings.** Which Sleeper username the service reads, whether an Odds API key is set
+  (never the key itself), the version and the data credits. It is read-only: settings
+  still live in `.env`.
+
+"Refresh from Sleeper" on a page asks Sleeper again instead of using the cached answers.
+The first page after the service starts takes longer, because it loads past results and
+measures the spread of past projections.
+
+The service only reads. It cannot change a lineup or make a waiver claim, and the pages
+load nothing from outside the service: no fonts, scripts or logos.
+
+**It has no login, so it listens on this computer only.** `--host 0.0.0.0` would let a
+phone on the same network open it, and would let everyone else on that network read your
+leagues too. The service prints a warning when asked to do that. A login and a hosted
+copy are still to come, and so is installing it to a phone's home screen: the app ships a
+manifest and a service worker, but a browser installs an app only from `localhost` or an
+https address.
+
+The service is a [FastAPI](https://fastapi.tiangolo.com/) app in `src/sports_tools/api/`,
+and `uv run sports-tools serve` runs it without building anything. Its answers are JSON
+under `/api`, described at `/api/openapi.json`:
+
+| Path | What it answers |
+|------|-----------------|
+| `/api/health` | That the service is up, and its version |
+| `/api/settings` | The settings page |
+| `/api/overview` | The dashboard |
+| `/api/leagues/{league_id}/lineup` | One league's recommended lineup |
+| `/api/leagues/{league_id}/waivers` | One league's waiver targets |
+
+The last three take `?week=15` for another week and `?refresh=true` to skip the cache.
+
+The front end is React and TypeScript in `web/`, built by Vite. To work on it, run the
+service and Vite's dev server side by side. The dev server reloads on each change and
+passes `/api` to the service:
+
+```bash
+uv run sports-tools serve      # the service, on port 8000
+npm --prefix web run dev       # the pages, at the address it prints
+```
+
 ## Development
 
 ```bash
@@ -463,10 +528,17 @@ uv run ruff check --fix && uv run ruff format
 uv run mypy
 uv run pytest                 # fails below 80% coverage
 uv run pytest -m integration --no-cov   # the tests that call Sleeper, nflverse and The Odds API
+
+npm --prefix web ci           # once, and after web/package-lock.json changes
+npm --prefix web run lint     # eslint, with typescript-eslint's strict rules
+npm --prefix web run typecheck
+npm --prefix web test         # vitest
+npm --prefix web run build    # type check, then write web/dist
 ```
 
 Tests run against synthetic data in Sleeper's, nflverse's and The Odds API's formats. Real
-league data and provider responses are never committed. The integration tests are skipped
+league data and provider responses are never committed. The web app's tests run against a
+made-up league too, and never reach the service. The integration tests are skipped
 unless asked for. The ones for The Odds API are also skipped without `ODDS_API_KEY`, and
 one of them costs one credit.
 
@@ -497,6 +569,9 @@ src/sports_tools/   the package
   smart_bets/       the prices that beat the fair price, their stakes and the list
   bets/             the bet log, closing-line value, bankroll rules and the year-end summary
   backtest/         past weeks replayed to grade the projections and the confidence figures
+  api/              the FastAPI service behind the web app, and the `serve` command
+  weekly.py         one week's lineup and waiver work, shared by the CLI and the service
+web/                the web app: React and TypeScript, built by Vite
 tests/              pytest tests
 scripts/            maintenance scripts
 .github/            CI workflows, Dependabot, issue and PR templates, rulesets

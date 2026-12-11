@@ -1,0 +1,289 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import { App } from "./App";
+import { lineupPage, noMovePage, overview, settings, waiversPage } from "./fixtures";
+import { links } from "./router";
+
+const LEAGUE = "800000000000000001";
+
+/** Answer each address the app asks for from a table, and record what was asked. */
+function serve(answers: Record<string, unknown>): string[] {
+  const asked: string[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+    const address = typeof input === "string" ? input : "";
+    asked.push(address);
+    const body = answers[address];
+    if (body === undefined) {
+      return Promise.resolve(new Response(JSON.stringify({ detail: "Not found" }), { status: 404 }));
+    }
+    return Promise.resolve(new Response(JSON.stringify(body)));
+  });
+  return asked;
+}
+
+function open(hash: string) {
+  window.location.hash = hash;
+  return render(<App />);
+}
+
+function follow(hash: string) {
+  act(() => {
+    window.location.hash = hash;
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+}
+
+describe("the dashboard", () => {
+  it("lists every league with a line on its lineup", async () => {
+    serve({ "/api/overview": overview });
+
+    open("");
+
+    expect(screen.getByRole("status").textContent).toContain("Loading");
+    const league = await screen.findByRole("link", { name: /Synthetic League/ });
+    expect(league.getAttribute("href")).toBe(`#/leagues/${LEAGUE}`);
+    expect(league.textContent).toContain("Synthetic Squad · 8-5-1");
+    expect(league.textContent).toContain("Projected points: 61.0 now, 66.6 with these changes (+5.6).");
+    expect(league.textContent).toContain("1 change to make");
+    expect(league.textContent).toContain("2 coin flips");
+    expect(screen.getByText("Test Manager · week 15 of 2026")).toBeTruthy();
+    const other = screen.getByRole("link", { name: /Commissioner Only/ });
+    expect(other.textContent).toContain("You have no team in this league.");
+    expect(other.textContent).not.toContain("Lineup set");
+    expect(screen.getByRole("link", { name: "Leagues" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("says when a lineup needs nothing and when a team has no players", async () => {
+    const [team] = overview.teams;
+    if (team === undefined) throw new Error("the fixture has a team");
+    serve({
+      "/api/overview": {
+        ...overview,
+        teams: [
+          { ...team, summary: "Projected points: 66.6. No changes to make.", changes: 0, coin_flips: 0 },
+          {
+            ...team,
+            league: { ...team.league, league_id: "8003", name: "Empty League", record: null },
+            summary: null,
+          },
+        ],
+      },
+    });
+
+    open("#/");
+
+    const league = await screen.findByRole("link", { name: /Synthetic League/ });
+    expect(league.textContent).toContain("Lineup set");
+    expect(league.textContent).not.toContain("coin flip");
+    const empty = screen.getByRole("link", { name: /Empty League/ });
+    expect(empty.textContent).toContain("This team has no players.");
+    expect(empty.textContent).toContain("Synthetic Squad");
+  });
+
+  it("says when there are no leagues", async () => {
+    serve({ "/api/overview": { ...overview, teams: [] } });
+
+    open("");
+
+    expect(await screen.findByText("You have no NFL leagues on Sleeper this season.")).toBeTruthy();
+  });
+
+  it("shows the service's own words when it cannot answer", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ detail: "No Sleeper username is set." }), { status: 503 }),
+    );
+
+    open("");
+
+    expect((await screen.findByRole("alert")).textContent).toBe("No Sleeper username is set.");
+  });
+
+  it("reads Sleeper again on a refresh, and keeps the page until the answer comes", async () => {
+    const asked = serve({
+      "/api/overview": overview,
+      "/api/overview?refresh=true": { ...overview, week: 16 },
+    });
+    open("");
+    await screen.findByText("Test Manager · week 15 of 2026");
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh from Sleeper" }));
+
+    const button = screen.getByRole("button", { name: "Reading Sleeper…" });
+    expect(button).toHaveProperty("disabled", true);
+    expect(screen.getByText("Test Manager · week 15 of 2026")).toBeTruthy();
+    expect(await screen.findByText("Test Manager · week 16 of 2026")).toBeTruthy();
+    expect(asked).toEqual(["/api/overview", "/api/overview?refresh=true"]);
+    expect(screen.getByRole("button", { name: "Refresh from Sleeper" })).toHaveProperty(
+      "disabled",
+      false,
+    );
+  });
+
+  it("shows why a refresh failed", async () => {
+    serve({ "/api/overview": overview });
+    open("");
+    await screen.findByText("Test Manager · week 15 of 2026");
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh from Sleeper" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe("Not found");
+  });
+});
+
+describe("a league's lineup", () => {
+  it("shows each call with its confidence, its tags and its reasons", async () => {
+    const asked = serve({ [`/api/leagues/${LEAGUE}/lineup`]: lineupPage });
+
+    open(links.lineup(LEAGUE));
+
+    expect(await screen.findByRole("heading", { name: "Synthetic League" })).toBeTruthy();
+    expect(asked).toEqual([`/api/leagues/${LEAGUE}/lineup`]);
+    expect(screen.getByText("Synthetic Squad · 8-5-1 · week 15")).toBeTruthy();
+    expect(screen.getByText(/^Start Flex Option .* at FLEX/)).toBeTruthy();
+    expect(screen.getByText(/Make these in Sleeper/)).toBeTruthy();
+
+    const lineup = screen.getByRole("heading", { name: "Recommended lineup" }).parentElement;
+    if (lineup === null) throw new Error("the lineup has a section");
+    const [quarterback, flex, early, kicker] = within(lineup)
+      .getAllByRole("listitem")
+      .filter((item) => item.className.startsWith("card"));
+    expect(quarterback?.textContent).toContain("QBQuinn Backer QB · KC · vs DAL");
+    expect(quarterback?.textContent).toContain("12.3 ± 5.7 · 83%");
+    expect(quarterback?.textContent).toContain("2.7 more than Tad Ender");
+    expect(quarterback?.className).toBe("card");
+    expect(flex?.className).toBe("card changed");
+    expect(flex?.textContent).toContain("Questionable");
+    expect(flex?.textContent).toContain("New");
+    expect(flex?.textContent).toContain("Coin flip");
+    expect(flex?.textContent).toContain("52%");
+    expect(early?.textContent).toContain("locked");
+    expect(early?.textContent).not.toContain("±");
+    expect(kicker?.textContent).toContain("Nobody available");
+  });
+
+  it("shows the bench and why each player sits", async () => {
+    serve({ [`/api/leagues/${LEAGUE}/lineup`]: lineupPage });
+
+    open(links.lineup(LEAGUE));
+
+    const heading = await screen.findByRole("heading", { name: "Bench" });
+    const section = heading.parentElement;
+    if (section === null) throw new Error("the bench has a section");
+    expect(section.textContent).toContain("48% to outscore Flex Option, a coin flip.");
+    expect(section.textContent).toContain("Idle Runner RB · SEA · bye");
+    expect(section.textContent).toContain("On a bye.");
+    expect(screen.getByText(/nflverse \(CC BY 4.0\)/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Lineup" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("says when the user has no team, and when the team has no players", async () => {
+    const league = { ...lineupPage.league, team_name: null, record: null };
+    serve({
+      "/api/leagues/a/lineup": { ...lineupPage, league, lineup: null },
+      "/api/leagues/b/lineup": { ...lineupPage, lineup: null },
+    });
+
+    open(links.lineup("a"));
+    expect(await screen.findByText("You have no team in this league.")).toBeTruthy();
+    expect(screen.queryByText("This team has no players.")).toBeNull();
+
+    follow(links.lineup("b"));
+    expect(await screen.findByText("This team has no players.")).toBeTruthy();
+    expect(screen.queryByText("You have no team in this league.")).toBeNull();
+  });
+
+  it("says when the league cannot be found", async () => {
+    serve({});
+
+    open(links.lineup("123"));
+
+    expect((await screen.findByRole("alert")).textContent).toBe("Not found");
+  });
+});
+
+describe("a league's waivers", () => {
+  it("ranks the targets, names each drop and credits Sleeper", async () => {
+    const asked = serve({
+      [`/api/leagues/${LEAGUE}/lineup`]: lineupPage,
+      [`/api/leagues/${LEAGUE}/waivers`]: waiversPage,
+    });
+    open(links.lineup(LEAGUE));
+    await screen.findByRole("heading", { name: "Synthetic League" });
+
+    follow(links.waivers(LEAGUE));
+
+    expect(await screen.findByRole("heading", { name: "Waiver targets for weeks 15 to 17" })).toBeTruthy();
+    expect(asked).toEqual([`/api/leagues/${LEAGUE}/lineup`, `/api/leagues/${LEAGUE}/waivers`]);
+    const first = screen.getByText("Add 1").closest("li");
+    expect(first?.textContent).toContain("Wire Wonder WR · DET · vs GB");
+    expect(first?.textContent).toContain("+15.0 points · >99%");
+    expect(first?.textContent).toContain("Drop Tad Ender (TE, DET).");
+    expect(first?.textContent).toContain("Suggested bid: $25 of the $63 you have left.");
+    expect(first?.textContent).not.toContain("Trending");
+    const second = screen.getByText("Add 2").closest("li");
+    expect(second?.textContent).toContain("Trending");
+    expect(second?.textContent).not.toContain("Drop ");
+    expect(screen.getByText("This is a keeper or dynasty league.")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Most added on Sleeper and free in this league" })).toBeTruthy();
+    expect(screen.getByText("700 adds in the last 24 hours. He has no projection.")).toBeTruthy();
+    expect(screen.getByText("Trending adds: Sleeper.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Waivers" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("says when no move is worth making", async () => {
+    serve({ [`/api/leagues/${LEAGUE}/waivers`]: noMovePage });
+
+    open(links.waivers(LEAGUE));
+
+    expect(
+      await screen.findByText("No move this week: nobody available clearly beats your bench."),
+    ).toBeTruthy();
+    expect(screen.queryByText("Add 1")).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Most added/ })).toBeNull();
+  });
+
+  it("says when the user has no team", async () => {
+    const league = { ...waiversPage.league, team_name: null, record: null };
+    serve({ [`/api/leagues/${LEAGUE}/waivers`]: { ...waiversPage, league, waivers: null } });
+
+    open(links.waivers(LEAGUE));
+
+    expect(await screen.findByText("You have no team in this league.")).toBeTruthy();
+    expect(screen.getByText("Trending adds: Sleeper.")).toBeTruthy();
+  });
+});
+
+describe("the settings page", () => {
+  it("shows what the service was started with, and never a key", async () => {
+    serve({ "/api/settings": settings });
+
+    open(links.settings);
+
+    expect(await screen.findByText("test_manager")).toBeTruthy();
+    expect(screen.getByText("Not set")).toBeTruthy();
+    expect(screen.getByText("0.1.0")).toBeTruthy();
+    expect(screen.getByText("Leagues, rosters and trending adds: Sleeper.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("says when the username is missing and the key is set", async () => {
+    serve({ "/api/settings": { ...settings, sleeper_username: null, odds_api_key_set: true } });
+
+    open(links.settings);
+
+    expect(await screen.findByText("Set")).toBeTruthy();
+    expect(screen.getByText("Not set")).toBeTruthy();
+  });
+});
+
+describe("an address the app does not know", () => {
+  it("offers the way back", () => {
+    serve({});
+
+    open("#/bets");
+
+    expect(screen.getByRole("heading", { name: "Page not found" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Back to your leagues" }).getAttribute("href")).toBe("#/");
+  });
+});
