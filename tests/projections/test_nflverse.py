@@ -10,7 +10,9 @@ import pytest
 
 from sports_tools.projections.models import Dataset
 from sports_tools.projections.nflverse import (
+    PLAYER_COLUMNS,
     SCHEDULE_COLUMNS,
+    SNAP_COLUMNS,
     STAT_FRAME_COLUMNS,
     NflverseError,
     build_dataset,
@@ -20,6 +22,7 @@ from sports_tools.projections.nflverse import (
     kickoff,
     load_dataset,
     player_ids,
+    snap_shares,
     stat_line,
 )
 from sports_tools.sleeper.cache import MemoryCache
@@ -31,6 +34,24 @@ ID_ROWS = [
     {"gsis_id": "00-0000002", "sleeper_id": 102},
     {"gsis_id": "00-0000003", "sleeper_id": 103},
 ]
+# nflverse's player table, which links the id in its snap counts to the id in its statistics.
+PLAYER_ROWS = [
+    {"gsis_id": "00-0000001", "pfr_id": "QuarQu00"},
+    {"gsis_id": "00-0000002", "pfr_id": "RunnRu00"},
+    {"gsis_id": "00-0000003", "pfr_id": None},
+    {"gsis_id": None, "pfr_id": "GhosGh00"},
+]
+
+
+def snap_row(pfr_id: str | None, week: int, share: Any, **fields: Any) -> dict[str, Any]:
+    row = {
+        "season": 2026,
+        "week": week,
+        "game_type": "REG",
+        "pfr_player_id": pfr_id,
+        "offense_pct": share,
+    }
+    return row | fields
 
 
 def stat_row(player_id: str, position: str, week: int, **fields: Any) -> dict[str, Any]:
@@ -132,6 +153,28 @@ def test_player_ids_keeps_only_rows_with_both_ids() -> None:
     assert player_ids(rows) == {"00-0000001": "101"}
 
 
+def test_snap_shares_are_keyed_by_nflverse_id_season_and_week() -> None:
+    rows = [
+        snap_row("QuarQu00", 1, 1.0),
+        snap_row("RunnRu00", 1, 0.62),
+        snap_row("RunnRu00", 2, 0),
+        # Left out: a playoff game, players the player table does not link, a share that
+        # is not a fraction and a row without an id.
+        snap_row("QuarQu00", 19, 1.0, game_type="WC"),
+        snap_row("NobodNo00", 1, 0.5),
+        snap_row("GhosGh00", 1, 0.5),
+        snap_row("QuarQu00", 3, 64.0),
+        snap_row("QuarQu00", 4, None),
+        snap_row(None, 1, 0.5),
+    ]
+
+    assert snap_shares(rows, PLAYER_ROWS) == {
+        ("00-0000001", 2026, 1): 1.0,
+        ("00-0000002", 2026, 1): 0.62,
+        ("00-0000002", 2026, 2): 0.0,
+    }
+
+
 def test_kickoff_is_in_us_eastern_time() -> None:
     winter = kickoff({"gameday": "2026-12-13", "gametime": "13:00"})
     summer = kickoff({"gameday": "2026-09-13", "gametime": "20:20"})
@@ -183,6 +226,19 @@ def test_build_dataset_keys_game_logs_by_sleeper_id() -> None:
     assert dataset.unmatched == 0
 
 
+def test_build_dataset_gives_each_game_its_snap_share() -> None:
+    stat_rows = [
+        stat_row("00-0000002", "RB", 1, carries=12),
+        stat_row("00-0000002", "RB", 2, carries=15),
+    ]
+    snaps = snap_shares([snap_row("RunnRu00", 2, 0.71)], PLAYER_ROWS)
+
+    dataset = build_dataset(stat_rows, [schedule_row(1), schedule_row(2)], ID_ROWS, snaps)
+
+    # The snap counts do not list him in week 1.
+    assert [log.snap_share for log in dataset.logs["102"]] == [None, 0.71]
+
+
 def test_build_dataset_leaves_out_what_the_projections_do_not_cover(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -208,15 +264,21 @@ def test_build_dataset_leaves_out_what_the_projections_do_not_cover(
 
 def test_a_dataset_survives_a_trip_through_json() -> None:
     dataset = build_dataset(
-        [stat_row("00-0000001", "QB", 1, passing_yards=240.0), stat_row("00-0000009", "WR", 1)],
+        [
+            stat_row("00-0000001", "QB", 1, passing_yards=240.0),
+            stat_row("00-0000001", "QB", 2, passing_yards=200.0),
+            stat_row("00-0000009", "WR", 1),
+        ],
         [schedule_row(1), schedule_row(2, gametime=None, spread_line=None, home_score=None)],
         ID_ROWS,
+        {("00-0000001", 2026, 1): 0.97},
     )
 
     restored = dataset_from_json(json.loads(json.dumps(dataset_to_json(dataset))))
 
     assert restored is not None
     assert same(restored, dataset)
+    assert [log.snap_share for log in restored.logs["101"]] == [0.97, None]
     assert restored.unmatched == 1
     assert restored.schedule.game_for(2026, 1, "DAL") == dataset.schedule.game_for(2026, 1, "DAL")
 
@@ -260,13 +322,16 @@ class FakeNflverse:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.calls: list[tuple[str, Any]] = []
         self.config: dict[str, Any] = {}
-        # An error for every download to fail with.
+        # An error for every download to fail with, and one for the snap counts alone.
         self.failure: Exception | None = None
+        self.snap_failure: Exception | None = None
         package, config = ModuleType("nflreadpy"), ModuleType("nflreadpy.config")
         package.__dict__.update(
             load_player_stats=self.load_player_stats,
             load_schedules=self.load_schedules,
             load_ff_playerids=self.load_ff_playerids,
+            load_snap_counts=self.load_snap_counts,
+            load_players=self.load_players,
         )
         config.__dict__.update(update_config=self.config.update)
         monkeypatch.setitem(sys.modules, "nflreadpy", package)
@@ -289,7 +354,21 @@ class FakeNflverse:
         return self.frame("schedules", seasons, [schedule_row(1), schedule_row(2, home_score=None)])
 
     def load_ff_playerids(self) -> FakeFrame:
-        return self.frame("ids", None, ID_ROWS)
+        return self.frame("ids", None, [row | {"name": "ignored column"} for row in ID_ROWS])
+
+    def optional(self, name: str, argument: Any, rows: Sequence[Mapping[str, Any]]) -> FakeFrame:
+        self.calls.append((name, argument))
+        failure = self.failure or self.snap_failure
+        if failure:
+            raise failure
+        return FakeFrame(rows)
+
+    def load_snap_counts(self, seasons: list[int]) -> FakeFrame:
+        rows = [snap_row("QuarQu00", 1, 1.0, player="ignored column")]
+        return self.optional("snaps", seasons, rows)
+
+    def load_players(self) -> FakeFrame:
+        return self.optional("players", None, PLAYER_ROWS)
 
 
 def test_load_dataset_downloads_and_caches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -298,17 +377,55 @@ def test_load_dataset_downloads_and_caches(tmp_path: Path, monkeypatch: pytest.M
 
     dataset = load_dataset([2025, 2026], tmp_path / "nflverse", cache)
 
-    assert nflverse.calls == [("stats", [2025, 2026]), ("schedules", [2025, 2026]), ("ids", None)]
+    assert nflverse.calls == [
+        ("stats", [2025, 2026]),
+        ("schedules", [2025, 2026]),
+        ("ids", None),
+        ("snaps", [2025, 2026]),
+        ("players", None),
+    ]
     # nflreadpy keeps its downloads in the user's cache directory, not in memory.
     assert nflverse.config == {"cache_mode": "filesystem", "cache_dir": tmp_path / "nflverse"}
     assert dataset.logs["101"][0].stats == {"pass_yd": 240.0}
     assert dataset.logs["102"][0].stats == {"rush_yd": 90.0}
     assert [match.played for match in dataset.schedule.games] == [True, False]
+    assert dataset.logs["101"][0].snap_share == 1.0
+    assert dataset.logs["102"][0].snap_share is None
 
     again = load_dataset([2025, 2026], tmp_path / "nflverse", cache)
 
     assert same(again, dataset)
-    assert len(nflverse.calls) == 3
+    assert len(nflverse.calls) == 5
+
+
+@pytest.mark.parametrize(
+    "failure", [ConnectionError("Failed to download"), ValueError("Failed to parse data")]
+)
+def test_the_projections_load_without_snap_counts_when_those_fail(
+    failure: Exception,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    nflverse = FakeNflverse(monkeypatch)
+    nflverse.snap_failure = failure
+
+    dataset = load_dataset([2025, 2026], tmp_path, MemoryCache())
+
+    assert dataset.logs["101"][0].stats == {"pass_yd": 240.0}
+    assert dataset.logs["101"][0].snap_share is None
+    assert f"Could not load nflverse's snap counts, so none are used: {failure}" in caplog.text
+
+
+def test_snap_counts_are_asked_for_only_where_nflverse_has_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nflverse = FakeNflverse(monkeypatch)
+
+    load_dataset([2011, 2012], tmp_path, MemoryCache())
+    load_dataset([2010, 2011], tmp_path, MemoryCache())
+
+    assert [call for call in nflverse.calls if call[0] == "snaps"] == [("snaps", [2012])]
 
 
 def test_load_dataset_caches_each_set_of_seasons_apart(
@@ -339,14 +456,14 @@ def test_a_download_that_fails_is_reported_and_not_cached(
     with pytest.raises(NflverseError, match=f"Could not load the nflverse data: {failure}"):
         load_dataset([2025, 2026], tmp_path, cache)
 
-    assert cache.get("nflverse-dataset:2025,2026", 60) is None
+    assert cache.get("nflverse-dataset:2:2025,2026", 60) is None
 
 
 def test_a_cached_dataset_is_read_without_loading_nflreadpy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cache = MemoryCache()
-    cache.set("nflverse-dataset:2025,2026", dataset_to_json(standard_dataset()))
+    cache.set("nflverse-dataset:2:2025,2026", dataset_to_json(standard_dataset()))
     # Importing a module whose entry is None fails, so this proves it is not imported.
     monkeypatch.setitem(sys.modules, "nflreadpy", None)
 
@@ -359,6 +476,21 @@ def test_the_loader_asks_for_columns_that_the_rows_are_read_by() -> None:
     assert {"player_id", "season_type", "passing_yards", "fg_made_60_"} <= set(STAT_FRAME_COLUMNS)
     assert len(STAT_FRAME_COLUMNS) == len(set(STAT_FRAME_COLUMNS))
     assert {"game_type", "home_score", "spread_line", "total_line"} <= set(SCHEDULE_COLUMNS)
+    assert {"gsis_id", "pfr_id"} == set(PLAYER_COLUMNS)
+    assert {"game_type", "pfr_player_id", "offense_pct"} <= set(SNAP_COLUMNS)
+
+
+def test_a_dataset_cached_before_snap_shares_is_not_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nflverse = FakeNflverse(monkeypatch)
+    cache = MemoryCache()
+    cache.set("nflverse-dataset:2025,2026", dataset_to_json(standard_dataset()))
+
+    dataset = load_dataset([2025, 2026], tmp_path, cache)
+
+    assert len(nflverse.calls) == 5
+    assert dataset.logs["101"][0].snap_share == 1.0
 
 
 def test_kickoffs_keep_their_time_zone_in_the_cache() -> None:

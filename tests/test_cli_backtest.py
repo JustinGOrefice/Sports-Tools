@@ -1,6 +1,7 @@
 """The backtest command, run on made-up seasons and a stand-in for Sleeper."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -70,15 +71,16 @@ def test_backtest_replays_the_latest_season_and_the_one_before(
         "Spreads: the typical past miss times 1.06, the setting the weekly commands use "
         "(SPREAD_SCALE)."
     )
-    assert lines[:5] == [
+    assert lines[:6] == [
         "Backtest of the projections and the start/sit confidence",
         "Seasons 2025 and 2026: 12 finished weeks replayed, 336 projections graded.",
         "Scoring: standard, with 0.5 points for each reception.",
+        "Projections: the baseline, an average of each player's recent games.",
         leagues,
         spreads,
     ]
-    assert lines[6].startswith("Start/sit calls: ")
-    assert lines[6].endswith(" graded")
+    assert lines[7].startswith("Start/sit calls: ")
+    assert lines[7].endswith(" graded")
     assert "  Best-fitting spread: " in captured.out
     assert "fits these 12 weeks about as well" in captured.out
     assert "The spreads used already hold the setting of 1.06 (SPREAD_SCALE)" in captured.out
@@ -95,6 +97,98 @@ def test_backtest_replays_the_latest_season_and_the_one_before(
     )
     # Standard scoring needs nothing from Sleeper.
     assert sleeper.requests == []
+
+
+def test_backtest_replays_the_source_asked_for(
+    backtest: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert backtest("--teams", "2") == 0
+    baseline = capsys.readouterr().out
+
+    assert backtest("--teams", "2", "--source", "model") == 0
+
+    model = capsys.readouterr().out
+    assert (
+        "\nProjections: the usage model, built from snaps, targets, carries, the matchup and "
+        "team totals.\n"
+    ) in model
+    assert "336 projections graded." in model
+    # Another source projects other points, so the figures under the heading differ.
+    assert model.splitlines()[7:] != baseline.splitlines()[7:]
+
+
+def test_backtest_replays_the_source_the_setting_names(
+    sleeper: FakeSleeper, settings: Settings, seasons: Dataset, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = replace(settings, projection_source="model")
+
+    def run(*options: str) -> str:
+        argv = ["backtest", "--teams", "2", *options]
+        assert main(argv, settings=settings, client=sleeper.client(), dataset=seasons) == 0
+        return capsys.readouterr().out
+
+    assert "\nProjections: the usage model, built from" in run()
+    # The option outranks the setting.
+    assert "\nProjections: the baseline, an average of" in run("--source", "baseline")
+
+
+def test_backtest_compares_the_baseline_and_the_model(
+    backtest: Callable[..., int], sleeper: FakeSleeper, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert backtest("--teams", "2", "--compare", "--seasons", "2026", "--min-points", "0") == 0
+
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    lines = captured.out.splitlines()
+    model = (
+        "Second source: the usage model, built from snaps, targets, carries, the matchup and "
+        "team totals."
+    )
+    assert lines[:5] == [
+        "Backtest of two projection sources, side by side",
+        "Season 2026: 6 finished weeks replayed, 168 projections made by both sources.",
+        "Scoring: standard, with 0.5 points for each reception.",
+        "First source: the baseline, an average of each player's recent games.",
+        model,
+    ]
+    assert lines[6:8] == [
+        "Typical miss",
+        "  Pos   Players  baseline     model  Difference      The model was",
+    ]
+    assert [line.split()[:2] for line in lines[8:14]] == [
+        ["QB", "24"],
+        ["RB", "48"],
+        ["WR", "48"],
+        ["TE", "24"],
+        ["K", "24"],
+        ["All", "168"],
+    ]
+    # A kicker's projection is the baseline's under either source.
+    assert lines[12].endswith("+0.00 ± 0.00    the same")
+    assert "Lineups: 60 picked by each source from the same made-up rosters" in lines
+    assert (
+        "  Made-up leagues: 5 a week, each of 2 teams starting QB, RB, RB, WR, WR, TE, FLEX, K "
+        "with a bench of 6 (seed 1)."
+    ) in lines
+    assert sum(line.startswith("Result: the model ") for line in lines) == 1
+    assert "so this is a fair test." in captured.out
+    assert lines[-1] == (
+        "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess."
+    )
+    assert sleeper.requests == []
+
+
+def test_backtest_compares_under_a_league_s_own_rules(
+    backtest: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert backtest("--compare", "--league", "synthetic", "--leagues", "1") == 0
+
+    out = capsys.readouterr().out
+    assert "Scoring: the rules of Synthetic League." in out
+    assert (
+        "  Made-up leagues: 1 a week, each of 2 teams starting QB, RB, WR, FLEX, SUPER_FLEX "
+        "with a bench of 3 (seed 1)."
+    ) in out
 
 
 def test_backtest_gives_the_same_results_for_the_same_seed(
@@ -231,6 +325,14 @@ def test_backtest_under_a_league_s_rules_with_another_number_of_teams(
             ["--league", "e"],
             "--league 'e' matches more than one league: Synthetic League, Commissioner Only.",
         ),
+        (
+            ["--compare", "--source", "model"],
+            "--compare replays the baseline and the model, so --source has no say. Pass one.",
+        ),
+        (
+            ["--compare", "--html", "page.html"],
+            "--compare prints to the terminal only. Leave --html out.",
+        ),
     ],
 )
 def test_backtest_rejects_options_that_do_not_settle_the_rules(
@@ -312,6 +414,18 @@ def test_backtest_needs_a_finished_week(
     assert captured.err == (
         "error: nflverse has no finished week to replay in 2019 or 2020. "
         "Pass --seasons to choose others.\n"
+    )
+
+
+def test_a_comparison_needs_a_finished_week(
+    backtest: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert backtest("--compare", "--seasons", "2019") == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        "error: nflverse has no finished week to replay in 2019. Pass --seasons to choose others.\n"
     )
 
 
@@ -485,3 +599,40 @@ def test_backtest_with_no_data_directory_keeps_nothing(
 
     assert "Kept for the web app" not in capsys.readouterr().out
     assert not (tmp_path / "data").exists()
+
+
+def test_the_library_replays_the_source_its_choices_name(
+    settings: Settings, seasons: Dataset
+) -> None:
+    rules = command.standard_rules(teams=2)
+
+    named = command.backtest(rules, command.Choices(source="model"), settings, seasons, NOW)
+    from_settings = command.backtest(
+        rules, command.Choices(), replace(settings, projection_source="model"), seasons, NOW
+    )
+    default = command.backtest(rules, command.Choices(), settings, seasons, NOW)
+
+    assert (named.setup.source, from_settings.setup.source) == ("model", "model")
+    assert default.setup.source == "baseline"
+
+
+def test_the_library_refuses_a_source_it_does_not_know(
+    settings: Settings, seasons: Dataset
+) -> None:
+    choices = command.Choices(source="tea leaves")
+
+    with pytest.raises(command.BacktestError, match="tea leaves"):
+        command.backtest(command.standard_rules(), choices, settings, seasons, NOW)
+
+
+def test_the_comparison_scores_the_baseline_first_whatever_the_settings_name(
+    settings: Settings, seasons: Dataset
+) -> None:
+    chosen = replace(settings, projection_source="model")
+
+    comparison = command.compare_sources(
+        command.standard_rules(teams=2), command.Choices(seasons=[2026]), chosen, seasons, NOW
+    )
+
+    assert (comparison.first, comparison.second) == ("baseline", "model")
+    assert comparison.weeks == 6

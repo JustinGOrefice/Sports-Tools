@@ -31,6 +31,11 @@ def test_nflverse_publishes_what_the_projections_read(tmp_path: Path) -> None:
     scored = {name for logs in dataset.logs.values() for log in logs for name in log.stats}
     assert {"pass_yd", "pass_td", "rush_yd", "rec", "rec_yd", "fum_lost", "fgm", "xpm"} <= scored
 
+    # Nearly every game has a snap share, matched through nflverse's player table.
+    logs = [log for player_logs in dataset.logs.values() for log in player_logs]
+    assert sum(log.snap_share is not None for log in logs) > len(logs) * 0.9
+    assert any(log.snap_share is not None and log.snap_share > 0.9 for log in logs)
+
     games = dataset.schedule.games
     assert len(games) == REGULAR_SEASON_GAMES
     assert all(game.played and game.kickoff is not None for game in games)

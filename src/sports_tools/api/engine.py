@@ -53,6 +53,7 @@ from sports_tools.odds.the_odds_api import ODDS_MAX_AGE, credit_cost
 from sports_tools.projections.models import Dataset
 from sports_tools.projections.nflverse import DATASET_MAX_AGE, load_dataset
 from sports_tools.projections.outlook import Projector
+from sports_tools.projections.sources import build_source
 from sports_tools.promos.models import (
     PENNSYLVANIA,
     AnyPromotion,
@@ -376,7 +377,9 @@ class Engine:
         kept = self._projectors.get(season)
         if kept is not None and now - kept[0] < timedelta(seconds=DATASET_MAX_AGE):
             return kept[1]
-        projector = Projector(self._datasets([season - 1, season]))
+        dataset = self._datasets([season - 1, season])
+        source = build_source(self.settings.projection_source, dataset)
+        projector = Projector(dataset, source=source)
         self._projectors[season] = (now, projector)
         return projector
 

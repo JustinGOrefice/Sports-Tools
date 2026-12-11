@@ -34,6 +34,7 @@ from sports_tools.backtest.scores import (
 from sports_tools.lineup.confidence import SAME_GAME_LINK
 from sports_tools.lineup.report import CSS
 from sports_tools.projections.nflverse import ATTRIBUTION
+from sports_tools.projections.sources import DEFAULT_SOURCE, DESCRIPTIONS
 from sports_tools.projections.spread import SPREAD_SCALE
 from sports_tools.sleeper.models import RosterSlots
 
@@ -90,6 +91,8 @@ class Setup:
     applied_scale: float = SPREAD_SCALE
     # The link the calls put between two players in the same game.
     applied_link: float = SAME_GAME_LINK
+    # The projection source replayed, by its name in `projections/sources.py`.
+    source: str = DEFAULT_SOURCE
 
 
 @dataclass(frozen=True)
@@ -175,6 +178,7 @@ def setup_lines(report: BacktestReport) -> list[str]:
         f"{report.weeks:,} finished week{'' if report.weeks == 1 else 's'} replayed, "
         f"{report.projections:,} projections graded.",
         f"Scoring: {setup.scoring}.",
+        f"Projections: {DESCRIPTIONS.get(setup.source, setup.source)}.",
         f"Made-up leagues: {setup.leagues:,} a week, each of {setup.teams:,} teams starting "
         f"{slots} with a bench of {setup.slots.bench} (seed {setup.seed}).",
         f"Spreads: the typical past miss times {setup.applied_scale:.2f}, the setting the "

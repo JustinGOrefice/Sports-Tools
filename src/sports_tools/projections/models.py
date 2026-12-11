@@ -21,6 +21,9 @@ class GameLog:
     team: str
     opponent: str
     stats: Mapping[str, float]
+    # The share of his team's offensive snaps he was on the field for, from 0 to 1. None
+    # when the snap counts do not list him for the game.
+    snap_share: float | None = None
 
     @property
     def when(self) -> tuple[int, int]:

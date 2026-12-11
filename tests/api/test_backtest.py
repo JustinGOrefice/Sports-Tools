@@ -79,9 +79,10 @@ def test_a_run_shows_the_tables_the_command_line_prints(
     assert recorder.seasons == [[2024, 2025, 2026]]
     assert (run["title"], run["source"]) == (TITLE, RUN_FROM_APP)
     assert datetime.fromisoformat(run["generated"]) == NOW
-    assert run["setup"][:2] == [
+    assert run["setup"][:3] == [
         "Seasons 2025 and 2026: 12 finished weeks replayed, 336 projections graded.",
         "Scoring: standard, with 0.5 points for each reception.",
+        "Projections: the baseline, an average of each player's recent games.",
     ]
     assert run["calls_title"].startswith("Start/sit calls: ")
     bands = run["bands"]
@@ -111,6 +112,19 @@ def test_a_run_shows_the_tables_the_command_line_prints(
 
     # The page keeps showing the run, though these settings name no store to keep it in.
     assert client.get("/api/backtest").json() == page
+
+
+def test_a_run_replays_the_projection_source_in_the_settings(
+    recorder: Seasons, tmp_path: Path
+) -> None:
+    settings = make_settings(tmp_path, projection_source="model")
+
+    page = make_client(make_engine(recorder, settings)).post(RUN, headers=FROM_APP).json()
+
+    assert page["run"]["setup"][2] == (
+        "Projections: the usage model, built from snaps, targets, carries, the matchup and "
+        "team totals."
+    )
 
 
 def test_a_run_is_kept_in_the_store_for_the_next_start(recorder: Seasons, tmp_path: Path) -> None:
