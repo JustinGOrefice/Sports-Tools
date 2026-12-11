@@ -741,7 +741,9 @@ for the first kind:
   from the calls. The replay only knows afterwards that he did not play.
 - A starter on a bye is sat as well, and counted on a line of his own, because the
   schedule says so before the week and the tool never starts a player on a bye. His team
-  that week is the one he last played for.
+  that week is the one he last played for. A team defence, and anyone else the
+  statistics do not follow, is placed by the team Sleeper lists, as the weekly commands
+  place him.
 - The record is given as played, and with the tool's lineups and the best lineups
   against the same opponents' scores.
 - A week of the league's playoffs without a game is left out, and so is a best-ball

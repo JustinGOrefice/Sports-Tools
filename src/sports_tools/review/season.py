@@ -64,17 +64,25 @@ def idle_players(
 ) -> Idle:
     """The players on a team with no statistics for a week, apart by whether their team played.
 
-    Only players the statistics follow are looked at, which leaves out team defences. A
-    bye is in the schedule before the week, where nothing here says beforehand that a
+    A bye is in the schedule before the week, where nothing here says beforehand that a
     player whose team played would not.
+
+    The statistics do not follow everyone: a team defence has none, and neither has a
+    player who has yet to play. Such a player is on a bye when the team Sleeper lists him
+    on had no game, as the weekly commands work it out. He is never counted as not having
+    played, because without statistics there is no telling.
     """
     byes: set[str] = set()
     absent: set[str] = set()
     for player_id in (*matchup.starters, *matchup.players):
-        logs = dataset.logs.get(player_id)
-        if logs is None or any(log.when == (season, week) for log in logs):
-            continue
         listed = players[player_id].team if player_id in players else None
+        logs = dataset.logs.get(player_id)
+        if logs is None:
+            if listed is not None and dataset.schedule.game_for(season, week, listed) is None:
+                byes.add(player_id)
+            continue
+        if any(log.when == (season, week) for log in logs):
+            continue
         team = team_that_week(logs, season, week, listed)
         on_bye = team is not None and dataset.schedule.game_for(season, week, team) is None
         (byes if on_bye else absent).add(player_id)

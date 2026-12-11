@@ -253,6 +253,29 @@ def test_a_starter_without_a_projection_is_left_where_he_is() -> None:
     )
 
 
+def test_a_defence_on_a_bye_gives_way_to_the_one_on_the_bench() -> None:
+    defence = league("QB", "DEF", "BN")
+    players = people(quinn="QB", lions="DEF", bears="DEF")
+    points = {"quinn": 20.0, "lions": 0.0, "bears": 9.0}
+
+    week = review_week(
+        defence,
+        7,
+        side(["quinn", "lions"], points),
+        players,
+        {"quinn": PROJECTED["quinn"]},
+        idle=Idle(byes={"lions"}),
+    )
+
+    # Nothing is projected for either defence, but the schedule says one of them is off.
+    expected = Swap(
+        "DEF", Scored("bears", "Bears", "DEF", 9.0), Scored("lions", "Lions", "DEF", 0.0), bye=True
+    )
+    assert week.tool_swaps == (expected,)
+    assert week.best_swaps == (expected,)
+    assert week.tool_points == week.best_points == 29.0
+
+
 def test_a_bench_player_without_a_projection_fills_an_empty_slot() -> None:
     defence = league("QB", "DEF", "BN")
     players = people(quinn="QB", lions="DEF")

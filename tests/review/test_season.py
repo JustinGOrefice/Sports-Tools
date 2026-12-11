@@ -18,6 +18,7 @@ from sports_tools.review.season import (
     team_that_week,
 )
 from sports_tools.sleeper.lineup import fetch_leagues, fetch_lineups
+from sports_tools.sleeper.models import Player
 from tests.fakes import USER_ID, FakeSleeper, game, league_json, log, standard_dataset
 from tests.review.builders import (
     league,
@@ -298,8 +299,8 @@ def test_the_players_without_statistics_are_told_apart_by_whether_their_team_pla
     assert idle_players(matchup, players, review_dataset(), 2026, 14) == Idle(
         byes=set(), absent={"102"}
     )
-    # Tad Ender (106) and Flex Option (108) are on a bye in week 5 here. The statistics
-    # do not follow a team defence, so it is in neither group.
+    # Tad Ender (106) and Flex Option (108) are on a bye in week 5 here. The defence has
+    # no team listed in this test, so it cannot be placed and is in neither group.
     assert idle_players(matchup, players, bye_dataset(5), 2026, 5) == Idle(
         byes={"106", "108"}, absent=set()
     )
@@ -307,6 +308,60 @@ def test_the_players_without_statistics_are_told_apart_by_whether_their_team_pla
     assert idle_players(matchup, players, review_dataset(), 2026, 13) == Idle(
         byes=set(), absent=set()
     )
+
+
+def defence(team: str | None, name: str = "DEF") -> Player:
+    """A made-up team defence. Sleeper gives one the team as its id."""
+    return Player(player_id=name, position="DEF", team=team)
+
+
+def test_a_player_the_statistics_do_not_follow_is_on_a_bye_with_his_listed_team() -> None:
+    # DET is on a bye in week 5 and KC plays. The third defence has no team listed.
+    players = {"DET": defence("DET", "DET"), "KC": defence("KC", "KC"), "XX": defence(None, "XX")}
+    matchup = side(["DET"], {"DET": 0.0, "KC": 9.0, "XX": 0.0})
+
+    idle = idle_players(matchup, players, bye_dataset(5), 2026, 5)
+
+    # A defence whose team played is never counted as not having played: without
+    # statistics for it there is no telling.
+    assert idle == Idle(byes={"DET"}, absent=set())
+    # A player Sleeper no longer lists cannot be placed either.
+    assert idle_players(matchup, {}, bye_dataset(5), 2026, 5) == Idle(byes=set(), absent=set())
+
+
+def test_a_defence_started_on_its_bye_is_replaced_in_the_tool_s_lineup(
+    sleeper: FakeSleeper,
+) -> None:
+    slots = ["QB", "RB", "WR", "FLEX", "SUPER_FLEX", "DEF", "BN", "BN", "BN"]
+    sleeper.routes[f"/user/{USER_ID}/leagues/nfl/2026"][0] = league_json(roster_positions=slots)
+    sleeper.routes["/players/nfl"] |= {
+        "DET": {"player_id": "DET", "position": "DEF", "team": "DET"},
+        "KC": {"player_id": "KC", "position": "DEF", "team": "KC"},
+    }
+    sleeper.routes[matchups_path(5)] = [
+        week_json(
+            ["101", "102", "103", "107", "105", "DET"],
+            {
+                "101": 18.2,
+                "102": 5.0,
+                "103": 17.0,
+                "105": 14.8,
+                "107": 9.1,
+                "DET": 0.0,
+                "KC": 9.0,
+            },
+        )
+    ]
+
+    week = review(sleeper, bye_dataset(5)).teams[0].weeks[0]
+
+    (swap,) = week.tool_swaps
+    assert swap.bye
+    assert (swap.slot, swap.gain) == ("DEF", 9.0)
+    assert swap.sit is not None
+    assert swap.sit.player_id == "DET"
+    assert swap.start is not None
+    assert swap.start.player_id == "KC"
 
 
 def test_a_bye_in_a_player_s_first_week_is_read_from_his_next_game() -> None:
