@@ -127,6 +127,8 @@ class LeagueSettings(SleeperModel):
 
     type: int | None = None
     best_ball: int | None = None
+    # 1 when each team also plays the league's median score each week.
+    league_average_match: int | None = None
     playoff_week_start: int | None = None
     reserve_slots: int | None = None
     taxi_slots: int | None = None

@@ -1,10 +1,10 @@
 """The owner's current lineup and bench in each league."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from sports_tools.sleeper.client import SleeperClient, SleeperError
-from sports_tools.sleeper.models import EMPTY_SLOT, League, Player, Roster, User
+from sports_tools.sleeper.models import EMPTY_SLOT, League, Matchup, Player, Roster, User
 
 # The label for a starter Sleeper lists beyond the league's starting slots.
 UNKNOWN_SLOT = "?"
@@ -72,6 +72,20 @@ def build_lineup(
 def find_roster(rosters: Iterable[Roster], user_id: str) -> Roster | None:
     """The roster a user owns or co-owns."""
     return next((roster for roster in rosters if roster.is_managed_by(user_id)), None)
+
+
+def find_opponent(matchups: Sequence[Matchup], mine: Matchup) -> Matchup | None:
+    """The other roster in the same game. None when the week has no opponent."""
+    if mine.matchup_id is None:
+        return None
+    return next(
+        (
+            other
+            for other in matchups
+            if other.matchup_id == mine.matchup_id and other.roster_id != mine.roster_id
+        ),
+        None,
+    )
 
 
 def select_leagues(leagues: list[League], wanted: str | None) -> list[League]:

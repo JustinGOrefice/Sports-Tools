@@ -17,8 +17,9 @@ the backtest and the performance review have been run on real data, and on 2026-
 were `start-sit`, `waivers`, `alerts`, `smart-bets`, the bet log with the owner's bankroll
 rules and a first real bet, the web app's service and, with the example promotions,
 `promos`. Still to come are a look at the web app in a browser and on a phone, the owner's
-own promotions, a settled bet and a closing price. The first of the extras, lineup alerts,
-is built as a command. Not built yet are hosting and a login
+own promotions, a settled bet and a closing price. The first two of the extras, lineup
+alerts and the chance to win a week's matchup, are built as commands. Not built yet are
+hosting and a login
 for the web app, the scheduled jobs and notifications that wait for them, and the other
 extras.
 
@@ -1178,9 +1179,10 @@ is built:
 
 - **Now to early January 2027.** The fantasy regular season is ending, and most leagues play
   their playoffs in Weeks 15 to 17. The weekly commands exist in time for them, and
-  `start-sit`, `waivers` and the first of the extras, lineup alerts, were run against the
-  owner's leagues on 2026-12-11, and so was the web app's service. What still helps this
-  season is a look at the web app in a browser and on a phone, which Phase 4 lists.
+  `start-sit`, `waivers` and the first two of the extras, lineup alerts and the chance to
+  win a week's matchup, were run against the owner's leagues on 2026-12-11, and so was the
+  web app's service. What still helps this season is a look at the web app in a browser
+  and on a phone, which Phase 4 lists.
 - **January and February 2027.** The NFL playoffs and the Super Bowl are a busy period for
   sportsbook promotions. The key for The Odds API exists, and `promos` has been run
   against real prices with the example promotions, as have `smart-bets` and the bet log.
@@ -1228,7 +1230,46 @@ rough order of value for the effort:
    that is out of its league, and said that the injury statuses were most of a day old.
    No result of that run is recorded here.
 2. **Matchup win probability and playoff odds.** Simulating the week and the rest of the season
-   also shows when to prefer a safe player over a volatile one.
+   also shows when to prefer a safe player over a volatile one. The week's chance to win
+   was built on 2026-12-11 in `src/sports_tools/lineup/matchup.py`, with
+   `sports-tools matchups` to show it:
+
+   - Each starter's score is treated as the start/sit calls treat it: normal around his
+     projection, with its spread, and linked to a player in the same game on either team
+     by `SAME_GAME_LINK`. A team's score is the sum of its starters', so the gap between
+     the two is normal and the chance to win is the chance it is above zero. Under these
+     assumptions the figure is exact, so nothing is simulated.
+   - The chance is given for the lineup as set and, when `start-sit` would change it, for
+     the recommended lineup. The opponent's lineup counts as Sleeper has it set for the
+     week, and a slot of theirs that will not score as it stands is pointed out.
+   - A starter whose game is over counts at his points in Sleeper. One whose game is on
+     counts at his points so far and the share of his projection for the time left on the
+     clock, taking a game to last three and a half hours and to score at an even rate,
+     with the variance cut by the same share. That is rough, and the report says so.
+   - A starter on a bye, without a team, ruled out or without a projection counts as 0.
+     Team defences have no projection, on either team, so the report names them.
+   - For each bench player, starting him in place of the starter `start-sit` would take
+     out is checked, and a swap that raises the chance to win by half a percentage point
+     or more (`MIN_GAIN`) is listed as a riskier or a steadier choice. With spreads that
+     depend only on position and projection size, two players seldom differ enough in
+     risk to make up for fewer points, so the list is usually empty.
+   - A best-ball league is skipped, and so is a week without an opponent, as the review
+     reads Sleeper's matchups. A league that also plays each team against the median
+     says that game is left out.
+
+   Left out so far: playoff odds over the rest of the season; the game against the
+   league's median, which needs every team's lineup projected; best-ball leagues; a
+   playoff round played over two weeks, which is read one week at a time; a place in the
+   web app; and any check of the figure against past seasons, because the backtest
+   replays made-up leagues without opponents.
+
+   It was run against the owner's leagues on 2026-12-11, in a week whose Thursday game
+   had been played. The sums held, players in that game counted at their points, and a
+   league in which the owner has no players was skipped. Every swap a bench player
+   offered lowered the chance to win, the best of them by under one percentage point, so
+   none was listed. One fault showed and was fixed the same day: the opponent's table was titled
+   with a possessive, which reads badly after a team name ending in "s". No result of
+   that run is recorded here.
 3. **Prop lines as projection input.** Player prop markets are a strong signal for the
    start/sit engine. The Phase 5 client can read them, one game at a time, and nothing
    does yet: reading them every day is one of the points where "Decisions" moves the odds
