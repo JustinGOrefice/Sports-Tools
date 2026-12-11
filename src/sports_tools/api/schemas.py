@@ -179,6 +179,10 @@ class SettingsOut(Schema):
     credits: list[str]
 
 
+class NoticeOut(Schema):
+    lines: list[str]
+
+
 def player_out(player: PlayerOutlook) -> PlayerOut:
     return PlayerOut(
         player_id=player.player_id,

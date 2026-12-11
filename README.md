@@ -4,14 +4,15 @@ A personal fantasy football and sports betting assistant: start/sit and waiver c
 
 So far it reads your Sleeper leagues, projects each of your players' points under each
 league's scoring, recommends who to start, with a confidence for each call, and ranks the
-free agents worth picking up, with a drop for each. It looks back as well, and grades the
-lineups you set, the picks you drafted, the trades you made and the players you picked up
-and dropped. It also values the sportsbook promotions you enter and picks the best play
-for each, lists the prices at your books that beat the fair price, and keeps a log of
-your bets with their return and closing-line value. A backtest replays past seasons to
-check the projections and the confidence figures. A web app shows most of it in a browser
-on your own computer: the lineup and waiver calls, the promotions, the smart bets, the bet
-log and the backtest.
+free agents worth picking up, with a drop for each. It flags what a change before kickoff
+can still fix in the lineups you have set: a starter on a bye, ruled out or questionable,
+and an empty slot. It looks back as well, and grades the lineups you set, the picks you
+drafted, the trades you made and the players you picked up and dropped. It also values the
+sportsbook promotions you enter and picks the best play for each, lists the prices at your
+books that beat the fair price, and keeps a log of your bets with their return and
+closing-line value. A backtest replays past seasons to check the projections and the
+confidence figures. A web app shows most of it in a browser on your own computer: the
+lineup and waiver calls, the promotions, the smart bets, the bet log and the backtest.
 [ROADMAP.md](ROADMAP.md) has the plan, the
 phases and the legal and compliance rules that all work here follows.
 
@@ -938,6 +939,10 @@ code the command line runs, so the two cannot disagree:
   (never the key itself), the version, the data credits and how to install the app. It is
   read-only: settings still live in `.env`.
 
+Under every page is the notice at the top of this README: a personal project, affiliated
+with nobody, not betting advice, for people aged 21 and over, with the 1-800-GAMBLER
+helpline. Its words are the service's, and a test holds them to this file's.
+
 The leagues and league pages have a **week picker**. It lists the weeks of the season that
 have games and marks the current one, and the week you pick stays in the address as you
 move between pages.
@@ -997,6 +1002,7 @@ under `/api`, described at `/api/openapi.json`:
 |------|-----------------|
 | `/api/health` | That the service is up, and its version |
 | `/api/settings` | The settings page |
+| `/api/notice` | The notice under every page |
 | `/api/overview` | The dashboard |
 | `/api/leagues/{league_id}/lineup` | One league's recommended lineup |
 | `/api/leagues/{league_id}/waivers` | One league's waiver targets |

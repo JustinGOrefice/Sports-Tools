@@ -59,6 +59,15 @@ CREDITS = (
     ATTRIBUTION,
 )
 
+# What the app says under every page, in the README's words: whose project this is, what
+# it is not, and where to get help. The legal rules in ROADMAP.md ask for it.
+NOTICE = (
+    "This is a personal project. It is not affiliated with Sleeper, FanDuel, DraftKings, "
+    "the NFL or nflverse, and nothing in it is betting advice.",
+    "Sports betting is for people aged 21 and over. If gambling is a problem for you or "
+    "someone you know, call 1-800-GAMBLER.",
+)
+
 NOT_BUILT = """<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Sports Tools</title></head>
@@ -209,6 +218,11 @@ def _add_routes(app: FastAPI, engine: Engine) -> None:
             odds_api_key_set=bool(engine.settings.odds_api_key),
             credits=list(CREDITS),
         )
+
+    @app.get("/api/notice")
+    def notice() -> schemas.NoticeOut:
+        """The notice the app shows under every page."""
+        return schemas.NoticeOut(lines=list(NOTICE))
 
     @app.get("/api/overview")
     def overview(week: Week = None, refresh: Refresh = False) -> schemas.OverviewOut:
