@@ -8,6 +8,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
 
+from sports_tools.bets.bankroll import Standing
+from sports_tools.odds.consensus import TRUSTED_BOOKS
 from sports_tools.odds.maths import american_from_decimal
 from sports_tools.odds.models import DRAFTKINGS, FANDUEL, MONEYLINE, SPREADS, Usage
 from sports_tools.promos.models import (
@@ -50,6 +52,9 @@ class PromoReport:
     expired: Sequence[AnyPromotion] = ()
     # The provider's credits, as it last reported them.
     usage: Usage | None = None
+    # Where the owner's bankroll rules stand. None when there is no rules file, and then
+    # no stake is held against any rule.
+    standing: Standing | None = None
 
 
 def money(amount: float) -> str:
@@ -191,7 +196,7 @@ def _heading(promotion: AnyPromotion, now: datetime) -> list[str]:
 def _leg_lines(leg: Leg, now: datetime) -> list[str]:
     chance = leg.chance
     books = "1 book" if chance.books == 1 else f"{chance.books} books"
-    return [
+    lines = [
         f"    {pick(leg)}",
         f"      {game(leg, now.tzinfo)}",
         (
@@ -199,6 +204,34 @@ def _leg_lines(leg: Leg, now: datetime) -> list[str]:
             f"Price seen {age(now - leg.updated)} ago."
         ),
     ]
+    if chance.books < TRUSTED_BOOKS:
+        lines.append(
+            f"      Only {books} price{'s' if chance.books == 1 else ''} this line, so its fair "
+            "chance is a rough estimate, and so is the value worked out from it."
+        )
+    return lines
+
+
+def _over_the_rules(what: str, amount: float, standing: Standing | None) -> list[str]:
+    """A line for a stake of the owner's own money that is more than the rules allow.
+
+    The stake is shown as it is and never cut down: a smaller hedge would not lock the
+    profit in, and a promotion's own terms set its stake.
+    """
+    if standing is None:
+        return []
+    cap = standing.cap(amount)
+    if cap.limited_by is None:
+        return []
+    return [f"    {what} is over your bankroll rules: {cap.limited_by} allows {money(cap.amount)}."]
+
+
+def _stake_warning(promotion: AnyPromotion, option: Option, standing: Standing | None) -> list[str]:
+    # A bonus bet is not the owner's money, and a deposit match's wagering is spread over
+    # many bets, so neither is one stake to hold against the rules.
+    if isinstance(promotion, BonusBet | DepositMatch):
+        return []
+    return _over_the_rules("This stake", option.stake, standing)
 
 
 def _stake(promotion: AnyPromotion, option: Option) -> str:
@@ -216,7 +249,9 @@ def _value(promotion: AnyPromotion, option: Option) -> str:
     return text
 
 
-def _unhedged(promotion: AnyPromotion, option: Option, now: datetime) -> list[str]:
+def _unhedged(
+    promotion: AnyPromotion, option: Option, now: datetime, standing: Standing | None
+) -> list[str]:
     parlay = len(option.legs) > 1
     lines = ["  Best parlay, one leg from each game:" if parlay else "  Best play:"]
     for leg in option.legs:
@@ -227,7 +262,9 @@ def _unhedged(promotion: AnyPromotion, option: Option, now: datetime) -> list[st
         lines.append(
             f"    Together {american(price)} before the promotion, fair chance {chance:.1%}"
         )
-    lines += [f"    {_stake(promotion, option)}", f"    {_value(promotion, option)}"]
+    lines.append(f"    {_stake(promotion, option)}")
+    lines += _stake_warning(promotion, option, standing)
+    lines.append(f"    {_value(promotion, option)}")
     if option.expected_value <= 0.0:
         lines.append(
             "    Not worth using at these prices: even the best bet loses money on average."
@@ -235,7 +272,7 @@ def _unhedged(promotion: AnyPromotion, option: Option, now: datetime) -> list[st
     return lines
 
 
-def _hedged(recommendation: Recommendation, now: datetime) -> list[str]:
+def _hedged(recommendation: Recommendation, now: datetime, standing: Standing | None) -> list[str]:
     promotion = recommendation.promotion
     if isinstance(promotion, ParlayBoost | ParlayInsurance):
         return ["  No hedge is worked out for a parlay."]
@@ -249,23 +286,28 @@ def _hedged(recommendation: Recommendation, now: datetime) -> list[str]:
     if not same:
         lines += _leg_lines(option.legs[0], now)
         lines.append(f"    {_stake(promotion, option)}")
+        lines += _stake_warning(promotion, option, standing)
     hedge = option.hedge
-    lines += [
+    lines.append(
         f"    Hedge: {money(hedge.stake)} on {pick(option.hedge_leg)}. "
-        f"Price seen {age(now - option.hedge_leg.updated)} ago.",
+        f"Price seen {age(now - option.hedge_leg.updated)} ago."
+    )
+    if not isinstance(promotion, DepositMatch):
+        lines += _over_the_rules("This hedge", hedge.stake, standing)
+    lines.append(
         f"    Locks in {money(hedge.guaranteed)}: {money(hedge.profit_if_bet_wins)} if the "
-        f"first bet wins, {money(hedge.profit_if_hedge_wins)} if the hedge wins.",
-    ]
+        f"first bet wins, {money(hedge.profit_if_hedge_wins)} if the hedge wins."
+    )
     return lines
 
 
-def _section(recommendation: Recommendation, now: datetime) -> str:
+def _section(recommendation: Recommendation, now: datetime, standing: Standing | None) -> str:
     lines = _heading(recommendation.promotion, now)
     if recommendation.unhedged is None:
         lines.append("  No current market fits this promotion's limits.")
     else:
-        lines += _unhedged(recommendation.promotion, recommendation.unhedged, now)
-        lines += _hedged(recommendation, now)
+        lines += _unhedged(recommendation.promotion, recommendation.unhedged, now, standing)
+        lines += _hedged(recommendation, now, standing)
     return "\n".join(lines)
 
 
@@ -284,7 +326,10 @@ def title(report: PromoReport) -> str:
 
 def sections(report: PromoReport) -> list[str]:
     """Each promotion's best use, as the lines the terminal shows for it."""
-    return [_section(recommendation, report.generated) for recommendation in report.recommendations]
+    return [
+        _section(recommendation, report.generated, report.standing)
+        for recommendation in report.recommendations
+    ]
 
 
 def remarks(report: PromoReport) -> list[str]:

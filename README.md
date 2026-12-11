@@ -181,6 +181,10 @@ committed or posted anywhere.
   The move is listed under the change it makes room for, as
   `To make room, move Third Back from FLEX to RB. He starts either way.`
 - A starter is never swapped for a bench player projected for the same points.
+- A change that is close to even is still listed, and marked, as in
+  `Start Spare Passer (QB, KC) at QB in place of First Passer (QB, DAL) (+0.2, a coin flip)`.
+  The player coming in is projected a little higher, and is about as likely to score
+  fewer points as more, so keeping your starter is a fair choice.
 - Under each call are the main reasons for it: the gap to the alternative, who a new
   starter replaces and why, and anything to check, such as an injury status or a
   projection that rests on only a few games.
@@ -557,6 +561,16 @@ Sunday bonus bet: FanDuel bonus bet of $25.00
   bet. Parlays get no hedge.
 - A bonus bet you would win from a promotion counts at 70% of its face value unless the
   promotion sets `bonus_bet_value`.
+- A play that fewer than four books price says so: its fair chance is a rough estimate,
+  and so is the value worked out from it. That happens with a game more than a week
+  away, which few books have priced. [Smart bets](#smart-bets) leave such a line out;
+  here it is kept and marked.
+- With [bankroll rules](#bankroll-rules) set, a stake or a hedge of your own money that
+  is over them is marked with the rule that binds: the maximum stake, the budget or the
+  loss limit. Nothing is cut down, because a smaller hedge would not lock the profit in.
+  A bonus bet's stake is not your money, and a deposit match's wagering is spread over
+  many bets, so neither is held against a rule. A rules file or a bet log that cannot be
+  read stops the command.
 - Only moneylines, spreads and totals are priced, each market a promotion needs costs one
   credit, and a promotion's own terms still decide what qualifies. Read them before you bet.
 
@@ -691,8 +705,10 @@ money on open bets is held back. The same open stakes count against the loss lim
 they settle. `bets bankroll` shows the most the rules allow on a new bet, which is zero
 once the budget is spent or the loss limit is reached, and `bets add` says so when a stake
 you logged was over the rules. `sports-tools smart-bets` takes its stakes from the same
-rules, so the tool never suggests a stake beyond them. If gambling is a problem for you or
-someone you know, call 1-800-GAMBLER (1-800-426-2537).
+rules and never suggests one beyond them. `sports-tools promos` does not set its stakes by
+them, because a promotion's terms and a hedge's sums do, and it marks a stake or a hedge
+that is over them. If gambling is a problem for you or someone you know, call
+1-800-GAMBLER (1-800-426-2537).
 
 ## Backtest
 

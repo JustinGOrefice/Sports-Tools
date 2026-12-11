@@ -19,7 +19,13 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal
 
-from sports_tools.odds.consensus import FairChance, Selection, fair_chances, selection
+from sports_tools.odds.consensus import (
+    TRUSTED_BOOKS,
+    FairChance,
+    Selection,
+    fair_chances,
+    selection,
+)
 from sports_tools.odds.maths import (
     MarginMethod,
     edge,
@@ -35,7 +41,7 @@ DEFAULT_MIN_EDGE = 0.01
 
 # A line counts only when this many books price it. Fewer make a consensus of the owner's
 # book and one or two others, which says little about the market.
-DEFAULT_MIN_BOOKS = 4
+DEFAULT_MIN_BOOKS = TRUSTED_BOOKS
 
 # The share of the Kelly amount to stake. Full Kelly assumes the fair chance is exactly
 # right, and a quarter of it gives up little growth for far smaller swings when it is not.

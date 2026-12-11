@@ -103,6 +103,13 @@ def test_changes_are_described_by_who_comes_in_and_who_goes_out() -> None:
     assert describe_change(Change("FLEX", backup, None, 6.0)) == (
         "Start Backup (RB, KC) at FLEX, which is empty now (+6.0)"
     )
+    # A change whose call is close to 50% is listed all the same, and marked.
+    assert describe_change(Change("RB", backup, resting, 0.2, chance=0.52)) == (
+        "Start Backup (RB, KC) at RB in place of Resting (RB, SEA) [Out] (+0.2, a coin flip)"
+    )
+    assert describe_change(Change("RB", backup, resting, 6.0, chance=0.8)) == (
+        "Start Backup (RB, KC) at RB in place of Resting (RB, SEA) [Out] (+6.0)"
+    )
     assert describe_change(Change("RB", None, resting, 0.0)) == (
         "Take Resting (RB, SEA) [Out] out of RB: nobody available can replace him"
     )

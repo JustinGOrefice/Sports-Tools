@@ -560,3 +560,33 @@ def test_the_best_starters_are_the_recommended_lineup_without_the_reasons() -> N
         ("RB", "Backup"),
         ("K", None),
     ]
+
+
+def test_a_change_carries_the_chance_that_the_newcomer_outscores_the_player_he_replaces() -> None:
+    advice = recommend(
+        [("QB", player("Passer", "QB", 18.0)), ("RB", player("Starter", "RB", 9.0))],
+        [player("Close", "QB", 18.2), player("Clear", "RB", 16.0)],
+    )
+
+    close, clear = advice.changes
+    assert (close.start.name, close.sit.name) == ("Close", "Passer")
+    assert close.chance == pytest.approx(0.511, abs=0.001)
+    assert close.coin_flip
+    assert (clear.start.name, clear.sit.name) == ("Clear", "Starter")
+    assert clear.chance == pytest.approx(0.839, abs=0.001)
+    assert not clear.coin_flip
+
+
+def test_a_change_with_nobody_to_compare_has_no_chance_and_is_no_coin_flip() -> None:
+    hurt = player("Hurt", "RB", 9.0, injury_status="Out")
+    advice = recommend(
+        [("RB", hurt), ("WR", None), ("TE", player("Gone", "TE", 5.0, injury_status="Out"))],
+        [player("Backup", "RB", 9.1), player("Wide", "WR", 7.0)],
+    )
+
+    forced, filled, emptied = advice.changes
+    # He replaces a player who is ruled out, so there is no call between the two.
+    assert (forced.start.name, forced.sit.name, forced.chance) == ("Backup", "Hurt", None)
+    assert (filled.start.name, filled.sit, filled.chance) == ("Wide", None, None)
+    assert (emptied.start, emptied.sit.name, emptied.chance) == (None, "Gone", None)
+    assert not any(change.coin_flip for change in advice.changes)

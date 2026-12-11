@@ -41,6 +41,7 @@ from sports_tools.betting import (
     promo_markets,
     promo_report,
     read_promo_prices,
+    rules_standing,
     smart_bet_report,
     split_promotions,
     stake_plan,
@@ -201,8 +202,10 @@ class Engine:
             return reports.promos_missing(promotions, now)
         active, expired = split_promotions(promotions, now)
         kept = KeptPrices(self._prices)
+        # A rules file or a bet log that cannot be read is an error, as on the smart bets.
+        rules = rules_standing(self.settings, now)
         try:
-            report = promo_report(active, expired, kept, now)
+            report = promo_report(active, expired, kept, now, rules)
         except OddsNotKeptError:
             report = None
         cost = sum(
