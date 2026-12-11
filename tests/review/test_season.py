@@ -114,8 +114,9 @@ def test_one_week_can_be_asked_for(sleeper: FakeSleeper) -> None:
 
     assert list(report.weeks) == [13]
     assert [week.week for week in report.teams[0].weeks] == [13]
+    # The weeks before it are read too, to know the team was still in the league.
     requested = [path for path in sleeper.requests if "/matchups/" in path]
-    assert requested == [matchups_path(13)]
+    assert requested == [matchups_path(week) for week in range(1, 14)]
 
 
 def test_a_week_that_is_not_finished_reviews_nothing(sleeper: FakeSleeper) -> None:
@@ -162,6 +163,36 @@ def test_a_team_without_players_is_not_reviewed(sleeper: FakeSleeper) -> None:
     team = review(sleeper).teams[0]
 
     assert [week.week for week in team.weeks] == [5, 13]
+
+
+def test_the_weeks_after_a_team_is_eliminated_are_not_reviewed(sleeper: FakeSleeper) -> None:
+    # In a league that drops a team each week, Sleeper empties the roster of a team that
+    # is out, and shows players for it again once the league is over.
+    sleeper.routes[matchups_path(13)] = [week_json(["0", "0", "0", "0", "0"], {})]
+
+    team = review(sleeper).teams[0]
+
+    assert [week.week for week in team.weeks] == [5]
+    assert matchups_path(14) not in sleeper.requests
+
+
+def test_one_week_after_a_team_is_eliminated_is_not_reviewed(sleeper: FakeSleeper) -> None:
+    sleeper.routes[matchups_path(13)] = [week_json(["0", "0", "0", "0", "0"], {})]
+
+    team = review(sleeper, week=14).teams[0]
+
+    assert team.weeks == ()
+    assert team.skipped == NO_WEEKS
+
+
+def test_the_weeks_before_a_team_has_players_do_not_end_the_review(
+    sleeper: FakeSleeper,
+) -> None:
+    sleeper.routes[matchups_path(2)] = [week_json(["0", "0", "0", "0", "0"], {})]
+
+    team = review(sleeper).teams[0]
+
+    assert [week.week for week in team.weeks] == [5, 13, 14]
 
 
 def test_a_playoff_week_without_a_game_is_not_reviewed(sleeper: FakeSleeper) -> None:

@@ -58,7 +58,7 @@ def played_by_week(dataset: Dataset, season: int) -> dict[int, set[str]]:
 def counts(league: League, matchup: Matchup, week: int) -> bool:
     """Whether a week's lineup was one the owner had a reason to set.
 
-    A team with no players has been eliminated or did not exist yet. In the league's
+    A team with no players did not exist yet, or has been eliminated. In the league's
     playoff weeks a team without a game has a bye or is out, and its lineup decides
     nothing. A regular-season week counts with or without an opponent, because some
     leagues have none.
@@ -91,20 +91,19 @@ class Past:
 
     dataset: Dataset
     season: int
-    # The finished weeks to review, in order. Empty when there is none.
+    # Every finished week of the season, in order.
+    finished: Sequence[int]
+    # The weeks to review: all of them, or the one asked for. Empty when there is none.
     weeks: Sequence[int]
     # The projection source the tool's lineups come from, by its name.
     source: str
 
 
 def past_weeks(dataset: Dataset, season: int, source: str, week: int | None = None) -> Past:
-    """The finished weeks of a season, or the one finished week asked for."""
-    weeks = [
-        finished
-        for finished in finished_weeks(dataset.schedule, season)
-        if week is None or finished == week
-    ]
-    return Past(dataset, season, weeks, source)
+    """The finished weeks of a season, to review them all or only the one asked for."""
+    finished = finished_weeks(dataset.schedule, season)
+    weeks = [number for number in finished if week is None or number == week]
+    return Past(dataset, season, finished, weeks, source)
 
 
 def review_team(
@@ -128,10 +127,19 @@ def review_team(
     }
     played = played_by_week(dataset, season)
     reviews = []
-    for week in past.weeks:
+    # Whether the team has had players in an earlier week.
+    fielded = False
+    for week in past.finished:
+        if week > max(past.weeks, default=0):
+            break
         matchups = client.matchups(league.league_id, week)
         mine = next((item for item in matchups if item.roster_id == roster.roster_id), None)
-        if mine is None or not counts(league, mine, week):
+        if mine is not None and fielded and not mine.players:
+            # The team has been eliminated. Sleeper empties its roster, and whatever it
+            # shows for the weeks after that was not a lineup the owner set.
+            break
+        fielded = fielded or (mine is not None and bool(mine.players))
+        if mine is None or week not in past.weeks or not counts(league, mine, week):
             continue
         # The statistics follow these players, and have nothing for them this week.
         absent = {

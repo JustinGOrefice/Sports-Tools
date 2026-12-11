@@ -742,7 +742,10 @@ for the first kind:
 - The record is given as played, and with the tool's lineups and the best lineups
   against the same opponents' scores.
 - A week of the league's playoffs without a game is left out, and so is a best-ball
-  league. A regular-season week counts with or without an opponent.
+  league. A regular-season week counts with or without an opponent. In a league that
+  drops a team each week, Sleeper empties the roster of a team that is out and shows
+  players for it again once the league is over, so nothing after a team's first empty
+  week is reviewed.
 
 Left out so far:
 
@@ -756,9 +759,10 @@ Left out so far:
 - A margin on the calls. One season is a few dozen at most, and the output says that it
   is too few to judge the stated percentages by.
 
-It was run once against the owner's leagues, on 2026-12-11. The sums were checked there:
-each week's differences add up to the gap between the lineups, and no lineup scored more
-than the best one. No result of that run is recorded here, because it is real league data.
+It was run against the owner's leagues of 2025 and 2026, on 2026-12-11. The sums were
+checked there: each week's differences add up to the gap between the lineups, and no
+lineup scored more than the best one. The 2025 run is what showed the weeks after an
+elimination. No result of those runs is recorded here, because it is real league data.
 
 ## Suggested order against the calendar
 

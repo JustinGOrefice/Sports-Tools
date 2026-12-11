@@ -276,8 +276,9 @@ picks the tool's lineups with the [usage model](#a-second-source-the-usage-model
 - **Record.** Your results in the weeks with an opponent, and what they would have been
   with the tool's lineups and with the best lineups against the same opponents' scores.
 - **Which weeks.** Every finished week in which your team had players. A week of the
-  league's playoffs in which you had no game is left out, and so is a best-ball league,
-  where Sleeper picks the lineup.
+  league's playoffs in which you had no game is left out. So is every week after your
+  team was eliminated, in a league that drops a team each week, and so is a best-ball
+  league, where Sleeper picks the lineup.
 
 What it cannot tell you: Sleeper's past weeks do not say who was on the reserve or taxi
 list, so every player who was not starting counts as bench, and the best lineup can hold a
