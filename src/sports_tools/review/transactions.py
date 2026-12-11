@@ -36,14 +36,6 @@ def league_transactions(
     return listed
 
 
-def owner_transactions(
-    client: SleeperClient, league: League, roster_id: int, weeks: Sequence[int]
-) -> list[Transaction]:
-    """The transactions the owner's roster was in, in the order they went through."""
-    listed = league_transactions(client, league, weeks)
-    return involving(listed, roster_id)
-
-
 def let_go(
     listed: Mapping[int, Sequence[Transaction]],
     player_id: str,

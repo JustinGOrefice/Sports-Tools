@@ -20,6 +20,7 @@ from sports_tools.review.draft_review import Results, season_outcomes
 from sports_tools.review.season import NO_TEAM
 from sports_tools.review.trade_review import (
     LeagueWeeks,
+    describe,
     lineup_credit,
     member_names,
     outcome_of,
@@ -58,13 +59,6 @@ class WaiversReview:
     # The finished weeks the moves are graded on, in order. Empty when there is none.
     weeks: Sequence[int]
     teams: Sequence[TeamWaivers]
-
-
-def _describe(player_id: str, players: Mapping[str, Player]) -> tuple[str, str | None]:
-    listed = players.get(player_id)
-    if listed is None:
-        return f"Unknown player {player_id}", None
-    return listed.name, listed.position
 
 
 def rostered_in(lineups: LeagueWeeks, week: int) -> frozenset[str] | None:
@@ -181,7 +175,7 @@ def grade_move(transaction: Transaction, context: LeagueContext) -> Move:
         free = frozenset(outcomes) - on_rosters - stashed | frozenset(transaction.drops)
     adds = []
     for player_id in transaction.adds:
-        name, position = _describe(player_id, players)
+        name, position = describe(player_id, players)
         pickup = Pickup(player_id, name, position, outcome_of(player_id, name, position, outcomes))
         if not failed:
             until = let_go(context.listed, player_id, context.roster_id, transaction)
@@ -197,7 +191,7 @@ def grade_move(transaction: Transaction, context: LeagueContext) -> Move:
         adds.append(pickup)
     drops = []
     for player_id in transaction.drops:
-        name, position = _describe(player_id, players)
+        name, position = describe(player_id, players)
         since = outcome_of(player_id, name, position, outcomes)
         drops.append(Dropped(player_id, name, position, since))
     winner = winning_claim(transaction, context.listed) if failed else None

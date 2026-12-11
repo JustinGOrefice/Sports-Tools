@@ -223,7 +223,8 @@ def outcome_of(
     )
 
 
-def _describe(player_id: str, players: Mapping[str, Player]) -> tuple[str, str | None]:
+def describe(player_id: str, players: Mapping[str, Player]) -> tuple[str, str | None]:
+    """A player's name and position from Sleeper's list, or a stand-in for one not in it."""
     listed = players.get(player_id)
     if listed is None:
         return f"Unknown player {player_id}", None
@@ -300,7 +301,7 @@ def grade_trade(transaction: Transaction, context: LeagueContext) -> Trade:
             if len(rest) != 1:
                 continue
             sender = rest.pop()
-        name, position = _describe(player_id, players)
+        name, position = describe(player_id, players)
         since = outcome_of(player_id, name, position, outcomes)
         played = Moved(player_id, name, position, sender, receiver, since)
         until = let_go(context.listed, player_id, receiver, transaction)
@@ -309,7 +310,7 @@ def grade_trade(transaction: Transaction, context: LeagueContext) -> Trade:
     for player_id, roster in transaction.drops.items():
         if player_id in transaction.adds:
             continue
-        name, position = _describe(player_id, players)
+        name, position = describe(player_id, players)
         since = outcome_of(player_id, name, position, outcomes)
         released.append(Released(player_id, name, position, roster, since))
     unused = []
@@ -322,7 +323,7 @@ def grade_trade(transaction: Transaction, context: LeagueContext) -> Trade:
         # The player taken with the pick counts from the later of the trade and the draft.
         after = weeks_in_play(_later(transaction.made, drafted.draft.ended), results, out_after)
         scored = season_outcomes(replace(results, weeks=after), league.scoring, players)
-        name, listed = _describe(made.player_id, players)
+        name, listed = describe(made.player_id, players)
         name = made.metadata.name or name
         position = made.metadata.position or listed
         player = Moved(

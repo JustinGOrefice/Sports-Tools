@@ -6,7 +6,6 @@ from sports_tools.review.transactions import (
     involving,
     league_transactions,
     let_go,
-    owner_transactions,
 )
 from sports_tools.sleeper.models import League, Transaction
 from tests.fakes import FakeSleeper, league_json
@@ -67,7 +66,7 @@ def test_the_owners_transactions_are_ordered_by_when_they_went_through() -> None
         transaction_json("8", 2, roster_ids=[1]),
     ]
 
-    found = owner_transactions(sleeper.client(), league(), 1, [14])
+    found = involving(league_transactions(sleeper.client(), league(), [14]), 1)
 
     # Transactions without a date come first, in the order of their weeks: the week 1
     # waiver claim, "8" and the failed week 10 trade. The dated ones follow in order.
