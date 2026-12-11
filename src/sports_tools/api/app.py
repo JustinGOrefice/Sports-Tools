@@ -1,23 +1,31 @@
 """The FastAPI application: the weekly reports as JSON under /api, and the web app's files.
 
 The service has no login. It is meant to run on the owner's own machine and listens on
-localhost unless told otherwise. It only reads: nothing here changes a league, a file or
-a setting.
+localhost unless told otherwise. Every GET only reads: nothing changes a league, a file or
+a setting, and none reads prices, which cost credits. The few POSTs do what a button in
+the web app asks for: read prices, or run the backtest. They are refused unless they come
+from the web app itself, so no other website can set one off through the owner's browser.
+
+The betting pages show the owner's promotions, bets and bankroll. They can be switched
+off, which the serve command does when it listens beyond this machine.
 """
 
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, Query, Request, Response
+from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from sports_tools import __version__
-from sports_tools.api import schemas
-from sports_tools.api.engine import Engine, EngineError
+from sports_tools.api import reports, schemas
+from sports_tools.api.engine import LAST_WEEK, Engine, EngineError, ForbiddenError, sentence
+from sports_tools.bets.models import BetsError
+from sports_tools.odds import OddsError, OddsKeyError, OddsQuotaError
 from sports_tools.projections.nflverse import ATTRIBUTION, NflverseError
+from sports_tools.promos.models import PromoFileError
 from sports_tools.sleeper import SleeperError
 
 # The names a browser on this machine reaches the service by. A request for any other
@@ -25,8 +33,19 @@ from sports_tools.sleeper import SleeperError
 # and read the leagues through the owner's browser.
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
 
-# The latest week of an NFL regular season.
-LAST_WEEK = 18
+# The header the web app sends with every POST, and its value. A page on another site
+# cannot add a header of its own to a request without the browser asking this service
+# first, and the service never says yes, so a POST that carries it came from the web app.
+ACTION_HEADER = "X-Sports-Tools"
+ACTION_VALUE = "1"
+
+NOT_FROM_APP = "This request did not come from the web app, so it was not carried out."
+
+BETTING_OFF = (
+    "The betting pages are switched off, because the service has no login and is "
+    "listening beyond this computer. Open them on the computer itself, or start the "
+    "service with --betting-on-network on a network you trust."
+)
 
 # Sent with every answer. The web app loads only its own files, so nothing else is allowed.
 SECURITY_HEADERS = {
@@ -61,6 +80,16 @@ Refresh = Annotated[
     bool,
     Query(description="Read the leagues from Sleeper again, not the answers kept from before."),
 ]
+Year = Annotated[
+    int | None,
+    Query(ge=1900, le=2200, description="The year to add up. This year if left out."),
+]
+
+
+def _from_app(x_sports_tools: Annotated[str | None, Header()] = None) -> None:
+    """Refuse a request to do something unless the web app sent it."""
+    if x_sports_tools != ACTION_VALUE:
+        raise ForbiddenError(NOT_FROM_APP)
 
 
 def _error(status: int, message: str) -> JSONResponse:
@@ -94,6 +123,78 @@ def _add_error_handlers(app: FastAPI) -> None:
     def nflverse_error(_: Request, error: NflverseError) -> JSONResponse:
         return _error(502, str(error))
 
+    @app.exception_handler(PromoFileError)
+    def promo_file_error(_: Request, error: PromoFileError) -> JSONResponse:
+        # A file of the owner's that is missing or cannot be used, in the engine's words.
+        return _error(409, sentence(str(error)))
+
+    @app.exception_handler(BetsError)
+    def bets_error(_: Request, error: BetsError) -> JSONResponse:
+        return _error(409, sentence(str(error)))
+
+    @app.exception_handler(OddsError)
+    def odds_error(_: Request, error: OddsError) -> JSONResponse:
+        if isinstance(error, OddsKeyError):
+            return _error(503, sentence(str(error)))
+        return _error(429 if isinstance(error, OddsQuotaError) else 502, sentence(str(error)))
+
+
+def _add_betting_routes(app: FastAPI, engine: Engine, betting: bool) -> None:
+    def allowed() -> None:
+        if not betting:
+            raise ForbiddenError(BETTING_OFF)
+
+    shown = [Depends(allowed)]
+    # Where the request came from is checked first, so one from elsewhere learns nothing.
+    acted = [Depends(_from_app), Depends(allowed)]
+
+    @app.get("/api/promos", dependencies=shown)
+    def promos() -> reports.PromosPage:
+        """The best use of each promotion, from prices already read. It reads none."""
+        return engine.promos()
+
+    @app.post("/api/promos/prices", dependencies=acted)
+    def read_promo_prices() -> reports.PromosPage:
+        """Read the prices the promotions need, which can cost credits of The Odds API."""
+        return engine.read_promo_prices()
+
+    @app.get("/api/smart-bets", dependencies=shown)
+    def smart_bets() -> reports.SmartBetsPage:
+        """The prices that beat the fair price, from prices already read. It reads none."""
+        return engine.smart_bets()
+
+    @app.post("/api/smart-bets/prices", dependencies=acted)
+    def read_smart_bet_prices() -> reports.SmartBetsPage:
+        """Read the prices to look through, which can cost credits of The Odds API."""
+        return engine.read_smart_bet_prices()
+
+    @app.get("/api/bets", dependencies=shown)
+    def bets() -> reports.BetsPage:
+        """The bet log: its return, its closing-line value and every bet."""
+        return engine.bets()
+
+    @app.get("/api/bets/bankroll", dependencies=shown)
+    def bankroll() -> reports.BankrollPage:
+        """The bankroll rules, and where the bankroll stands under them."""
+        return engine.bankroll()
+
+    @app.get("/api/bets/summary", dependencies=shown)
+    def summary(year: Year = None) -> reports.SummaryPage:
+        """A year's settled bets added up, for tax records."""
+        return engine.summary(year)
+
+
+def _add_backtest_routes(app: FastAPI, engine: Engine) -> None:
+    @app.get("/api/backtest")
+    def backtest() -> reports.BacktestPage:
+        """The last backtest kept, and whether one is running now."""
+        return engine.backtest()
+
+    @app.post("/api/backtest/run", dependencies=[Depends(_from_app)])
+    def run_backtest() -> reports.BacktestPage:
+        """Run the backtest with its defaults, which takes a while, and keep the result."""
+        return engine.run_backtest()
+
 
 def _add_routes(app: FastAPI, engine: Engine) -> None:
     @app.get("/api/health")
@@ -113,18 +214,22 @@ def _add_routes(app: FastAPI, engine: Engine) -> None:
     def overview(week: Week = None, refresh: Refresh = False) -> schemas.OverviewOut:
         """Every league the user is in, with a line on its lineup for the week."""
         found = engine.overview(week, refresh=refresh)
-        return schemas.overview_out(found.user.name, found.report)
+        return schemas.overview_out(found.user.name, found.report, found.weeks)
 
     @app.get("/api/leagues/{league_id}/lineup")
     def lineup(league_id: str, week: Week = None, refresh: Refresh = False) -> schemas.LineupPage:
         """The recommended lineup for one league, with a confidence for each call."""
-        return schemas.lineup_page(engine.lineup(league_id, week, refresh=refresh).report)
+        found = engine.lineup(league_id, week, refresh=refresh)
+        return schemas.lineup_page(found.report, found.weeks)
 
     @app.get("/api/leagues/{league_id}/waivers")
     def waivers(league_id: str, week: Week = None, refresh: Refresh = False) -> schemas.WaiversPage:
         """The waiver targets for one league, each with a drop and a bid."""
-        return schemas.waivers_page(engine.waivers(league_id, week, refresh=refresh))
+        found = engine.waivers(league_id, week, refresh=refresh)
+        return schemas.waivers_page(found.report, found.weeks)
 
+
+def _add_unknown_route(app: FastAPI) -> None:
     @app.api_route(
         "/api/{rest:path}",
         methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
@@ -150,8 +255,13 @@ def create_app(
     *,
     web_dir: Path | None = None,
     allowed_hosts: Sequence[str] = LOCAL_HOSTS,
+    betting: bool = True,
 ) -> FastAPI:
-    """Build the service around an engine. `web_dir` is the built web app, if there is one."""
+    """Build the service around an engine. `web_dir` is the built web app, if there is one.
+
+    `betting` is whether the promotions, smart bets and bet log pages answer. They hold
+    the owner's money records, so a service that others can reach leaves them off.
+    """
     # The interactive documentation page loads its script from a CDN, so it is left out.
     app = FastAPI(
         title="Sports Tools",
@@ -164,5 +274,9 @@ def create_app(
     _add_headers(app)
     _add_error_handlers(app)
     _add_routes(app, engine)
+    _add_betting_routes(app, engine, betting)
+    _add_backtest_routes(app, engine)
+    # Last, so that it only catches what none of the above is.
+    _add_unknown_route(app)
     _add_web_app(app, web_dir)
     return app

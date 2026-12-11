@@ -1,15 +1,15 @@
 import { paths } from "./api";
-import { Loaded, ReloadButton, Tag } from "./components";
+import { Loaded, ReloadButton, Tag, WeekPicker } from "./components";
 import { plural } from "./format";
 import { links } from "./router";
 import type { Overview, TeamSummary } from "./types";
 import { useReport } from "./useReport";
 
-function TeamCard({ team }: { team: TeamSummary }) {
+function TeamCard({ team, week }: { team: TeamSummary; week: number | undefined }) {
   const { league } = team;
   return (
     <li className="card">
-      <a className="league" href={links.lineup(league.league_id)}>
+      <a className="league" href={links.lineup(league.league_id, week)}>
         <span className="name">{league.name}</span>
         {league.team_name === null ? (
           <span className="soft">You have no team in this league.</span>
@@ -39,18 +39,24 @@ function TeamCard({ team }: { team: TeamSummary }) {
   );
 }
 
-function Leagues({ overview }: { overview: Overview }) {
+function Leagues({ overview, week }: { overview: Overview; week: number | undefined }) {
   return (
     <>
       <p className="soft">
         {overview.user} · week {overview.week} of {overview.season}
       </p>
+      <WeekPicker
+        weeks={overview.weeks}
+        current={overview.current_week}
+        week={overview.week}
+        to={links.dashboard}
+      />
       {overview.teams.length === 0 ? (
         <p>You have no NFL leagues on Sleeper this season.</p>
       ) : (
         <ul className="cards">
           {overview.teams.map((team) => (
-            <TeamCard key={team.league.league_id} team={team} />
+            <TeamCard key={team.league.league_id} team={team} week={week} />
           ))}
         </ul>
       )}
@@ -58,15 +64,21 @@ function Leagues({ overview }: { overview: Overview }) {
   );
 }
 
-export function Dashboard() {
-  const { report, reloading, reload } = useReport<Overview>(paths.overview);
+/** Every league, for this week or for the week the address asks for. */
+export function Dashboard({ week }: { week?: number }) {
+  const { report, reloading, reload } = useReport<Overview>(paths.overview, { week });
   return (
     <main>
       <div className="heading">
         <h1>Your leagues</h1>
         <ReloadButton reloading={reloading} reload={reload} />
       </div>
-      <Loaded report={report}>{(overview) => <Leagues overview={overview} />}</Loaded>
+      <Loaded
+        report={report}
+        back={week === undefined ? undefined : { href: links.dashboard(), text: "Show this week" }}
+      >
+        {(overview) => <Leagues overview={overview} week={week} />}
+      </Loaded>
     </main>
   );
 }

@@ -5,7 +5,14 @@ as fresh as the cache's own limits allow, and every client shares one rate limit
 projections are slow to build, so one projector for each season is kept in memory for as
 long as the nflverse data behind it is reused.
 
-Everything returned is real league data. It is sent to the browser and stored nowhere.
+The betting pages read the owner's own promotions file, bet log and bankroll rules, and
+the prices already kept from The Odds API. Opening a page never reads prices, because a
+read costs credits: only `read_promo_prices` and `read_smart_bet_prices` do, and the
+service calls them for a press of a button alone.
+
+Everything returned is real league or betting data. It is sent to the browser and stored
+nowhere. The one thing the engine keeps is the result of a backtest it runs, which is
+made of public results and made-up leagues.
 """
 
 import threading
@@ -14,13 +21,47 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from sports_tools.api import reports
+from sports_tools.api.reports import PriceState
+from sports_tools.api.schemas import Weeks
+from sports_tools.backtest.command import (
+    BacktestError,
+    Choices,
+    backtest,
+    default_seasons,
+    seasons_to_load,
+    standard_rules,
+)
+from sports_tools.backtest.page import FROM_APP, BacktestRun, latest_run, run_page, save_run
+from sports_tools.bets.bankroll import BankrollError, load_rules, standing
+from sports_tools.bets.log import BetLogError, read_log
+from sports_tools.bets.summary import summarize, year_of
+from sports_tools.betting import (
+    SmartBetChoices,
+    promo_markets,
+    promo_report,
+    read_promo_prices,
+    smart_bet_report,
+    split_promotions,
+    stake_plan,
+)
 from sports_tools.config import Settings
 from sports_tools.lineup.report import Report
+from sports_tools.odds import KeptPrices, OddsNotKeptError, OddsSource, TheOddsApiClient
+from sports_tools.odds.consensus import CONSENSUS_BOOKS
+from sports_tools.odds.the_odds_api import ODDS_MAX_AGE, credit_cost
 from sports_tools.projections.models import Dataset
 from sports_tools.projections.nflverse import DATASET_MAX_AGE, load_dataset
 from sports_tools.projections.outlook import Projector
+from sports_tools.projections.sources import build_source
+from sports_tools.promos.models import (
+    PENNSYLVANIA,
+    AnyPromotion,
+    PromoFileError,
+    load_promotions,
+)
 from sports_tools.sleeper import SleeperClient
-from sports_tools.sleeper.cache import FileCache
+from sports_tools.sleeper.cache import Cache, FileCache
 from sports_tools.sleeper.client import MAX_CALLS_PER_MINUTE, MINUTE
 from sports_tools.sleeper.lineup import LeagueLineup, fetch_leagues, fetch_lineups
 from sports_tools.sleeper.models import User
@@ -33,6 +74,13 @@ ClientFactory = Callable[[bool], AbstractContextManager[SleeperClient]]
 
 # Loads the nflverse data for the given seasons.
 DatasetLoader = Callable[[list[int]], Dataset]
+
+# Opens the odds provider over the cache its answers are kept in. Reading from it can
+# cost credits, so only a request the owner made by hand opens one.
+OddsFactory = Callable[[Cache], AbstractContextManager[OddsSource]]
+
+# The latest week of an NFL regular season.
+LAST_WEEK = 18
 
 
 class EngineError(Exception):
@@ -53,12 +101,38 @@ class NotFoundError(EngineError):
     status = 404
 
 
+class ForbiddenError(EngineError):
+    """A request the service does not take: from outside the web app, or switched off."""
+
+    status = 403
+
+
+class CannotError(EngineError):
+    """A request that cannot be done as things stand, such as a second backtest at once."""
+
+    status = 409
+
+
 @dataclass(frozen=True)
 class WeekReport:
     """The start/sit calls for a week, and whose leagues they are."""
 
     user: User
     report: Report
+    weeks: Weeks
+
+
+@dataclass(frozen=True)
+class WaiverWeek:
+    """The waiver targets for a week."""
+
+    report: WaiverReport
+    weeks: Weeks
+
+
+def sentence(message: str) -> str:
+    """An error as the command line words it, with the capital a page starts it with."""
+    return message[:1].upper() + message[1:]
 
 
 def current_time() -> datetime:
@@ -69,19 +143,29 @@ def current_time() -> datetime:
 class Engine:
     """Answers the web service's questions, one request at a time."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - every argument but the settings is a named stand-in for tests
         self,
         settings: Settings,
         *,
         clients: ClientFactory | None = None,
         datasets: DatasetLoader | None = None,
         clock: Callable[[], datetime] = current_time,
+        prices: Cache | None = None,
+        odds: OddsFactory | None = None,
     ) -> None:
-        """`clients`, `datasets` and `clock` are for tests, which read no outside service."""
+        """Every argument but `settings` is for tests, which read no outside service."""
         self.settings = settings
         self._clients = clients or self._open_client
         self._datasets = datasets or self._load_dataset
         self._clock = clock
+        # Where the odds provider's answers are kept: the cache the command line shares.
+        self._prices: Cache = prices if prices is not None else FileCache(settings.cache_dir)
+        self._odds = odds or self._open_odds
+        # One read of prices at a time, so two presses cannot both pay for the same ones.
+        self._reading = threading.Lock()
+        self._backtesting = threading.Lock()
+        # The last backtest run here, when the store could not keep it.
+        self._unsaved_run: BacktestRun | None = None
         self._limiter = RateLimiter(MAX_CALLS_PER_MINUTE, MINUTE)
         # The engine's caches are plain dictionaries, so requests take turns.
         self._lock = threading.Lock()
@@ -89,27 +173,174 @@ class Engine:
 
     def overview(self, week: int | None = None, *, refresh: bool = False) -> WeekReport:
         """The start/sit calls for every league the user is in."""
-        with self._week(week, refresh) as (context, lineups):
-            return WeekReport(context.user, start_sit(context, lineups))
+        with self._week(week, refresh) as (context, lineups, weeks):
+            return WeekReport(context.user, start_sit(context, lineups), weeks)
 
     def lineup(
         self, league_id: str, week: int | None = None, *, refresh: bool = False
     ) -> WeekReport:
         """The start/sit calls for one league."""
-        with self._week(week, refresh, league_id) as (context, lineups):
-            return WeekReport(context.user, start_sit(context, lineups))
+        with self._week(week, refresh, league_id) as (context, lineups, weeks):
+            return WeekReport(context.user, start_sit(context, lineups), weeks)
 
     def waivers(
         self, league_id: str, week: int | None = None, *, refresh: bool = False
-    ) -> WaiverReport:
+    ) -> WaiverWeek:
         """The waiver targets for one league."""
-        with self._week(week, refresh, league_id) as (context, lineups):
-            return waiver_targets(context, lineups)
+        with self._week(week, refresh, league_id) as (context, lineups, weeks):
+            return WaiverWeek(waiver_targets(context, lineups), weeks)
+
+    def promos(self) -> reports.PromosPage:
+        """The best use of each active promotion, from the prices already kept.
+
+        It reads no prices. Without kept ones it shows the promotions as they were entered.
+        """
+        now = self._now()
+        promotions = self._promotions()
+        if isinstance(promotions, str):
+            return reports.promos_missing(promotions, now)
+        active, expired = split_promotions(promotions, now)
+        kept = KeptPrices(self._prices)
+        try:
+            report = promo_report(active, expired, kept, now)
+        except OddsNotKeptError:
+            report = None
+        cost = sum(
+            credit_cost(markets, CONSENSUS_BOOKS)
+            for sport, markets in promo_markets(active).items()
+            if not kept.holds(sport, markets, CONSENSUS_BOOKS, ODDS_MAX_AGE)
+        )
+        state = self._price_state(kept, cost, needed=bool(active), read=report is not None)
+        if report is None:
+            return reports.promos_unread(active, expired, now, state)
+        return reports.promos_page(report, state)
+
+    def read_promo_prices(self) -> reports.PromosPage:
+        """Read the prices the active promotions need, then answer as `promos` does.
+
+        This is the one way the promotions page spends credits. Prices under ten minutes
+        old are reused at no cost, as on the command line.
+        """
+        promotions = self._promotions()
+        if not isinstance(promotions, str):
+            active, _ = split_promotions(promotions, self._now())
+            if active:
+                with self._reading, self._odds(self._prices) as source:
+                    read_promo_prices(active, source)
+        return self.promos()
+
+    def _promotions(self) -> list[AnyPromotion] | str:
+        """The promotions entered, or what to say when there is no file of them yet."""
+        path = self.settings.promos_file
+        try:
+            return load_promotions(path)
+        except PromoFileError as error:
+            if path.exists():
+                raise
+            # No promotion has been entered, which is where everyone starts and not a failure.
+            return sentence(str(error))
+
+    def smart_bets(self) -> reports.SmartBetsPage:
+        """The bets that beat the fair price, from the prices already kept. It reads none."""
+        now = self._now()
+        choices = SmartBetChoices()
+        plan = stake_plan(self.settings, now)
+        kept = KeptPrices(self._prices)
+        try:
+            report = smart_bet_report(choices, plan, kept, now)
+        except OddsNotKeptError:
+            report = None
+        fresh = kept.holds(choices.sport, choices.markets, CONSENSUS_BOOKS, ODDS_MAX_AGE)
+        cost = 0 if fresh else credit_cost(choices.markets, CONSENSUS_BOOKS)
+        state = self._price_state(kept, cost, read=report is not None)
+        if report is None:
+            return reports.smart_bets_unread(now, state)
+        return reports.smart_bets_page(report, state)
+
+    def read_smart_bet_prices(self) -> reports.SmartBetsPage:
+        """Read the prices the smart bets look through, then answer as `smart_bets` does.
+
+        This is the one way the smart bets page spends credits.
+        """
+        choices = SmartBetChoices()
+        with self._reading, self._odds(self._prices) as source:
+            source.odds(choices.sport, choices.markets, CONSENSUS_BOOKS)
+        return self.smart_bets()
+
+    def bets(self) -> reports.BetsPage:
+        """The bet log: its return, its closing-line value and every bet."""
+        now = self._now()
+        path = self.settings.bets_file
+        try:
+            return reports.bets_page(read_log(path), now)
+        except BetLogError as error:
+            if path.exists():
+                raise
+            # There is no log yet, which is where every log starts and not a failure.
+            return reports.bets_page([], now, notice=sentence(str(error)))
+
+    def bankroll(self) -> reports.BankrollPage:
+        """The bankroll rules, and where the bankroll stands under them."""
+        now = self._now()
+        path = self.settings.bankroll_file
+        try:
+            rules = load_rules(path)
+        except BankrollError as error:
+            if path.exists():
+                raise
+            # No rules have been set, which is the owner's choice and not a failure.
+            return reports.bankroll_page(None, now, sentence(str(error)))
+        log = read_log(self.settings.bets_file, missing_ok=True)
+        return reports.bankroll_page(standing(rules, log, now), now, None)
+
+    def summary(self, year: int | None = None) -> reports.SummaryPage:
+        """A year's settled bets added up. The year is this one unless another is asked for."""
+        now = self._now()
+        log = read_log(self.settings.bets_file, missing_ok=True)
+        years = {year_of(bet) for bet in log if not bet.is_open} | {now.year}
+        return reports.summary_page(summarize(log, year or now.year), sorted(years), now)
+
+    def backtest(self) -> reports.BacktestPage:
+        """The last backtest kept, and whether one is running now."""
+        run = self._unsaved_run or latest_run(self.settings)
+        return reports.backtest_page(run, self._backtesting.locked())
+
+    def run_backtest(self) -> reports.BacktestPage:
+        """Run the backtest with its defaults and keep the result. It takes a while."""
+        if not self._backtesting.acquire(blocking=False):
+            raise CannotError("A backtest is already running. This page shows it once it is done.")
+        try:
+            now = self._clock()
+            dataset = self._datasets(seasons_to_load(default_seasons(now.date())))
+            try:
+                report = backtest(standard_rules(), Choices(), self.settings, dataset, now)
+            except BacktestError as error:
+                raise CannotError(sentence(str(error))) from None
+            run = run_page(report, FROM_APP)
+            self._unsaved_run = None if save_run(self.settings, run) else run
+        finally:
+            self._backtesting.release()
+        return self.backtest()
+
+    def _now(self) -> datetime:
+        """The time now in Eastern time, which the betting reports show, as the books do."""
+        return self._clock().astimezone(PENNSYLVANIA)
+
+    def _price_state(
+        self, kept: KeptPrices, cost: int, *, read: bool, needed: bool = True
+    ) -> PriceState:
+        return PriceState(
+            read_at=min(kept.fetched) if read and kept.fetched else None,
+            cost=cost,
+            key_set=bool(self.settings.odds_api_key),
+            usage=kept.usage(),
+            needed=needed,
+        )
 
     @contextmanager
     def _week(
         self, week: int | None, refresh: bool, league_id: str | None = None
-    ) -> Iterator[tuple[Week, list[LeagueLineup]]]:
+    ) -> Iterator[tuple[Week, list[LeagueLineup], Weeks]]:
         """What a request needs to look at one week, for every league or for one."""
         username = self.settings.sleeper_username
         if not username:
@@ -125,14 +356,20 @@ class Engine:
                     raise NotFoundError(f"{user.name} has no league with that id in {season}.")
             year = int(season)
             projector = self._projector(year)
-            week = week or client.state().week
-            if not projector.dataset.schedule.has_games(year, week):
+            schedule = projector.dataset.schedule
+            current = client.state().week
+            week = week or current
+            if not schedule.has_games(year, week):
                 raise NotFoundError(
                     f"The schedule has no regular-season games in week {week} of {season}."
                 )
+            weeks = Weeks(
+                [number for number in range(1, LAST_WEEK + 1) if schedule.has_games(year, number)],
+                current,
+            )
             lineups = fetch_lineups(client, user, leagues)
             now = self._clock()
-            yield Week(client, user, projector, client.players(), year, week, now), lineups
+            yield Week(client, user, projector, client.players(), year, week, now), lineups, weeks
 
     def _projector(self, season: int) -> Projector:
         """The projector for a season, built again once its data is due to be read again."""
@@ -140,7 +377,9 @@ class Engine:
         kept = self._projectors.get(season)
         if kept is not None and now - kept[0] < timedelta(seconds=DATASET_MAX_AGE):
             return kept[1]
-        projector = Projector(self._datasets([season - 1, season]))
+        dataset = self._datasets([season - 1, season])
+        source = build_source(self.settings.projection_source, dataset)
+        projector = Projector(dataset, source=source)
         self._projectors[season] = (now, projector)
         return projector
 
@@ -150,6 +389,11 @@ class Engine:
             cache=FileCache(self.settings.cache_dir), limiter=self._limiter, refresh=refresh
         ) as client:
             yield client
+
+    @contextmanager
+    def _open_odds(self, cache: Cache) -> Iterator[OddsSource]:
+        with TheOddsApiClient(self.settings.odds_api_key, cache=cache) as source:
+            yield source
 
     def _load_dataset(self, seasons: list[int]) -> Dataset:
         cache_dir = self.settings.cache_dir

@@ -10,6 +10,7 @@ from sports_tools.backtest.report import (
     build_report,
     chart,
     difference,
+    gap_line,
     headline,
     join,
     link_line,
@@ -19,7 +20,7 @@ from sports_tools.backtest.report import (
     signed,
     spread_line,
 )
-from sports_tools.backtest.scores import Band, Link
+from sports_tools.backtest.scores import Band, GapCheck, Link, SpreadFit
 from sports_tools.sleeper.models import RosterSlots
 from tests.backtest.builders import call, graded
 
@@ -72,7 +73,11 @@ def test_build_report_scores_the_calls_and_the_projections() -> None:
     )
     assert built.log_loss is not None
     assert built.calibration_gap is not None
-    assert built.spread_scale is not None
+    assert built.spread_fit is not None
+    assert built.spread_fit.weeks == 2
+    # The two calls stated at 80% or more are the ones whose gap is checked.
+    assert built.gap is not None
+    assert (built.gap.calls, built.gap.projected) == (2, 2.0)
     # The back and the receiver are teammates who could meet at the flex, in both weeks.
     assert built.link is not None
     assert built.teammates == built.link
@@ -86,6 +91,18 @@ def test_build_report_scores_the_calls_and_the_projections() -> None:
     ]
 
 
+def test_the_report_names_the_projection_source_replayed() -> None:
+    text = render_text(report(replace(SETUP, source="model")))
+
+    assert (
+        "\nProjections: the usage model, built from snaps, targets, carries, the matchup and "
+        "team totals.\n"
+    ) in text
+    assert "<p>Projections: the usage model, built from" in render_html(
+        report(replace(SETUP, source="model"))
+    )
+
+
 def test_render_text() -> None:
     text = render_text(report())
 
@@ -93,6 +110,7 @@ def test_render_text() -> None:
         "Backtest of the projections and the start/sit confidence\n"
         "Seasons 2025 and 2026: 2 finished weeks replayed, 6 projections graded.\n"
         "Scoring: standard, with 0.5 points for each reception.\n"
+        "Projections: the baseline, an average of each player's recent games.\n"
         "Made-up leagues: 5 a week, each of 12 teams starting QB, RB, FLEX with a bench of 2 "
         "(seed 1).\n"
         "Spreads: the typical past miss times 1.06, the setting the weekly commands use "
@@ -110,9 +128,13 @@ def test_render_text() -> None:
         "  Brier score: 0.252. A 50% guess on every call scores 0.250, and lower is better.\n"
         "  Log loss: 0.731. A 50% guess scores 0.693.\n"
         "  Average gap between stated and right across the bands: 24.2 points.\n"
-        "  Best-fitting spread: 0.66 times the spreads used, so the calls would have fitted "
-        "best with every spread 34% narrower. The spreads used already hold the setting of "
-        "1.06, so the setting that fits these calls best is 0.70.\n"
+        "  Best-fitting spread: 0.66 times the spreads used, but these 2 weeks are too few "
+        "to pin it down: spreads far narrower and far wider fit them about as well. The "
+        "spreads used already hold the setting of 1.06 (SPREAD_SCALE), so the setting that "
+        "fits best is 0.70, which says little yet.\n"
+        "  Calls stated at 80% or more: across 2 calls the starter was projected 2.0 points "
+        "ahead and finished 2.0 ahead (+0.0 ± 0.0), which is inside its margin, so the "
+        "projected gaps held up.\n"
     )
     assert (
         "  Two players in the same game: 2 calls, stated 65.5%, right 100.0% "
@@ -207,25 +229,113 @@ def test_headline(right: float, margin: float | None, ending: str) -> None:
         (0.8, "so the calls would have fitted best with every spread 20% narrower."),
     ],
 )
-def test_spread_line(scale: float, ending: str) -> None:
-    assert spread_line(scale, 1.0) == (
+def test_spread_line_without_a_range(scale: float, ending: str) -> None:
+    assert spread_line(SpreadFit(scale, None, 1), 1.0) == (
         f"Best-fitting spread: {scale:.2f} times the spreads used, {ending} "
-        "The spreads used already hold the setting of 1.00, so the setting that fits these "
-        f"calls best is {scale:.2f}."
+        "The spreads used already hold the setting of 1.00 (SPREAD_SCALE), so the setting "
+        f"that fits these calls best is {scale:.2f}. These calls cannot say how steady that "
+        "figure is."
     )
 
 
 def test_spread_line_gives_the_setting_that_fits_best() -> None:
     # The fit is measured against spreads that already hold the setting, so the setting
     # that fits best is the two multiplied.
-    assert spread_line(1.0).endswith(
-        "The spreads used already hold the setting of 1.06, so the setting that fits these "
-        "calls best is 1.06."
+    assert "of 1.06 (SPREAD_SCALE), so the setting that fits these calls best is 1.06." in (
+        spread_line(SpreadFit(1.0, None, 1))
     )
-    assert spread_line(1.1, 1.06).endswith("calls best is 1.17.")
-    assert spread_line(0.9, 1.2).endswith(
-        "The spreads used already hold the setting of 1.20, so the setting that fits these "
-        "calls best is 1.08."
+    assert "calls best is 1.17." in spread_line(SpreadFit(1.1, None, 1), 1.06)
+    assert "of 1.20 (SPREAD_SCALE), so the setting that fits these calls best is 1.08." in (
+        spread_line(SpreadFit(0.9, None, 1), 1.2)
+    )
+
+
+def test_spread_line_gives_the_range_the_weeks_allow() -> None:
+    assert spread_line(SpreadFit(1.02, 1.04, 188)) == (
+        "Best-fitting spread: 1.02 times the spreads used. Anything from 0.98 to 1.06 fits "
+        "these 188 weeks about as well, so the spreads are the right size as far as these "
+        "weeks can tell. The spreads used already hold the setting of 1.06 (SPREAD_SCALE), "
+        "so the setting that fits best is 1.08, and 1.04 to 1.12 would do about as well."
+    )
+
+
+def test_spread_line_says_what_narrows_a_wide_range() -> None:
+    assert spread_line(SpreadFit(1.02, 1.09, 31)) == (
+        "Best-fitting spread: 1.02 times the spreads used. Anything from 0.94 to 1.11 fits "
+        "these 31 weeks about as well, so the spreads are the right size as far as these "
+        "weeks can tell. The spreads used already hold the setting of 1.06 (SPREAD_SCALE), "
+        "so the setting that fits best is 1.08, and 0.99 to 1.18 would do about as well. "
+        "That range is wide because the weeks are few: more seasons narrow it, and more "
+        "leagues hardly do."
+    )
+
+
+@pytest.mark.parametrize(("scale", "wanted"), [(1.2, "wider"), (0.8, "narrower")])
+def test_spread_line_says_when_the_spreads_used_are_outside_the_range(
+    scale: float, wanted: str
+) -> None:
+    line = spread_line(SpreadFit(scale, 1.04, 188), 1.0)
+
+    assert line == (
+        f"Best-fitting spread: {scale:.2f} times the spreads used. Anything from "
+        f"{scale / 1.04:.2f} to {scale * 1.04:.2f} fits these 188 weeks about as well, so "
+        f"the calls would have fitted better with {wanted} spreads. The spreads used "
+        "already hold the setting of 1.00 (SPREAD_SCALE), so the setting that fits best is "
+        f"{scale:.2f}, and {scale / 1.04:.2f} to {scale * 1.04:.2f} would do about as well."
+    )
+
+
+@pytest.mark.parametrize("margin", [1.6, 65.0])
+def test_spread_line_says_when_the_weeks_cannot_pin_the_fit_down(margin: float) -> None:
+    # A range from well under the spreads used to well over them says nothing.
+    assert spread_line(SpreadFit(1.0, margin, 2)) == (
+        "Best-fitting spread: 1.00 times the spreads used, but these 2 weeks are too few "
+        "to pin it down: spreads far narrower and far wider fit them about as well. The "
+        "spreads used already hold the setting of 1.06 (SPREAD_SCALE), so the setting that "
+        "fits best is 1.06, which says little yet."
+    )
+
+
+GAP_START = (
+    "Calls stated at 80% or more: across 4,321 calls the starter was projected 10.8 points "
+    "ahead and finished"
+)
+
+
+def gap(starter: float, other: float, margin: float | None, calls: int = 4321) -> GapCheck:
+    return GapCheck(0.8, calls, 10.8, starter, other, margin)
+
+
+def test_the_gap_line_says_when_the_projected_gaps_held_up() -> None:
+    assert gap_line(gap(-0.4, 0.1, 0.6)) == (
+        f"{GAP_START} 10.3 ahead (-0.5 ± 0.6), which is inside its margin, so the projected "
+        "gaps held up."
+    )
+
+
+def test_the_gap_line_says_when_the_gaps_were_projected_too_wide() -> None:
+    assert gap_line(gap(-1.2, 0.2, 0.5)) == (
+        f"{GAP_START} 9.4 ahead (-1.4 ± 0.5). The starter scored 1.2 points below his "
+        "projection and the other player 0.2 points above his. So the gaps these calls rest "
+        "on were projected too wide, which makes the calls too confident. That is a matter "
+        "for the projections: a wider spread offsets it on average and does not cure it."
+    )
+
+
+def test_the_gap_line_says_when_the_gaps_were_projected_too_narrow() -> None:
+    assert gap_line(gap(0.9, -0.3, 0.5)) == (
+        f"{GAP_START} 12.0 ahead (+1.2 ± 0.5). The starter scored 0.9 points above his "
+        "projection and the other player 0.3 points below his. So the gaps these calls rest "
+        "on were projected too narrow, which makes the calls too cautious. That is a matter "
+        "for the projections and not the spreads."
+    )
+
+
+def test_the_gap_line_needs_two_weeks_to_judge() -> None:
+    assert gap_line(gap(-2.0, 0.0, None, calls=1)) == (
+        "Calls stated at 80% or more: across 1 call the starter was projected 10.8 points "
+        "ahead and finished 8.8 ahead (-2.0), over too few weeks to say whether that is "
+        "chance."
     )
 
 

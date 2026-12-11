@@ -137,6 +137,8 @@ def test_a_call_is_graded_against_what_the_two_players_scored() -> None:
     assert back.confidence == pytest.approx(chance_to_outscore(14.0, 6.0, 9.0, 4.0))
     assert back.outcome == 0.0  # 3 points against 11
     assert back.same_game is True
+    # The back scored 11 below his projection and the receiver 2 above his.
+    assert (back.starter_miss, back.other_miss) == (-11.0, 2.0)
     assert flex.gap == pytest.approx(3.0)
     assert flex.confidence == pytest.approx(chance_to_outscore(12.0, 5.0, 9.0, 4.0))
     assert flex.outcome == 0.0  # 9 points against 11

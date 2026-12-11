@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from sports_tools.lineup.advice import advise
-from sports_tools.lineup.report import Report, TeamAdvice
+from sports_tools.lineup.report import Report, TeamAdvice, notes_for
 from sports_tools.projections.outlook import PlayerOutlook, Projector
 from sports_tools.sleeper import SleeperClient
 from sports_tools.sleeper.lineup import LeagueLineup, find_roster
@@ -112,4 +112,5 @@ def start_sit(context: Week, lineups: Sequence[LeagueLineup]) -> Report:
         )
         for entry in lineups
     ]
-    return Report(context.season, context.week, context.now, teams)
+    notes = notes_for(context.projector.source)
+    return Report(context.season, context.week, context.now, teams, notes=notes)

@@ -15,6 +15,11 @@ Four things limit the choice:
 The confidence in a call is the probability that the starter outscores the best
 alternative: the player who would come into the lineup if the starter were taken out.
 Two players in the same game are linked by `SAME_GAME_LINK`.
+
+A change to the lineup is about who starts: a player who comes in, the player who goes
+out, or both. A starter who stays in the lineup is never a change, whichever slot he ends
+up in. When the player coming in only fits a slot another starter holds, that starter
+moves, and the move is recorded with the change it makes room for.
 """
 
 from collections.abc import Mapping
@@ -83,17 +88,17 @@ class Call:
     status: Status | None
     # Who is in the slot now.
     was: PlayerOutlook | None
+    # Whether the call changes who starts: the player comes in from the bench, or the
+    # starter in the slot leaves the lineup and nobody can replace him. A starter who only
+    # moves here from another slot is not a change.
+    changed: bool
+    # The slot he starts in now, when he moves here from another one.
+    moved_from: str | None
     # The player who would come into the lineup if the starter were taken out.
     alternative: PlayerOutlook | None
     # The probability the starter outscores the alternative. None without both projections.
     confidence: float | None
     reasons: tuple[str, ...]
-
-    @property
-    def changed(self) -> bool:
-        now = self.player.player_id if self.player else None
-        before = self.was.player_id if self.was else None
-        return now != before
 
     @property
     def coin_flip(self) -> bool:
@@ -119,19 +124,6 @@ class BenchCall:
 
 
 @dataclass(frozen=True)
-class Change:
-    """A player to bring in, the player he replaces, or both."""
-
-    slot: str
-    # None when a starter comes out and nobody can replace him.
-    start: PlayerOutlook | None
-    # None when the player coming in fills a slot that is empty now.
-    sit: PlayerOutlook | None
-    # The expected points the change adds.
-    gain: float
-
-
-@dataclass(frozen=True)
 class Move:
     """A starter who stays in the lineup but changes slot, to make room for a change."""
 
@@ -141,11 +133,28 @@ class Move:
 
 
 @dataclass(frozen=True)
+class Change:
+    """A player to bring in, the player he replaces, or both."""
+
+    # The slot the player coming in takes, or the slot the player going out leaves empty.
+    slot: str
+    # None when a starter comes out and nobody can replace him.
+    start: PlayerOutlook | None
+    # None when the player coming in fills a slot that is empty now.
+    sit: PlayerOutlook | None
+    # The expected points the change adds.
+    gain: float
+    # The starters who change slot so that the player coming in fits, in the order to make
+    # the moves in. Each of them starts before and after.
+    moves: tuple[Move, ...] = ()
+
+
+@dataclass(frozen=True)
 class Advice:
     calls: tuple[Call, ...]
     bench: tuple[BenchCall, ...]
+    # Who to bring in and who to take out. Empty when the same players start as now.
     changes: tuple[Change, ...]
-    moves: tuple[Move, ...]
     # The expected points of the lineup as it is now, and as recommended.
     current_points: float
     recommended_points: float
@@ -153,6 +162,11 @@ class Advice:
     @property
     def gain(self) -> float:
         return self.recommended_points - self.current_points
+
+    @property
+    def moves(self) -> tuple[Move, ...]:
+        """Every starter who changes slot. Each move belongs to the change it makes room for."""
+        return tuple(move for change in self.changes for move in change.moves)
 
 
 def is_ruled_out(outlook: PlayerOutlook) -> bool:
@@ -179,7 +193,6 @@ def advise(lineup: TeamLineup, outlooks: Mapping[str, PlayerOutlook], now: datet
         calls=plan.calls(),
         bench=plan.bench_calls(),
         changes=plan.changes(),
-        moves=plan.moves(),
         current_points=sum(candidate.expected for candidate in plan.current.values()),
         recommended_points=sum(plan.candidates[item].expected for item in plan.chosen.values()),
     )
@@ -239,6 +252,16 @@ def _close_call(first: Candidate, second: Candidate) -> str:
     )
 
 
+@dataclass(frozen=True)
+class _Arrival:
+    """How a player coming into the lineup fits."""
+
+    # The player who leaves the lineup. None when the slots end at one that was empty.
+    leaver: Candidate | None
+    # The starters who change slot on the way, the first to move first.
+    moves: tuple[Move, ...]
+
+
 class _Plan:
     """The best lineup for one team, and the comparisons behind each call."""
 
@@ -270,7 +293,13 @@ class _Plan:
         keep = {index: candidate.player_id for index, candidate in self.current.items()}
         self.chosen = self._solve(self._options(fillers=True), keep)
         self.slot_of = {player_id: index for index, player_id in self.chosen.items()}
-        self._replaced = self._replacements()
+        self._arrivals = self._find_arrivals()
+        # For each starter who changes slot, the player he makes room for.
+        self._room_for = {
+            move.player.player_id: self.candidates[player_id]
+            for player_id, arrival in self._arrivals.items()
+            for move in arrival.moves
+        }
 
     def _eligible(self, candidate: Candidate) -> frozenset[int]:
         """The open slots a player may fill: those for his position, and the one he is in."""
@@ -300,21 +329,27 @@ class _Plan:
     def _solve(self, options: list[Option], keep: Mapping[int, str]) -> dict[int, str]:
         return self.fixed | best_lineup(len(self.slots), options, keep)
 
-    def _replacements(self) -> dict[str, Candidate | None]:
-        """For each player coming into the lineup, the player who leaves it to make room.
+    def _find_arrivals(self) -> dict[str, _Arrival]:
+        """For each player coming into the lineup, who leaves it and who moves to fit him.
 
         The newcomer's slot may belong to a starter who moves to another slot, so the
         moves are followed until they reach a player who leaves or a slot that was empty.
+        Every starter who changes slot is on one newcomer's path: the optimizer leaves a
+        starter where he is unless a newcomer needs his slot.
         """
-        replaced: dict[str, Candidate | None] = {}
+        arrivals: dict[str, _Arrival] = {}
         for index, player_id in sorted(self.chosen.items()):
             if self.candidates[player_id].slot is not None:
                 continue
-            leaver = self.current.get(index)
+            moves = []
+            source, leaver = index, self.current.get(index)
             while leaver is not None and leaver.player_id in self.slot_of:
-                leaver = self.current.get(self.slot_of[leaver.player_id])
-            replaced[player_id] = leaver
-        return replaced
+                target = self.slot_of[leaver.player_id]
+                moves.append(Move(leaver.outlook, self.slots[source], self.slots[target]))
+                source, leaver = target, self.current.get(target)
+            # The last starter on the path moves first, into the slot that is given up.
+            arrivals[player_id] = _Arrival(leaver, tuple(reversed(moves)))
+        return arrivals
 
     def _alternative(self, player_id: str) -> Candidate | None:
         """The player who would come into the lineup if this starter were taken out."""
@@ -354,6 +389,8 @@ class _Plan:
                 player=None,
                 status=None,
                 was=was.outlook if was else None,
+                changed=was is not None and was.player_id not in self.slot_of,
+                moved_from=None,
                 alternative=None,
                 confidence=None,
                 reasons=self._empty_reasons(was),
@@ -367,6 +404,8 @@ class _Plan:
             player=starter.outlook,
             status=starter.status,
             was=was.outlook if was else None,
+            changed=starter.slot is None,
+            moved_from=self._moved_from(starter, index),
             alternative=alternative.outlook if alternative else None,
             confidence=confidence,
             reasons=(
@@ -375,6 +414,12 @@ class _Plan:
                 else self._held_reasons(starter)
             ),
         )
+
+    def _moved_from(self, starter: Candidate, index: int) -> str | None:
+        """The slot a starter is in now, when the recommended lineup has him in another."""
+        if starter.slot is None or starter.slot == index:
+            return None
+        return self.slots[starter.slot]
 
     def _empty_reasons(self, was: Candidate | None) -> tuple[str, ...]:
         reasons = ["Nobody available can fill this slot."]
@@ -396,6 +441,12 @@ class _Plan:
         reasons = []
         if starter.slot is None:
             reasons.append(self._arrival(starter))
+        elif starter.player_id in self._room_for:
+            newcomer = self._room_for[starter.player_id]
+            reasons.append(
+                f"Already in your lineup at {self.slots[starter.slot]}. He moves here to "
+                f"make room for {newcomer.name}."
+            )
         if alternative is None:
             reasons.append("Nobody available on the bench can take his place.")
         else:
@@ -419,7 +470,10 @@ class _Plan:
 
     def _arrival(self, starter: Candidate) -> str:
         """Who a player coming into the lineup replaces, and why that player leaves."""
-        leaver = self._replaced[starter.player_id]
+        arrival = self._arrivals[starter.player_id]
+        leaver = arrival.leaver
+        if leaver is None and arrival.moves:
+            return "Comes in with nobody going out, because a slot is empty now."
         if leaver is None:
             return "Fills a slot that is empty now."
         why = _unavailable(leaver) or f"is projected for {leaver.expected:.1f} points"
@@ -466,28 +520,23 @@ class _Plan:
 
     def changes(self) -> tuple[Change, ...]:
         changes = []
-        for player_id, leaver in self._replaced.items():
-            starter = self.candidates[player_id]
+        for player_id, arrival in self._arrivals.items():
+            starter, leaver = self.candidates[player_id], arrival.leaver
             changes.append(
                 Change(
                     slot=self.slots[self.slot_of[player_id]],
                     start=starter.outlook,
                     sit=leaver.outlook if leaver else None,
                     gain=starter.expected - (leaver.expected if leaver else 0.0),
+                    moves=arrival.moves,
                 )
             )
-        replaced = {leaver.player_id for leaver in self._replaced.values() if leaver}
+        replaced = {
+            arrival.leaver.player_id for arrival in self._arrivals.values() if arrival.leaver
+        }
         for index, candidate in sorted(self.current.items()):
             if candidate.player_id not in self.slot_of and candidate.player_id not in replaced:
                 changes.append(
                     Change(self.slots[index], None, candidate.outlook, -candidate.expected)
                 )
         return tuple(changes)
-
-    def moves(self) -> tuple[Move, ...]:
-        return tuple(
-            Move(candidate.outlook, self.slots[candidate.slot], self.slots[index])
-            for index, player_id in sorted(self.chosen.items())
-            for candidate in [self.candidates[player_id]]
-            if candidate.slot is not None and candidate.slot != index
-        )

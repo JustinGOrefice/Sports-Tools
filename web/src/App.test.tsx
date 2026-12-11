@@ -1,38 +1,11 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { App } from "./App";
 import { lineupPage, noMovePage, overview, settings, waiversPage } from "./fixtures";
 import { links } from "./router";
+import { follow, open, serve } from "./testing";
 
 const LEAGUE = "800000000000000001";
-
-/** Answer each address the app asks for from a table, and record what was asked. */
-function serve(answers: Record<string, unknown>): string[] {
-  const asked: string[] = [];
-  vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
-    const address = typeof input === "string" ? input : "";
-    asked.push(address);
-    const body = answers[address];
-    if (body === undefined) {
-      return Promise.resolve(new Response(JSON.stringify({ detail: "Not found" }), { status: 404 }));
-    }
-    return Promise.resolve(new Response(JSON.stringify(body)));
-  });
-  return asked;
-}
-
-function open(hash: string) {
-  window.location.hash = hash;
-  return render(<App />);
-}
-
-function follow(hash: string) {
-  act(() => {
-    window.location.hash = hash;
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
-  });
-}
 
 describe("the dashboard", () => {
   it("lists every league with a line on its lineup", async () => {
@@ -162,6 +135,35 @@ describe("a league's lineup", () => {
     expect(kicker?.textContent).toContain("Nobody available");
   });
 
+  it("puts a starter who only changes slot under the change he makes room for", async () => {
+    const { lineup } = lineupPage;
+    if (lineup === null) throw new Error("the fixture has a lineup");
+    const [quarterback, flex] = lineup.calls;
+    if (quarterback === undefined || flex === undefined) throw new Error("the fixture has calls");
+    const room = "To make room, move Quinn Backer from SUPER_FLEX to QB. He starts either way.";
+    const moved = {
+      ...lineup,
+      changes: [{ text: "Start Flex Option (WR, GB) at SUPER_FLEX (+5.6)", room: [room] }],
+      // The quarterback starts either way, so only the player coming in is marked as new.
+      calls: [{ ...quarterback, reasons: ["Already in your lineup at SUPER_FLEX."] }, flex],
+    };
+    serve({ [`/api/leagues/${LEAGUE}/lineup`]: { ...lineupPage, lineup: moved } });
+
+    open(links.lineup(LEAGUE));
+
+    const step = await screen.findByText(room);
+    expect(step.className).toBe("soft");
+    expect(step.parentElement?.textContent).toContain("Start Flex Option (WR, GB) at SUPER_FLEX");
+    const section = screen.getByRole("heading", { name: "Recommended lineup" }).parentElement;
+    if (section === null) throw new Error("the lineup has a section");
+    const cards = within(section)
+      .getAllByRole("listitem")
+      .filter((item) => item.className.startsWith("card"));
+    expect(cards.map((card) => card.className)).toEqual(["card", "card changed"]);
+    expect(cards[0]?.textContent).toContain("Already in your lineup at SUPER_FLEX.");
+    expect(cards[0]?.textContent).not.toContain("New");
+  });
+
   it("shows the bench and why each player sits", async () => {
     serve({ [`/api/leagues/${LEAGUE}/lineup`]: lineupPage });
 
@@ -267,6 +269,19 @@ describe("the settings page", () => {
     expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
   });
 
+  it("says how to put the app on a home screen when the browser has not offered to", async () => {
+    serve({ "/api/settings": settings });
+
+    open(links.settings);
+
+    await screen.findByText("test_manager");
+    expect(screen.getByRole("heading", { name: "Install" })).toBeTruthy();
+    expect(screen.getByText(/tap Share, then Add to Home Screen/)).toBeTruthy();
+    expect(screen.getByText(/Install app or Add to Home screen/)).toBeTruthy();
+    expect(screen.getByText(/needs the service on https/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Install on this device" })).toBeNull();
+  });
+
   it("says when the username is missing and the key is set", async () => {
     serve({ "/api/settings": { ...settings, sleeper_username: null, odds_api_key_set: true } });
 
@@ -281,9 +296,142 @@ describe("an address the app does not know", () => {
   it("offers the way back", () => {
     serve({});
 
-    open("#/bets");
+    open("#/trades");
 
     expect(screen.getByRole("heading", { name: "Page not found" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Back to your leagues" }).getAttribute("href")).toBe("#/");
+  });
+});
+
+describe("the week picker", () => {
+  it("offers the season's weeks and marks this one", async () => {
+    serve({ "/api/overview": overview });
+
+    open("");
+
+    const picker = await screen.findByLabelText("Week");
+    expect(picker).toHaveProperty("value", "15");
+    const options = within(picker).getAllByRole("option");
+    expect(options).toHaveLength(18);
+    expect(options.map((option) => option.textContent).slice(13, 16)).toEqual([
+      "14",
+      "15 (this week)",
+      "16",
+    ]);
+  });
+
+  it("changes the address, asks for that week and keeps it on the way to a league", async () => {
+    const asked = serve({
+      "/api/overview": overview,
+      "/api/overview?week=14": { ...overview, week: 14 },
+      [`/api/leagues/${LEAGUE}/lineup?week=14`]: { ...lineupPage, week: 14 },
+      [`/api/leagues/${LEAGUE}/waivers?week=14`]: { ...waiversPage, week: 14 },
+    });
+    open("");
+
+    fireEvent.change(await screen.findByLabelText("Week"), { target: { value: "14" } });
+
+    expect(await screen.findByText("Test Manager · week 14 of 2026")).toBeTruthy();
+    expect(window.location.hash).toBe("#/?week=14");
+    expect(asked).toEqual(["/api/overview", "/api/overview?week=14"]);
+    expect(screen.getByLabelText("Week")).toHaveProperty("value", "14");
+    const league = screen.getByRole("link", { name: /Synthetic League/ });
+    expect(league.getAttribute("href")).toBe(`#/leagues/${LEAGUE}?week=14`);
+
+    follow(`#/leagues/${LEAGUE}?week=14`);
+
+    expect(await screen.findByText("Synthetic Squad · 8-5-1 · week 14")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Waivers" }).getAttribute("href")).toBe(
+      `#/leagues/${LEAGUE}/waivers?week=14`,
+    );
+    expect(screen.getByRole("link", { name: "Leagues" }).getAttribute("href")).toBe("#/?week=14");
+    expect(screen.getByRole("link", { name: "Sports Tools" }).getAttribute("href")).toBe("#/");
+
+    follow(`#/leagues/${LEAGUE}/waivers?week=14`);
+
+    expect(await screen.findByRole("heading", { name: /Waiver targets/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Lineup" }).getAttribute("href")).toBe(
+      `#/leagues/${LEAGUE}?week=14`,
+    );
+    expect(asked.slice(2)).toEqual([
+      `/api/leagues/${LEAGUE}/lineup?week=14`,
+      `/api/leagues/${LEAGUE}/waivers?week=14`,
+    ]);
+  });
+
+  it("drops the week from the address when this week is chosen again", async () => {
+    serve({
+      [`/api/leagues/${LEAGUE}/lineup`]: lineupPage,
+      [`/api/leagues/${LEAGUE}/lineup?week=14`]: { ...lineupPage, week: 14 },
+    });
+    open(`#/leagues/${LEAGUE}?week=14`);
+
+    fireEvent.change(await screen.findByLabelText("Week"), { target: { value: "15" } });
+
+    expect(await screen.findByText("Synthetic Squad · 8-5-1 · week 15")).toBeTruthy();
+    expect(window.location.hash).toBe(`#/leagues/${LEAGUE}`);
+  });
+
+  it("refreshes the week that is shown", async () => {
+    const asked = serve({
+      "/api/overview?week=14": { ...overview, week: 14 },
+      "/api/overview?week=14&refresh=true": { ...overview, week: 14, user: "Test Manager again" },
+    });
+    open("#/?week=14");
+    await screen.findByText("Test Manager · week 14 of 2026");
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh from Sleeper" }));
+
+    expect(await screen.findByText("Test Manager again · week 14 of 2026")).toBeTruthy();
+    expect(asked).toEqual(["/api/overview?week=14", "/api/overview?week=14&refresh=true"]);
+  });
+
+  it("offers the way back to this week from a week the service cannot show", async () => {
+    serve({});
+
+    open(`#/leagues/${LEAGUE}/waivers?week=18`);
+
+    expect((await screen.findByRole("alert")).textContent).toBe("Not found");
+    expect(screen.getByRole("link", { name: "Show this week" }).getAttribute("href")).toBe(
+      `#/leagues/${LEAGUE}/waivers`,
+    );
+  });
+
+  it("offers no way back when no week was chosen", async () => {
+    serve({});
+
+    open("");
+
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("link", { name: "Show this week" })).toBeNull();
+  });
+});
+
+describe("the main links", () => {
+  it("lead to every page and mark the one that is open", async () => {
+    serve({});
+
+    open(links.bankroll);
+
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    const found = within(nav)
+      .getAllByRole("link")
+      .map((link) => [link.textContent, link.getAttribute("href")]);
+    expect(found).toEqual([
+      ["Leagues", "#/"],
+      ["Promotions", "#/promos"],
+      ["Smart bets", "#/smart-bets"],
+      ["Bets", "#/bets"],
+      ["Backtest", "#/backtest"],
+      ["Settings", "#/settings"],
+    ]);
+    // The bets page has tabs of its own, and each of them is still the bets page.
+    expect(within(nav).getByRole("link", { name: "Bets" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+    expect(within(nav).getByRole("link", { name: "Leagues" }).getAttribute("aria-current")).toBeNull();
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeTruthy();
+    });
   });
 });

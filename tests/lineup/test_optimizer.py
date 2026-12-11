@@ -66,6 +66,22 @@ def test_equal_lineups_are_settled_by_who_is_already_there() -> None:
     assert best_lineup(2, options, {0: "b", 1: "c"}) == {0: "b", 1: "c"}
 
 
+def test_a_player_who_already_starts_is_preferred_to_one_worth_the_same() -> None:
+    # "new" must take slot 0, so "starter" has to leave it. He is worth what "bench" is.
+    options = [
+        option("bench", 10.0, 1),
+        option("new", 15.0, 0),
+        option("starter", 10.0, 0, 1),
+        option("low", 5.0, 1),
+    ]
+
+    assert best_lineup(2, options, {0: "starter", 1: "low"}) == {0: "new", 1: "starter"}
+    assert best_lineup(2, list(reversed(options)), {0: "starter", 1: "low"}) == {
+        0: "new",
+        1: "starter",
+    }
+
+
 def test_keeping_a_player_in_place_never_costs_points() -> None:
     options = [option("worse", 9.9, 0), option("better", 10.0, 0)]
 

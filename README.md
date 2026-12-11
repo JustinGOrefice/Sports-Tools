@@ -6,8 +6,8 @@ So far it reads your Sleeper leagues, projects each of your players' points unde
 league's scoring, recommends who to start, with a confidence for each call, and ranks the
 free agents worth picking up, with a drop for each. It also values the sportsbook promotions
 you enter and picks the best play for each, and keeps a log of your bets with their return
-and closing-line value. A first web app shows the lineup and waiver calls in a browser on
-your own computer. The rest of the betting tools are still to come.
+and closing-line value. A web app shows all of it in a browser on your own computer: the
+lineup and waiver calls, the promotions, the smart bets, the bet log and the backtest.
 [ROADMAP.md](ROADMAP.md) has the plan, the
 phases and the legal and compliance rules that all work here follows.
 
@@ -79,13 +79,47 @@ near kickoff, so it says nothing about injuries or late scratches.
 Quarterbacks, running backs, receivers, tight ends and kickers are projected. Team
 defences and individual defenders are not.
 
+### A second source: the usage model
+
+`projections`, `start-sit` and `waivers` take `--source model`, and
+`SPORTS_TOOLS_PROJECTIONS=model` in `.env` sets it for every command and for the web
+app's service. The baseline stays the default.
+
+```bash
+uv run sports-tools start-sit --source model
+```
+
+- **Usage.** The model takes a player's share of his team's pass attempts, carries and
+  targets, weighted heavily towards his latest games, and his share of the offence's
+  snaps, which shows a change of role before the statistics do. The share is multiplied
+  by the attempts, carries and targets his team is expected to have.
+- **Efficiency.** Completions, yards and touchdowns for each chance come from his games
+  this season and last, pulled towards the average for his position. Touchdowns are
+  pulled hardest.
+- **Matchup and team totals.** Yards are scaled by what the opposing defence has allowed
+  for each chance, and yards and touchdowns by the points the betting lines expect from
+  his team. Neither moves a statistic by more than 20%.
+- **Blend.** The result is four parts model to one part baseline. Kickers, and the
+  statistics the model leaves alone, such as fumbles, keep the baseline's figures.
+- **What it leaves out.** It does not know who is injured, so an absent teammate's
+  chances are not handed to anyone. It does not use player prop lines, which need a paid
+  odds plan.
+
+Its settings were fitted on the 2013 to 2019 seasons and on no later one.
+`sports-tools backtest --compare` scores it beside the baseline on the same players and
+weeks: see [Backtest](#backtest). The +/- figures are measured from the model's own past
+misses, with the 6% that was fitted for the baseline, and the backtest says whether that
+setting still fits.
+
 The statistics and schedules come from [nflverse](https://github.com/nflverse), which
 publishes them under [CC BY 4.0](https://github.com/nflverse/nflverse-data/blob/main/LICENSE.md),
 and are read with [nflreadpy](https://pypi.org/project/nflreadpy/). The table that links
 nflverse players to Sleeper's comes from
-[DynastyProcess](https://github.com/dynastyprocess/data). The downloads are kept for up to
-a day in your user cache directory, outside the repository, so the first run of a day is
-slower than the rest.
+[DynastyProcess](https://github.com/dynastyprocess/data). The usage model also reads
+nflverse's snap counts, which start in 2012, and nflverse's table of players to match
+them. If the snap counts cannot be loaded, the commands carry on without them. The
+downloads are kept for up to a day in your user cache directory, outside the repository,
+so the first run of a day is slower than the rest.
 
 ## Start/sit
 
@@ -129,6 +163,13 @@ committed or posted anywhere.
   seasons on made-up leagues, counting only players who went on to play and using each
   game's betting line as it stood near kickoff. It does not check them on your own
   rosters, and it does not check the waiver percentages or bids at all.
+- A change is a player coming into your lineup or going out of it. A player who starts
+  now and still starts is never listed as a change or marked `NEW`, whichever slot he is
+  in, and the lineup keeps your starters in the slots they are in wherever it can. When
+  the player coming in only fits a slot another starter holds, that starter has to move.
+  The move is listed under the change it makes room for, as
+  `To make room, move Third Back from FLEX to RB. He starts either way.`
+- A starter is never swapped for a bench player projected for the same points.
 - Under each call are the main reasons for it: the gap to the alternative, who a new
   starter replaces and why, and anything to check, such as an injury status or a
   projection that rests on only a few games.
@@ -363,8 +404,11 @@ league and needs no key or username unless you pass `--league`.
 ```bash
 uv run sports-tools backtest                          # the latest season and the one before
 uv run sports-tools backtest --seasons 2024 2025      # other seasons
+uv run sports-tools backtest --seasons 2021 2022 2023 2024 2025 2026   # more weeks, steadier figures
 uv run sports-tools backtest --league dynasty         # under one league's scoring and lineup
 uv run sports-tools backtest --html reports/backtest.html   # with a calibration chart
+uv run sports-tools backtest --source model           # grade the usage model in place of the baseline
+uv run sports-tools backtest --compare --seasons 2020 2021 2022 2023 2024 2025 2026   # the two side by side
 ```
 
 With made-up seasons, and some rows left out:
@@ -383,7 +427,8 @@ Start/sit calls: 1,190 graded
   All calls       1,190     71.5%    78.9%   +7.4 ± 3.6      too cautious
 
   Brier score: 0.169. A 50% guess on every call scores 0.250, and lower is better.
-  Best-fitting spread: 0.82 times the spreads used, so the calls would have fitted best with every spread 18% narrower. The spreads used already hold the setting of 1.06, so the setting that fits these calls best is 0.87.
+  Best-fitting spread: 0.82 times the spreads used. Anything from 0.71 to 0.96 fits these 17 weeks about as well, so the calls would have fitted better with narrower spreads. The spreads used already hold the setting of 1.06 (SPREAD_SCALE), so the setting that fits best is 0.87, and 0.75 to 1.02 would do about as well. That range is wide because the weeks are few: more seasons narrow it, and more leagues hardly do.
+  Calls stated at 80% or more: across 289 calls the starter was projected 6.1 points ahead and finished 6.0 ahead (-0.1 ± 0.6), which is inside its margin, so the projected gaps held up.
   Two players in the same game: 499 calls, stated 71.7%, right 78.6% (+6.9 ± 5.6, too cautious).
   Link between two players in the same game: -0.02 ± 0.03 across 1,564 pairs who could meet in one call (teammates -0.11 and opponents +0.05). 0 is no link, and 1 is two scores that rise and fall as one. The calls use a link of 0.00 (SAME_GAME_LINK), which fits the pairs taken together but not the teammates and opponents alone, so one setting may not be enough for both.
 
@@ -398,13 +443,31 @@ Projections against results, for players projected for 5 points or more
   the verdict says whether the difference is outside it.
 - **Scores.** The Brier score and the log loss put one number on all the calls, to compare
   one projection model with another. The best-fitting spread is the one multiplier on
-  every +/- figure that would have made the calls fit best.
+  every +/- figure that would have made the calls fit best, with the range of multipliers
+  that fit the weeks replayed about as well.
+- **What the figures rest on.** Every margin and range counts a week as one unit, because
+  the made-up leagues of one week share its players. So the figures rest on the finished
+  weeks replayed, not on the number of calls. More `--leagues` deal the same weeks again
+  and steady the figures only a little. More `--seasons` are what narrow a margin: two
+  seasons are about 30 weeks, and a setting fitted on them is good to about one part in
+  ten either way.
 - **The spread setting.** Every +/- figure is the typical past miss times `SPREAD_SCALE`,
   a named setting in `src/sports_tools/projections/spread.py`. It is 1.06, because a run
   over the 2025 and 2026 seasons on 2026-12-10 fitted best with every spread 6% wider.
-  The backtest grades the spreads with that setting in them, so a best-fitting spread
-  near 1.00 means the setting still fits. The same line gives the setting that would fit
-  best, which is the figure to put in `SPREAD_SCALE` after a later run.
+  Those two seasons are 31 weeks, which could not tell 1.06 from 1.08. The same measure
+  over the 2016 to 2026 seasons, 188 weeks, came out between 1.07 and 1.08, with 1.02 to
+  1.12 fitting about as well, so 1.06 stands. The backtest grades the spreads with that
+  setting in them, so a range that holds 1.00 means the setting still fits. The same line
+  gives the setting that would fit best and the range around it. Change `SPREAD_SCALE`
+  only when it falls outside that range on a run over many seasons.
+- **The gaps behind the confident calls.** A call is confident when the starter is
+  projected well ahead of the other player. For the calls stated at 80% or more, the
+  backtest compares that projected gap with the gap the two players finished with. When
+  the starters fall short of their projections by more than the margin, the calls are
+  too confident because the gaps were projected too wide, and no spread setting cures
+  that: it is a matter for the projections. Over the 2016 to 2026 seasons the calls
+  stated above 90% were right about 88% of the time, and this was the cause: the starter
+  was projected 16 points ahead and finished 14 ahead.
 - **Same game.** Two players in one game might score well or badly together, which
   would make a call between them surer or less sure than their +/- figures say. The
   confidence holds that as `SAME_GAME_LINK`, a named setting in
@@ -420,16 +483,75 @@ Projections against results, for players projected for 5 points or more
 - **Projections against results.** Bias, the typical miss and how often a result fell
   inside one spread and two, by position, for players projected for `--min-points` or more.
 
+### The baseline against the usage model
+
+`--compare` replays the weeks twice, once with each projection source, and prints the two
+side by side. It takes the same options as the rest, apart from `--source` and `--html`.
+With made-up seasons, which are nothing like real ones, and some rows left out:
+
+```
+Backtest of two projection sources, side by side
+Season 2026: 6 finished weeks replayed, 168 projections made by both sources.
+Scoring: standard, with 0.5 points for each reception.
+First source: the baseline, an average of each player's recent games.
+Second source: the usage model, built from snaps, targets, carries, the matchup and team totals.
+
+Typical miss, for players either source projected for 5 points or more
+  Pos   Players  baseline     model  Difference      The model was
+  RB         48      4.40     10.96  +6.55 ± 2.74    further off
+  K          22      2.57      2.57  +0.00 ± 0.00    the same
+  All       162      3.82      9.31  +5.49 ± 0.76    further off
+
+Average miss and bias, for the same players
+       Average miss                          Bias
+  Pos    baseline     model  Difference        baseline     model
+  All        3.13      7.87  +4.73 ± 0.47         +0.03     +7.56
+
+Lineups: 60 picked by each source from the same made-up rosters
+  Made-up leagues: 5 a week, each of 2 teams starting QB, RB, RB, WR, WR, TE, FLEX, K with a bench of 6 (seed 1).
+  Points a lineup scored: the baseline 97.48, the model 97.48. The difference is +0.00 ± 0.00, which is inside the margin, so no difference is shown.
+  The best lineup there was, picked with the results in hand, scored 101.78.
+
+Result: the model did not beat the baseline. Its projections were further off by more than the margin, and its lineups scored no more points.
+```
+
+- **Same players, same weeks.** Only projections both sources made are scored, and a
+  player counts in the tables when either source projected him for `--min-points` or
+  more. A difference is the model's figure less the baseline's, so a miss below 0 is a
+  closer projection.
+- **Margins.** Each margin is on the difference itself, measured week by week, so it is
+  much narrower than the margin on either source alone. A difference inside its margin is
+  what chance alone would do.
+- **Lineups.** Each week the players the two sources together rate best are dealt into
+  made-up rosters. Each source picks its best lineup from the same roster, and the points
+  those lineups went on to score are compared.
+- **The result line.** The model beats the baseline only when its typical miss is smaller
+  by more than the margin and its lineups do not score fewer points by more than theirs.
+  Otherwise the line says that it did not, or that these weeks do not show it either way.
+- **Which seasons.** The model's settings were fitted on the 2013 to 2019 seasons, so
+  those seasons flatter it and the report says so. Replay 2020 or later to grade it
+  fairly. Snap counts start in 2012, so earlier seasons run the model without them.
+
+`--source model` prints the ordinary report for the model alone: its calibration bands,
+the spread that fits its calls best and the check on the gaps behind its confident calls.
+
 `--ppr 1` changes the points for a reception under standard scoring. `--league` takes the
 scoring, the starting slots, the bench and the number of teams from one of your Sleeper
 leagues; it reads that league's rules and none of its rosters. `--teams`, `--leagues` and
 `--seed` change how the made-up leagues are dealt, and the same seed gives the same
 results. `--first-week 4` skips the weeks with little of the season to go on.
 
-The first run of a season downloads nflverse's player statistics and schedules and
-DynastyProcess's table of player ids, through `nflreadpy`, into your user cache
-directory. Nothing is written to the repository unless `--html` points there. With
-`--league` the page names your league, so keep it under `reports/`, which git ignores.
+Each run is also kept for the [web app](#web-app)'s Backtest page, which shows the last
+one with its calibration chart. The runs are kept in a small SQLite file in your user data
+directory, outside the repository (`SPORTS_TOOLS_DATA_DIR` moves it), and only the last 20
+stay. A run with `--league` is kept too, and it names that league, as the terminal does.
+A run with `--compare` prints to the terminal only and is not kept.
+
+The first run of a season downloads nflverse's player statistics, schedules, snap counts
+and table of players, and DynastyProcess's table of player ids, through `nflreadpy`, into
+your user cache directory. Nothing is written to the repository unless `--html` points
+there. With `--league` the page names your league, so keep it under `reports/`, which git
+ignores.
 
 What it cannot tell you: only players who went on to play are counted, so injuries and
 late scratches are outside it; the leagues are made up, so your own rosters' calls can
@@ -470,30 +592,78 @@ It needs [Node.js](https://nodejs.org/) 22.22 or newer (24.15 or newer on Node 2
 npm, as well as uv. The first run installs the web app's packages into `web/node_modules`,
 and later runs install them again only when `web/package-lock.json` has changed.
 
-This is the first part of the web app, and it shows what `start-sit` and `waivers` print:
+The pages show what the commands print. The wording and every figure come from the same
+code the command line runs, so the two cannot disagree:
 
-- **Dashboard.** Every league for `SLEEPER_USERNAME`, with your team, its record, the
+- **Leagues.** Every league for `SLEEPER_USERNAME`, with your team, its record, the
   lineup's summary line, how many changes it asks for and how many calls are coin flips.
 - **League page.** The recommended lineup with a confidence for each call and the reasons
   behind it, the bench with the chance each player outscores a starter, and the waiver
   targets with a drop and a bid for each.
+- **Promotions.** What `promos` prints: each active promotion in `promos.toml` with its
+  best play, with and without a hedge.
+- **Smart bets.** What `smart-bets` prints with its defaults, with the stakes held to your
+  bankroll rules when `bankroll.toml` exists.
+- **Bets.** What `bets report`, `bets list`, `bets bankroll` and `bets summary` print, on
+  three tabs: the log with its return and closing-line value, the bankroll rules and where
+  they stand, and the year's record. The log can be narrowed to the open bets.
+- **Backtest.** The last backtest run, from this page or from the command line, with its
+  calibration chart and tables. "Run the backtest" runs it with the defaults, which takes
+  a few minutes.
 - **Settings.** Which Sleeper username the service reads, whether an Odds API key is set
-  (never the key itself), the version and the data credits. It is read-only: settings
-  still live in `.env`.
+  (never the key itself), the version, the data credits and how to install the app. It is
+  read-only: settings still live in `.env`.
+
+The leagues and league pages have a **week picker**. It lists the weeks of the season that
+have games and marks the current one, and the week you pick stays in the address as you
+move between pages.
 
 "Refresh from Sleeper" on a page asks Sleeper again instead of using the cached answers.
 The first page after the service starts takes longer, because it loads past results and
 measures the spread of past projections.
 
-The service only reads. It cannot change a lineup or make a waiver claim, and the pages
-load nothing from outside the service: no fonts, scripts or logos.
+**Opening a page never spends credits of The Odds API.** The Promotions and Smart bets
+pages show the prices last read, by either the app or the command line, for up to 24
+hours, with when they were read and each price's own age. Only the "Read prices" button
+reads new ones. The button says what the read costs in credits before you press it, and
+prices under 10 minutes old are reused at no cost, as on the command line. Before any
+prices are read, the Promotions page lists your promotions as you entered them.
+
+The service reads your leagues, your promotions, your bet log and your bankroll rules, and
+changes none of them. It cannot change a lineup, make a waiver claim, add or settle a bet
+or place one: those stay with Sleeper, the `bets` commands and you. The pages load nothing
+from outside the service: no fonts, scripts or logos. The only thing it writes is the
+backtest runs it keeps, in the SQLite file described under [Backtest](#backtest).
 
 **It has no login, so it listens on this computer only.** `--host 0.0.0.0` would let a
 phone on the same network open it, and would let everyone else on that network read your
-leagues too. The service prints a warning when asked to do that. A login and a hosted
-copy are still to come, and so is installing it to a phone's home screen: the app ships a
-manifest and a service worker, but a browser installs an app only from `localhost` or an
-https address.
+leagues too. The service prints a warning when asked to do that. On any address other
+machines can reach, the Promotions, Smart bets and Bets pages are switched off, because
+they hold your money records and can spend your credits; `--betting-on-network` switches
+them on, for a network where every device is yours. A login and a hosted copy are still to
+come.
+
+### Installing it
+
+The app can be installed, so it opens in a window of its own from the desktop or a home
+screen. The Settings page has the steps for each kind of device, and a button where the
+browser offers one.
+
+- **On this computer** it installs from `http://localhost:8000` as it is, in Chrome or Edge.
+- **On a phone** a browser installs an app only over https. `--tls-cert` and `--tls-key`
+  make the service answer over https with a certificate you give it, which the phone has
+  to trust; they go with a `--host` the phone can reach. Over plain http a phone only gets
+  a shortcut that opens in the browser. Under WSL the phone reaches Windows and not WSL,
+  so Windows has to pass the port on.
+
+```bash
+scripts/serve.sh --host 0.0.0.0 --tls-cert cert.pem --tls-key key.pem
+```
+
+The installed app still needs the service running on your computer to show anything new.
+It keeps its own pages, so it opens without the service, but it never keeps an answer.
+
+### The service
 
 The service is a [FastAPI](https://fastapi.tiangolo.com/) app in `src/sports_tools/api/`,
 and `uv run sports-tools serve` runs it without building anything. Its answers are JSON
@@ -506,8 +676,18 @@ under `/api`, described at `/api/openapi.json`:
 | `/api/overview` | The dashboard |
 | `/api/leagues/{league_id}/lineup` | One league's recommended lineup |
 | `/api/leagues/{league_id}/waivers` | One league's waiver targets |
+| `/api/promos` | The promotions, from the prices last read |
+| `/api/smart-bets` | The smart bets, from the prices last read |
+| `/api/bets` | The bet log's report and every bet |
+| `/api/bets/bankroll` | The bankroll rules and where they stand |
+| `/api/bets/summary` | The year's record; `?year=2025` for another year |
+| `/api/backtest` | The last backtest run, and whether one is running |
 
-The last three take `?week=15` for another week and `?refresh=true` to skip the cache.
+The dashboard and the two league paths take `?week=15` for another week and
+`?refresh=true` to skip the cache. Three more paths do something, and answer only a
+`POST` from the app itself: `/api/promos/prices` and `/api/smart-bets/prices` read prices,
+and `/api/backtest/run` runs the backtest. Each needs the header `X-Sports-Tools: 1`,
+which another website cannot send through your browser.
 
 The front end is React and TypeScript in `web/`, built by Vite. To work on it, run the
 service and Vite's dev server side by side. The dev server reloads on each change and
@@ -561,16 +741,19 @@ file, because the action runs only the copy on `main`.
 ```
 src/sports_tools/   the package
   sleeper/          the Sleeper client, its models and the lineup view
-  projections/      past results from nflverse, the baseline projection and its spread
+  projections/      past results from nflverse, the baseline, the usage model and the spread
   lineup/           the lineup optimizer, the confidence in each call and the report
   waivers/          the free-agent pool, the ranked targets with drops and bids
   odds/             odds maths, the client for The Odds API and the consensus fair chance
   promos/           promotion types, their valuation, the best-play search and the report
   smart_bets/       the prices that beat the fair price, their stakes and the list
   bets/             the bet log, closing-line value, bankroll rules and the year-end summary
-  backtest/         past weeks replayed to grade the projections and the confidence figures
+  backtest/         past weeks replayed to grade the projections, the confidence figures and one
+                    projection source against another
   api/              the FastAPI service behind the web app, and the `serve` command
   weekly.py         one week's lineup and waiver work, shared by the CLI and the service
+  betting.py        the promotions and smart bets work, shared the same way
+  store.py          the SQLite file that keeps backtest runs for the web app
 web/                the web app: React and TypeScript, built by Vite
 tests/              pytest tests
 scripts/            maintenance scripts

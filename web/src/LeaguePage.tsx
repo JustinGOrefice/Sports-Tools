@@ -1,5 +1,14 @@
 import { paths } from "./api";
-import { Card, Figures, Loaded, Notes, PlayerName, ReloadButton, Tag } from "./components";
+import {
+  Card,
+  Figures,
+  Loaded,
+  Notes,
+  PlayerName,
+  ReloadButton,
+  Tag,
+  WeekPicker,
+} from "./components";
 import { describe, signed } from "./format";
 import { links } from "./router";
 import type { BenchCall, Call, League, Lineup, LineupPage, Waivers, WaiversPage } from "./types";
@@ -48,7 +57,15 @@ function LineupSection({ lineup }: { lineup: Lineup }) {
           <h2>Changes from your current lineup</h2>
           <ul>
             {lineup.changes.map((change) => (
-              <li key={change}>{change}</li>
+              <li key={change.text}>
+                {change.text}
+                {change.room.map((step) => (
+                  // A starter changing slot to make room. He starts either way.
+                  <div key={step} className="soft">
+                    {step}
+                  </div>
+                ))}
+              </li>
             ))}
           </ul>
           <p className="soft">The tool cannot change your lineup. Make these in Sleeper.</p>
@@ -140,10 +157,19 @@ function Team({ league, week }: { league: League; week: number }) {
   );
 }
 
-function LineupTab({ leagueId }: { leagueId: string }) {
-  const { report, reloading, reload } = useReport<LineupPage>(paths.lineup(leagueId));
+interface TabProps {
+  leagueId: string;
+  /** The week the address asks for, or undefined for this week. */
+  week: number | undefined;
+}
+
+function LineupTab({ leagueId, week }: TabProps) {
+  const { report, reloading, reload } = useReport<LineupPage>(paths.lineup(leagueId), { week });
   return (
-    <Loaded report={report}>
+    <Loaded
+      report={report}
+      back={week === undefined ? undefined : { href: links.lineup(leagueId), text: "Show this week" }}
+    >
       {(page) => (
         <>
           <div className="heading">
@@ -151,6 +177,12 @@ function LineupTab({ leagueId }: { leagueId: string }) {
             <ReloadButton reloading={reloading} reload={reload} />
           </div>
           <Team league={page.league} week={page.week} />
+          <WeekPicker
+            weeks={page.weeks}
+            current={page.current_week}
+            week={page.week}
+            to={(chosen) => links.lineup(leagueId, chosen)}
+          />
           {page.lineup !== null && <LineupSection lineup={page.lineup} />}
           {page.lineup === null && page.league.team_name !== null && (
             <p>This team has no players.</p>
@@ -162,10 +194,15 @@ function LineupTab({ leagueId }: { leagueId: string }) {
   );
 }
 
-function WaiversTab({ leagueId }: { leagueId: string }) {
-  const { report, reloading, reload } = useReport<WaiversPage>(paths.waivers(leagueId));
+function WaiversTab({ leagueId, week }: TabProps) {
+  const { report, reloading, reload } = useReport<WaiversPage>(paths.waivers(leagueId), { week });
   return (
-    <Loaded report={report}>
+    <Loaded
+      report={report}
+      back={
+        week === undefined ? undefined : { href: links.waivers(leagueId), text: "Show this week" }
+      }
+    >
       {(page) => (
         <>
           <div className="heading">
@@ -173,6 +210,12 @@ function WaiversTab({ leagueId }: { leagueId: string }) {
             <ReloadButton reloading={reloading} reload={reload} />
           </div>
           <Team league={page.league} week={page.week} />
+          <WeekPicker
+            weeks={page.weeks}
+            current={page.current_week}
+            week={page.week}
+            to={(chosen) => links.waivers(leagueId, chosen)}
+          />
           {page.waivers !== null && <WaiverSection waivers={page.waivers} />}
           <Notes notes={page.notes} />
         </>
@@ -181,18 +224,29 @@ function WaiversTab({ leagueId }: { leagueId: string }) {
   );
 }
 
-export function LeaguePage({ leagueId, tab }: { leagueId: string; tab: "lineup" | "waivers" }) {
+export function LeaguePage({
+  leagueId,
+  tab,
+  week,
+}: TabProps & { tab: "lineup" | "waivers" }) {
   return (
     <main>
       <nav className="tabs" aria-label="League">
-        <a href={links.lineup(leagueId)} aria-current={tab === "lineup" ? "page" : undefined}>
+        <a href={links.lineup(leagueId, week)} aria-current={tab === "lineup" ? "page" : undefined}>
           Lineup
         </a>
-        <a href={links.waivers(leagueId)} aria-current={tab === "waivers" ? "page" : undefined}>
+        <a
+          href={links.waivers(leagueId, week)}
+          aria-current={tab === "waivers" ? "page" : undefined}
+        >
           Waivers
         </a>
       </nav>
-      {tab === "lineup" ? <LineupTab leagueId={leagueId} /> : <WaiversTab leagueId={leagueId} />}
+      {tab === "lineup" ? (
+        <LineupTab leagueId={leagueId} week={week} />
+      ) : (
+        <WaiversTab leagueId={leagueId} week={week} />
+      )}
     </main>
   );
 }

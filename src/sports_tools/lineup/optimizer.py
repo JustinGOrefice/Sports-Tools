@@ -15,9 +15,14 @@ from dataclasses import dataclass
 # between two projections.
 FILL_BONUS = 1e-4
 
-# What leaving a player where he already is is worth, so that equal lineups are settled
-# in favour of the one that needs the fewest moves.
-KEEP_BONUS = 1e-6
+# What starting a player who already starts is worth, in whichever slot, so that a starter
+# is never swapped for a bench player worth the same.
+STAY_BONUS = 1e-6
+
+# What leaving a starter in the slot he is in is worth on top of that, so that lineups with
+# the same starters are settled in favour of the one that moves the fewest of them between
+# slots. Small enough that every slot's bonus together is worth less than one `STAY_BONUS`.
+KEEP_BONUS = 1e-8
 
 # The cost of a pairing that is not allowed. Large enough that an empty slot always wins.
 _FORBIDDEN = 1e9
@@ -38,15 +43,17 @@ def best_lineup(
 ) -> dict[int, str]:
     """The player for each slot, by slot index, that gives the most points in total.
 
-    A slot nobody can fill is left out of the result. `keep` gives the player to prefer in
-    a slot when two lineups are worth the same.
+    A slot nobody can fill is left out of the result. `keep` gives the player who is in
+    each slot now. When two lineups are worth the same, the one that keeps more of those
+    players starting is chosen, and then the one that leaves more of them in their slots.
     """
     if slot_count == 0 or not options:
         return {}
     keep = keep or {}
+    starting = frozenset(keep.values())
     costs = [
         # One spare column for each slot stands for leaving it empty.
-        [_cost(option, slot, keep) for option in options] + [0.0] * slot_count
+        [_cost(option, slot, keep, starting) for option in options] + [0.0] * slot_count
         for slot in range(slot_count)
     ]
     columns = _assign(costs)
@@ -57,10 +64,14 @@ def best_lineup(
     }
 
 
-def _cost(option: Option, slot: int, keep: Mapping[int, str]) -> float:
+def _cost(option: Option, slot: int, keep: Mapping[int, str], starting: frozenset[str]) -> float:
     if slot not in option.slots:
         return _FORBIDDEN
-    bonus = FILL_BONUS + (KEEP_BONUS if keep.get(slot) == option.player_id else 0.0)
+    bonus = FILL_BONUS
+    if option.player_id in starting:
+        bonus += STAY_BONUS
+    if keep.get(slot) == option.player_id:
+        bonus += KEEP_BONUS
     return -(option.points + bonus)
 
 

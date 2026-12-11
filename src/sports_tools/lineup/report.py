@@ -11,6 +11,8 @@ from datetime import datetime
 from html import escape
 
 from sports_tools.lineup.advice import Advice, BenchCall, Call, Change, Move, Status
+from sports_tools.projections.base import ProjectionSource
+from sports_tools.projections.model import UsageModel
 from sports_tools.projections.nflverse import ATTRIBUTION
 from sports_tools.projections.outlook import PlayerOutlook
 from sports_tools.sleeper.lineup import LeagueLineup
@@ -32,6 +34,17 @@ NOTES = (
     "opposing defence.",
 )
 
+# The last note when the usage model made the projections, in place of the baseline's.
+MODEL_NOTE = (
+    "Projections are from the usage model. They assume the player plays, and do not know "
+    "who is injured, so an absent teammate's chances are not handed to anyone."
+)
+
+
+def notes_for(source: ProjectionSource) -> tuple[str, ...]:
+    """The start/sit notes, with what the source of the projections does not know."""
+    return (*NOTES[:-1], MODEL_NOTE) if isinstance(source, UsageModel) else NOTES
+
 
 @dataclass(frozen=True)
 class TeamAdvice:
@@ -49,6 +62,8 @@ class Report:
     generated: datetime
     teams: Sequence[TeamAdvice]
     title: str = "Start/sit report"
+    # The start/sit notes, which depend on the source of the projections.
+    notes: Sequence[str] = NOTES
     # Notes for the foot of the HTML page, after the start/sit notes.
     extra_notes: Sequence[str] = ()
 
@@ -80,13 +95,20 @@ def describe_change(change: Change) -> str:
     if change.start is None:
         return f"Take {sit} out of {change.slot}: nobody available can replace him"
     start = f"Start {describe(change.start)} at {change.slot}"
+    if sit is None and change.moves:
+        # The slot he takes is not the empty one: a starter moves out of it to make room.
+        return f"{start}, with nobody going out ({change.gain:+.1f})"
     if sit is None:
         return f"{start}, which is empty now ({change.gain:+.1f})"
     return f"{start} in place of {sit} ({change.gain:+.1f})"
 
 
 def describe_move(move: Move) -> str:
-    return f"Move {move.player.name} from {move.from_slot} to {move.to_slot}"
+    """A starter's change of slot, as the step that makes room for a change."""
+    return (
+        f"To make room, move {move.player.name} from {move.from_slot} to {move.to_slot}. "
+        "He starts either way."
+    )
 
 
 def call_verdict(call: Call) -> str:
@@ -106,7 +128,7 @@ def bench_verdict(call: BenchCall) -> str:
 
 
 def summary(advice: Advice) -> str:
-    if not advice.changes and not advice.moves:
+    if not advice.changes:
         return f"Projected points: {advice.recommended_points:.1f}. No changes to make."
     return (
         f"Projected points: {advice.current_points:.1f} now, "
@@ -158,10 +180,11 @@ def _text_team(team: TeamAdvice, week: int) -> str:
     if not has_players(advice):
         return "\n".join([*lines, "  This team has no players."])
     lines.append(f"  {summary(advice)}")
-    if advice.changes or advice.moves:
+    if advice.changes:
         lines.append("  Changes from your current lineup")
-        lines += [f"    {describe_change(change)}" for change in advice.changes]
-        lines += [f"    {describe_move(move)}" for move in advice.moves]
+        for change in advice.changes:
+            lines.append(f"    {describe_change(change)}")
+            lines += [f"      {describe_move(move)}" for move in change.moves]
     header = f"{'Slot':<{SLOT_WIDTH}}{'Start':<{NAME_WIDTH}}{'Opp':<6}{'Points':>6}{'+/-':>6}"
     lines += ["  Recommended lineup", f"    {header}  Confidence"]
     for call in advice.calls:
@@ -176,7 +199,7 @@ def _text_team(team: TeamAdvice, week: int) -> str:
 def render_text(report: Report) -> str:
     """The report for the terminal."""
     sections = [_text_team(team, report.week) for team in report.teams]
-    notes = "\n".join((*NOTES, ATTRIBUTION))
+    notes = "\n".join((*report.notes, ATTRIBUTION))
     return "\n\n".join([*sections, notes])
 
 
@@ -199,6 +222,7 @@ ul { margin: 0.25rem 0; padding-left: 1.25rem; }
 .top { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline; }
 .slot { font-weight: 600; min-width: 5.5rem; font-size: 0.85rem; }
 .name { font-weight: 600; flex: 1 1 12rem; }
+.room { color: var(--soft); font-size: 0.9rem; }
 .figures { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tag { border: 1px solid var(--line); border-radius: 999px; font-size: 0.75rem;
   font-weight: 400; padding: 0 0.45rem; white-space: nowrap; }
@@ -266,6 +290,13 @@ def _html_bench(call: BenchCall) -> str:
     return html_card("Bench", body, reasons)
 
 
+def _html_change(change: Change) -> str:
+    room = "".join(
+        f'<div class="room">{escape(describe_move(move))}</div>' for move in change.moves
+    )
+    return f"<li>{escape(describe_change(change))}{room}</li>"
+
+
 def _html_team(team: TeamAdvice, week: int) -> str:
     entry, advice = team.entry, team.advice
     parts = [f"<section><h2>{escape(entry.league.name)}</h2>"]
@@ -276,10 +307,8 @@ def _html_team(team: TeamAdvice, week: int) -> str:
     if not has_players(advice):
         return "\n".join([*parts, "<p>This team has no players.</p>", *extra, "</section>"])
     parts.append(f"<p><strong>{escape(summary(advice))}</strong></p>")
-    if advice.changes or advice.moves:
-        steps = [describe_change(change) for change in advice.changes]
-        steps += [describe_move(move) for move in advice.moves]
-        items = "".join(f"<li>{escape(step)}</li>" for step in steps)
+    if advice.changes:
+        items = "".join(_html_change(change) for change in advice.changes)
         parts.append(f"<h3>Changes from your current lineup</h3><ul>{items}</ul>")
     parts.append("<h3>Recommended lineup</h3>")
     parts += [_html_call(call) for call in advice.calls]
@@ -293,7 +322,7 @@ def render_html(report: Report) -> str:
     """The report as one self-contained HTML page."""
     title = f"{report.title}: week {report.week} of {report.season}"
     teams = "\n".join(_html_team(team, report.week) for team in report.teams)
-    every_note = (*NOTES, *report.extra_notes, ATTRIBUTION)
+    every_note = (*report.notes, *report.extra_notes, ATTRIBUTION)
     notes = "".join(f"<p>{escape(note)}</p>" for note in every_note)
     generated = report.generated.strftime("%Y-%m-%d %H:%M %Z").strip()
     return (

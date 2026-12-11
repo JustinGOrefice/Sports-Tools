@@ -17,13 +17,16 @@ from sports_tools.backtest.scores import (
     EVEN_LOG_LOSS,
     Accuracy,
     Band,
+    GapCheck,
     Link,
+    SpreadFit,
     Verdict,
     accuracy,
     bands,
-    best_spread_scale,
     brier_score,
     calibration_gap,
+    check_gap,
+    fit_spread_scale,
     log_loss,
     measure_link,
     summarize,
@@ -31,13 +34,23 @@ from sports_tools.backtest.scores import (
 from sports_tools.lineup.confidence import SAME_GAME_LINK
 from sports_tools.lineup.report import CSS
 from sports_tools.projections.nflverse import ATTRIBUTION
+from sports_tools.projections.sources import DEFAULT_SOURCE, DESCRIPTIONS
 from sports_tools.projections.spread import SPREAD_SCALE
 from sports_tools.sleeper.models import RosterSlots
 
 TITLE = "Backtest of the projections and the start/sit confidence"
 
-# A best-fitting spread within this of 1 is called about right.
+NO_CALLS = "No start/sit call could be graded."
+
+# A best-fitting spread within this of 1 is called about right, when it has no range.
 ABOUT_RIGHT = 0.05
+
+# A best-fitting spread that chance could move by more than this multiple either way has
+# a wide range, and the line says what would narrow it.
+WIDE_RANGE = 1.05
+
+# Past this multiple either way, the range says only that the weeks are too few.
+NO_RANGE = 1.5
 
 # A measured same-game link within this of the setting fits it, whatever the margin. A
 # link of this size moves the spread of a call by less than 3%.
@@ -54,6 +67,9 @@ NOTES = (
     "into teams. Your own rosters are not used, and their calls can differ.",
     "Calls from one week share players and games, so each margin treats a week as one "
     "unit. A difference inside its margin is what chance alone would do.",
+    "So the figures rest on the weeks replayed, not on the number of calls. More made-up "
+    "leagues deal the same weeks again and steady the figures only a little. More "
+    "seasons, with --seasons, are what narrow a margin.",
 )
 
 
@@ -75,6 +91,8 @@ class Setup:
     applied_scale: float = SPREAD_SCALE
     # The link the calls put between two players in the same game.
     applied_link: float = SAME_GAME_LINK
+    # The projection source replayed, by its name in `projections/sources.py`.
+    source: str = DEFAULT_SOURCE
 
 
 @dataclass(frozen=True)
@@ -93,13 +111,16 @@ class BacktestReport:
     brier: float | None
     log_loss: float | None
     calibration_gap: float | None
-    spread_scale: float | None
+    # The multiple of every spread that fitted the calls best, with its range.
+    spread_fit: SpreadFit | None
     accuracy: Sequence[Accuracy]
     # The link measured between two players in the same game: across every pair who could
     # have met in one call, then across the teammates and the opponents among them.
     link: Link | None = None
     teammates: Link | None = None
     opponents: Link | None = None
+    # The gap the confident calls projected against the gap the players finished with.
+    gap: GapCheck | None = None
 
 
 def build_report(
@@ -121,11 +142,12 @@ def build_report(
         brier=brier_score(calls),
         log_loss=log_loss(calls),
         calibration_gap=calibration_gap(found),
-        spread_scale=best_spread_scale(calls),
+        spread_fit=fit_spread_scale(calls),
         accuracy=accuracy(players, setup.min_points),
         link=measure_link(pairs),
         teammates=measure_link([pair for pair in pairs if pair.teammates]),
         opponents=measure_link([pair for pair in pairs if not pair.teammates]),
+        gap=check_gap(calls),
     )
 
 
@@ -156,6 +178,7 @@ def setup_lines(report: BacktestReport) -> list[str]:
         f"{report.weeks:,} finished week{'' if report.weeks == 1 else 's'} replayed, "
         f"{report.projections:,} projections graded.",
         f"Scoring: {setup.scoring}.",
+        f"Projections: {DESCRIPTIONS.get(setup.source, setup.source)}.",
         f"Made-up leagues: {setup.leagues:,} a week, each of {setup.teams:,} teams starting "
         f"{slots} with a bench of {setup.slots.bench} (seed {setup.seed}).",
         f"Spreads: the typical past miss times {setup.applied_scale:.2f}, the setting the "
@@ -178,24 +201,91 @@ def headline(overall: Band) -> str:
     return f"{start}, {endings[overall.verdict]}"
 
 
-def spread_line(scale: float, applied: float = SPREAD_SCALE) -> str:
+def spread_line(fit: SpreadFit, applied: float = SPREAD_SCALE) -> str:
     """What the best-fitting spread says about the spreads the calls used.
 
-    `scale` is measured against the spreads as used, which already hold the `applied`
-    setting, so the setting that would have fitted best is the two multiplied.
+    The fit is measured against the spreads as used, which already hold the `applied`
+    setting, so the setting that would have fitted best is the two multiplied. With a
+    range, the verdict is whether the spreads as used are inside it.
     """
-    if abs(scale - 1.0) <= ABOUT_RIGHT:
-        verdict = "so the spreads are about the right size for these calls"
-    elif scale > 1.0:
-        verdict = f"so the calls would have fitted best with every spread {scale - 1.0:.0%} wider"
+    scale = fit.scale
+    start = f"Best-fitting spread: {scale:.2f} times the spreads used"
+    holds = f"The spreads used already hold the setting of {applied:.2f} (SPREAD_SCALE)"
+    if fit.low is None or fit.high is None or fit.margin is None:
+        if abs(scale - 1.0) <= ABOUT_RIGHT:
+            verdict = "so the spreads are about the right size for these calls"
+        elif scale > 1.0:
+            verdict = (
+                f"so the calls would have fitted best with every spread {scale - 1.0:.0%} wider"
+            )
+        else:
+            verdict = (
+                f"so the calls would have fitted best with every spread {1.0 - scale:.0%} narrower"
+            )
+        return (
+            f"{start}, {verdict}. {holds}, so the setting that fits these calls best is "
+            f"{scale * applied:.2f}. These calls cannot say how steady that figure is."
+        )
+    if fit.margin > NO_RANGE:
+        return (
+            f"{start}, but these {fit.weeks:,} weeks are too few to pin it down: spreads "
+            f"far narrower and far wider fit them about as well. {holds}, so the setting "
+            f"that fits best is {scale * applied:.2f}, which says little yet."
+        )
+    if fit.fits(1.0):
+        verdict = "so the spreads are the right size as far as these weeks can tell"
     else:
         verdict = (
-            f"so the calls would have fitted best with every spread {1.0 - scale:.0%} narrower"
+            f"so the calls would have fitted better with {'wider' if scale > 1.0 else 'narrower'} "
+            "spreads"
+        )
+    line = (
+        f"{start}. Anything from {fit.low:.2f} to {fit.high:.2f} fits these {fit.weeks:,} "
+        f"weeks about as well, {verdict}. {holds}, so the setting that fits best is "
+        f"{scale * applied:.2f}, and {fit.low * applied:.2f} to {fit.high * applied:.2f} "
+        "would do about as well."
+    )
+    if fit.margin > WIDE_RANGE:
+        line += (
+            " That range is wide because the weeks are few: more seasons narrow it, and "
+            "more leagues hardly do."
+        )
+    return line
+
+
+def _against(miss: float) -> str:
+    """A miss as it reads in a sentence: "1.2 points below"."""
+    return f"{abs(miss):.1f} points {'below' if miss < 0.0 else 'above'}"
+
+
+def gap_line(gap: GapCheck) -> str:
+    """Whether the gaps the confident calls projected were there in the results."""
+    shortfall = f"{gap.shortfall:+.1f}"
+    if gap.margin is not None:
+        shortfall += f" ± {gap.margin:.1f}"
+    start = (
+        f"Calls stated at {gap.floor:.0%} or more: across {gap.calls:,} "
+        f"call{'' if gap.calls == 1 else 's'} the starter was projected {gap.projected:.1f} "
+        f"points ahead and finished {gap.finished:.1f} ahead ({shortfall})"
+    )
+    if gap.held is None:
+        return f"{start}, over too few weeks to say whether that is chance."
+    if gap.held:
+        return f"{start}, which is inside its margin, so the projected gaps held up."
+    misses = (
+        f"The starter scored {_against(gap.starter_miss)} his projection and the other "
+        f"player {_against(gap.other_miss)} his."
+    )
+    if gap.shortfall < 0.0:
+        return (
+            f"{start}. {misses} So the gaps these calls rest on were projected too wide, "
+            "which makes the calls too confident. That is a matter for the projections: a "
+            "wider spread offsets it on average and does not cure it."
         )
     return (
-        f"Best-fitting spread: {scale:.2f} times the spreads used, {verdict}. "
-        f"The spreads used already hold the setting of {applied:.2f}, so the setting that "
-        f"fits these calls best is {scale * applied:.2f}."
+        f"{start}. {misses} So the gaps these calls rest on were projected too narrow, "
+        "which makes the calls too cautious. That is a matter for the projections and not "
+        "the spreads."
     )
 
 
@@ -269,8 +359,10 @@ def score_lines(report: BacktestReport) -> list[str]:
             "Average gap between stated and right across the bands: "
             f"{report.calibration_gap * 100:.1f} points."
         )
-    if report.spread_scale is not None:
-        lines.append(spread_line(report.spread_scale, report.setup.applied_scale))
+    if report.spread_fit is not None:
+        lines.append(spread_line(report.spread_fit, report.setup.applied_scale))
+    if report.gap is not None:
+        lines.append(gap_line(report.gap))
     for title, band in (
         ("Two players in the same game", report.same_game),
         ("Two players in different games", report.other_games),
@@ -312,7 +404,7 @@ def render_text(report: BacktestReport) -> str:
     """The results for the terminal."""
     lines = [TITLE, *setup_lines(report), ""]
     if report.overall is None:
-        lines.append("No start/sit call could be graded.")
+        lines.append(NO_CALLS)
     else:
         lines.append(f"Start/sit calls: {report.overall.calls:,} graded")
         lines.append(
@@ -427,6 +519,33 @@ def _html_table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
     )
 
 
+CALLS_HEADER = ("Stated", "Calls", "Average stated", "Right", "Difference", "Verdict")
+
+CHART_NOTE = (
+    "Each dot is one band of calls, with a bar for its margin of error. A dot on the "
+    "dashed line was right as often as it said. Below the line the calls were too "
+    "confident, and above it too cautious."
+)
+
+ACCURACY_HEADER = (
+    "Position",
+    "Players",
+    "Projected",
+    "Scored",
+    "Bias",
+    "Typical miss",
+    "Average miss",
+    "Within 1 spread",
+    "Within 2 spreads",
+)
+
+ACCURACY_NOTE = (
+    "Points are fantasy points. The typical miss is the root mean square of the misses, "
+    "which is what the spread estimates. Normal scores would land within one spread "
+    "about 68% of the time and within two about 95%."
+)
+
+
 def _html_band(label: str, band: Band) -> list[str]:
     return [
         label,
@@ -438,33 +557,24 @@ def _html_band(label: str, band: Band) -> list[str]:
     ]
 
 
-def _html_calls(report: BacktestReport) -> str:
-    overall = report.overall
-    if overall is None:
-        return "<h2>Start/sit calls</h2>\n<p>No start/sit call could be graded.</p>"
+def calls_title(report: BacktestReport) -> str:
+    if report.overall is None:
+        return "Start/sit calls"
+    return f"Start/sit calls: {report.overall.calls:,} graded"
+
+
+def calls_rows(report: BacktestReport) -> list[list[str]]:
+    """The calibration table under `CALLS_HEADER`: a row for each band, then every call."""
+    if report.overall is None:
+        return []
     rows = [_html_band(band_label(band), band) for band in report.bands]
-    rows.append(_html_band("All calls", overall))
-    table = _html_table(
-        ["Stated", "Calls", "Average stated", "Right", "Difference", "Verdict"], rows
-    )
-    scores = "".join(f"<li>{escape(line)}</li>" for line in score_lines(report))
-    return "\n".join(
-        [
-            f"<h2>Start/sit calls: {overall.calls:,} graded</h2>",
-            chart(report.bands),
-            '<p class="soft">Each dot is one band of calls, with a bar for its margin of '
-            "error. A dot on the dashed line was right as often as it said. Below the line "
-            "the calls were too confident, and above it too cautious.</p>",
-            table,
-            f"<ul>{scores}</ul>",
-        ]
-    )
+    rows.append(_html_band("All calls", report.overall))
+    return rows
 
 
-def _html_accuracy(report: BacktestReport) -> str:
-    if not report.accuracy:
-        return ""
-    rows = [
+def accuracy_rows(report: BacktestReport) -> list[list[str]]:
+    """The accuracy table under `ACCURACY_HEADER`: a row for each position."""
+    return [
         [
             row.position,
             f"{row.players:,}",
@@ -478,25 +588,30 @@ def _html_accuracy(report: BacktestReport) -> str:
         ]
         for row in report.accuracy
     ]
-    table = _html_table(
+
+
+def _html_calls(report: BacktestReport) -> str:
+    if report.overall is None:
+        return f"<h2>{calls_title(report)}</h2>\n<p>{NO_CALLS}</p>"
+    scores = "".join(f"<li>{escape(line)}</li>" for line in score_lines(report))
+    return "\n".join(
         [
-            "Position",
-            "Players",
-            "Projected",
-            "Scored",
-            "Bias",
-            "Typical miss",
-            "Average miss",
-            "Within 1 spread",
-            "Within 2 spreads",
-        ],
-        rows,
+            f"<h2>{calls_title(report)}</h2>",
+            chart(report.bands),
+            f'<p class="soft">{CHART_NOTE}</p>',
+            _html_table(CALLS_HEADER, calls_rows(report)),
+            f"<ul>{scores}</ul>",
+        ]
     )
+
+
+def _html_accuracy(report: BacktestReport) -> str:
+    if not report.accuracy:
+        return ""
     return (
-        f"<h2>{escape(accuracy_title(report))}</h2>\n{table}\n"
-        '<p class="soft">Points are fantasy points. The typical miss is the root mean square '
-        "of the misses, which is what the spread estimates. Normal scores would land within "
-        "one spread about 68% of the time and within two about 95%.</p>"
+        f"<h2>{escape(accuracy_title(report))}</h2>\n"
+        f"{_html_table(ACCURACY_HEADER, accuracy_rows(report))}\n"
+        f'<p class="soft">{ACCURACY_NOTE}</p>'
     )
 
 

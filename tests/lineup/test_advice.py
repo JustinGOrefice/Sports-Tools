@@ -7,7 +7,19 @@ from sports_tools.lineup.advice import Advice, Status, advise, best_starters, cl
 from sports_tools.lineup.confidence import chance_to_outscore
 from sports_tools.projections.outlook import PlayerOutlook
 from sports_tools.sleeper.lineup import LineupPlayer, LineupSlot, TeamLineup
-from tests.lineup.builders import AFTER, BEFORE, KICKOFF, player, recommend, team_lineup
+from sports_tools.sleeper.models import RosterSlots
+from tests.lineup.builders import (
+    AFTER,
+    BEFORE,
+    KICKOFF,
+    Starters,
+    player,
+    recommend,
+    team_lineup,
+)
+
+SHAPE = ("QB", "RB", "RB", "WR", "WR", "TE", "FLEX", "SUPER_FLEX")
+POSITIONS = ("QB", "RB", "WR", "TE")
 
 
 def started(advice: Advice) -> list[tuple[str, str | None]]:
@@ -77,9 +89,149 @@ def test_a_starter_moves_slot_to_make_room() -> None:
     (change,) = advice.changes
     assert (change.slot, change.start, change.sit) == ("FLEX", tight_end, first)
     assert change.gain == pytest.approx(5.0)
-    (move,) = advice.moves
+    (move,) = change.moves
     assert (move.player, move.from_slot, move.to_slot) == (second, "FLEX", "WR")
+    assert advice.moves == (move,)
     assert advice.calls[1].reasons[0] == "Replaces First, who is projected for 10.0 points."
+
+
+def test_a_starter_who_only_changes_slot_is_not_a_change() -> None:
+    first, second = player("First", "WR", 10.0), player("Second", "WR", 12.0)
+    tight_end = player("Tight End", "TE", 15.0)
+
+    advice = recommend([("WR", first), ("FLEX", second)], [tight_end])
+
+    stays, comes_in = advice.calls
+    # The receiver starts either way, so his call is not a change, whoever had his slot.
+    assert (stays.player, stays.was, stays.changed) == (second, first, False)
+    assert stays.moved_from == "FLEX"
+    assert stays.reasons[0] == (
+        "Already in your lineup at FLEX. He moves here to make room for Tight End."
+    )
+    assert (comes_in.player, comes_in.changed, comes_in.moved_from) == (tight_end, True, None)
+    # One player comes in and one goes out: that is the only change.
+    assert [(change.start, change.sit) for change in advice.changes] == [(tight_end, first)]
+
+
+def test_the_moves_that_make_room_are_in_the_order_to_make_them() -> None:
+    receiver, back = player("Receiver", "WR", 11.0), player("Back", "RB", 9.0)
+    low_back, tight_end = player("Low Back", "RB", 4.0), player("Tight End", "TE", 12.0)
+
+    advice = recommend([("REC_FLEX", receiver), ("WRRB_FLEX", back), ("RB", low_back)], [tight_end])
+
+    # The tight end only fits the first slot. The receiver there only fits the second,
+    # and the back there takes the slot the low back gives up.
+    assert started(advice) == [
+        ("REC_FLEX", "Tight End"),
+        ("WRRB_FLEX", "Receiver"),
+        ("RB", "Back"),
+    ]
+    (change,) = advice.changes
+    assert (change.slot, change.start, change.sit) == ("REC_FLEX", tight_end, low_back)
+    assert [(move.player, move.from_slot, move.to_slot) for move in change.moves] == [
+        (back, "WRRB_FLEX", "RB"),
+        (receiver, "REC_FLEX", "WRRB_FLEX"),
+    ]
+    assert [call.changed for call in advice.calls] == [True, False, False]
+    assert [call.moved_from for call in advice.calls] == [None, "REC_FLEX", "WRRB_FLEX"]
+
+
+def test_a_newcomer_may_reach_an_empty_slot_through_a_move() -> None:
+    passer, tight_end = player("Passer", "QB", 14.0), player("Tight End", "TE", 9.0)
+
+    advice = recommend([("QB", None), ("SUPER_FLEX", passer)], [tight_end])
+
+    # The tight end does not fit the empty slot, so the passer moves into it.
+    assert started(advice) == [("QB", "Passer"), ("SUPER_FLEX", "Tight End")]
+    (change,) = advice.changes
+    assert (change.slot, change.start, change.sit) == ("SUPER_FLEX", tight_end, None)
+    assert [(move.from_slot, move.to_slot) for move in change.moves] == [("SUPER_FLEX", "QB")]
+    assert advice.calls[1].reasons[0] == (
+        "Comes in with nobody going out, because a slot is empty now."
+    )
+    assert not advice.calls[0].changed
+
+
+def test_the_same_starters_in_other_slots_are_left_as_they_are() -> None:
+    # Both backs fit both slots, and the lineup is already the best one.
+    back, flex = player("Back", "RB", 9.0), player("Flex Back", "RB", 14.0)
+
+    advice = recommend([("RB", back), ("FLEX", flex)], [player("Spare", "RB", 5.0)])
+
+    assert started(advice) == [("RB", "Back"), ("FLEX", "Flex Back")]
+    assert (advice.changes, advice.moves) == ((), ())
+    assert not any(call.changed or call.moved_from for call in advice.calls)
+
+
+def made_up_team(seed: int) -> tuple[Starters, list[PlayerOutlook]]:
+    """A lineup and a bench that follow from the seed, so the test is the same on every run.
+
+    Points are whole numbers, so players worth the same are common, and now and then a
+    slot is empty.
+    """
+    pool = [
+        player(f"{position}{index}", position, float((seed * 7 + index * 11 + offset * 5) % 13))
+        for offset, position in enumerate(POSITIONS)
+        for index in range(4)
+    ]
+    starters: list[tuple[str, PlayerOutlook | None]] = []
+    used: set[str] = set()
+    for number, slot in enumerate(SHAPE):
+        fits = [
+            item
+            for item in pool
+            if item.player_id not in used and item.position in RosterSlots.eligible_positions(slot)
+        ]
+        pick = fits[(seed + number * 3) % len(fits)] if (seed + number) % 11 else None
+        if pick is not None:
+            used.add(pick.player_id)
+        starters.append((slot, pick))
+    return starters, [item for item in pool if item.player_id not in used]
+
+
+@pytest.mark.parametrize("seed", range(150))
+def test_only_who_starts_and_who_sits_is_ever_a_change(seed: int) -> None:
+    starters, bench = made_up_team(seed)
+    advice = recommend(starters, bench)
+
+    now = {item.player_id: index for index, (_, item) in enumerate(starters) if item}
+    chosen = {
+        call.player.player_id: index for index, call in enumerate(advice.calls) if call.player
+    }
+    # A call is a change exactly when its player comes off the bench.
+    for index, call in enumerate(advice.calls):
+        assert call.player is not None
+        assert call.changed == (call.player.player_id not in now)
+        home = now.get(call.player.player_id, index)
+        assert call.moved_from == (None if home == index else SHAPE[home])
+        # The alternative is always a player who sits, never another starter.
+        assert call.alternative is None or call.alternative.player_id not in chosen
+    # Each change brings in a player who sat, and takes out a starter who now sits.
+    coming_in = [change.start.player_id for change in advice.changes if change.start]
+    going_out = [change.sit.player_id for change in advice.changes if change.sit]
+    assert sorted(coming_in) == sorted(set(chosen) - set(now))
+    assert sorted(going_out) == sorted(set(now) - set(chosen))
+    # Every starter who changes slot does it to make room for one of those changes.
+    moved = sorted(
+        player_id for player_id, index in chosen.items() if now.get(player_id, index) != index
+    )
+    assert sorted(move.player.player_id for move in advice.moves) == moved
+    if set(now) == set(chosen):
+        assert (advice.changes, advice.moves) == ((), ())
+
+
+@pytest.mark.parametrize("bench_first", [True, False])
+def test_a_starter_is_not_swapped_for_a_bench_player_worth_the_same(bench_first: bool) -> None:
+    low, flex = player("Low Back", "RB", 10.0), player("Flex Back", "RB", 12.0)
+    equal, wideout = player("Equal Back", "RB", 12.0), player("Wideout", "WR", 15.0)
+    bench = [equal, wideout] if bench_first else [wideout, equal]
+
+    advice = recommend([("RB", low), ("FLEX", flex)], bench)
+
+    # The wideout needs the flex, so the back there moves. He is worth the same as the
+    # bench back who could take the other slot instead, and he already starts.
+    assert started(advice) == [("RB", "Flex Back"), ("FLEX", "Wideout")]
+    assert [(change.start, change.sit) for change in advice.changes] == [(wideout, low)]
 
 
 @pytest.mark.parametrize(

@@ -97,6 +97,47 @@ def test_overview_counts_the_changes_to_make(recorder: Recorder, client: TestCli
     assert "with these changes" in team["summary"]
 
 
+def test_a_starter_who_only_changes_slot_is_not_counted_as_a_change(
+    recorder: Recorder, client: TestClient
+) -> None:
+    # The quarterback slot is empty and the only passer starts at superflex. The receiver
+    # on the bench fits the superflex and not the empty slot, so the passer moves up.
+    roster = recorder.sleeper.routes[f"/league/{LEAGUE_ID}/rosters"][0]
+    roster["starters"] = ["0", "102", "103", "106", "105"]
+    roster["players"] = ["102", "103", "105", "106", "108"]
+
+    lineup = client.get(LINEUP).json()["lineup"]
+    team = client.get("/api/overview").json()["teams"][0]
+
+    (change,) = lineup["changes"]
+    assert change["text"].startswith(
+        "Start Flex Option (WR, GB) [Questionable] at SUPER_FLEX, with nobody going out"
+    )
+    assert change["room"] == [
+        "To make room, move Sam Signal from SUPER_FLEX to QB. He starts either way."
+    ]
+    passer, newcomer = lineup["calls"][0], lineup["calls"][4]
+    assert (passer["player"]["name"], passer["changed"]) == ("Sam Signal", False)
+    assert passer["reasons"][0] == (
+        "Already in your lineup at SUPER_FLEX. He moves here to make room for Flex Option."
+    )
+    assert (newcomer["player"]["name"], newcomer["changed"]) == ("Flex Option", True)
+    assert team["changes"] == 1
+
+
+def test_the_service_uses_the_projection_source_in_the_settings(
+    recorder: Recorder, tmp_path: Path, client: TestClient
+) -> None:
+    settings = Settings(
+        sleeper_username="test_manager", cache_dir=tmp_path, projection_source="model"
+    )
+
+    body = make_client(make_engine(recorder, settings)).get(LINEUP).json()
+
+    assert body["notes"][-2].startswith("Projections are from the usage model.")
+    assert body["lineup"] != client.get(LINEUP).json()["lineup"]
+
+
 def test_lineup_gives_each_call_with_its_confidence(client: TestClient) -> None:
     body = client.get(LINEUP).json()
 
@@ -119,6 +160,7 @@ def test_lineup_gives_each_call_with_its_confidence(client: TestClient) -> None:
     assert lineup["calls"][1]["confidence_text"] == ""
     assert "Tad Ender" in names(lineup["bench"])
     assert body["notes"][0].startswith("Confidence is the probability")
+    assert body["notes"][-2].startswith("Projections assume the player plays, and do not know")
     assert body["notes"][-1].startswith("Player statistics and schedules: nflverse")
 
 
@@ -128,8 +170,9 @@ def test_lineup_lists_the_changes_in_words(recorder: Recorder, client: TestClien
 
     lineup = client.get(LINEUP).json()["lineup"]
 
-    assert len(lineup["changes"]) == 1
-    assert lineup["changes"][0].startswith("Start Flex Option (WR, GB) [Questionable] at FLEX")
+    (change,) = lineup["changes"]
+    assert change["text"].startswith("Start Flex Option (WR, GB) [Questionable] at FLEX")
+    assert change["room"] == []
     flex = lineup["calls"][3]
     assert flex["changed"]
     assert flex["was"] is None
@@ -249,6 +292,17 @@ def test_the_week_can_be_chosen(client: TestClient) -> None:
     assert client.get("/api/overview", params={"week": 17}).json()["week"] == 17
 
 
+@pytest.mark.parametrize("path", ["/api/overview", LINEUP, WAIVERS])
+def test_every_weekly_page_lists_the_weeks_to_pick_from(client: TestClient, path: str) -> None:
+    """The week picker offers the weeks with games, and marks the one it is now."""
+    body = client.get(path, params={"week": 16}).json()
+
+    assert body["week"] == 16
+    assert body["current_week"] == 15
+    # The made-up schedule has games in weeks 1 to 17 and none in week 18.
+    assert body["weeks"] == list(range(1, 18))
+
+
 def test_refresh_reads_sleeper_again(recorder: Recorder, client: TestClient) -> None:
     client.get("/api/overview")
     client.get("/api/overview", params={"refresh": "true"})
@@ -289,7 +343,7 @@ def test_a_failure_to_load_the_results_is_a_bad_gateway(recorder: Recorder, tmp_
 
 @pytest.mark.parametrize("method", ["get", "post", "delete"])
 def test_an_unknown_address_under_api_answers_in_json(client: TestClient, method: str) -> None:
-    response = client.request(method, "/api/bets")
+    response = client.request(method, "/api/no-such-report")
 
     assert response.status_code == 404
     assert response.json() == {"detail": "Not found"}
@@ -328,6 +382,15 @@ def test_the_openapi_description_lists_the_reports(client: TestClient) -> None:
         "/api/overview",
         "/api/leagues/{league_id}/lineup",
         "/api/leagues/{league_id}/waivers",
+        "/api/promos",
+        "/api/promos/prices",
+        "/api/smart-bets",
+        "/api/smart-bets/prices",
+        "/api/bets",
+        "/api/bets/bankroll",
+        "/api/bets/summary",
+        "/api/backtest",
+        "/api/backtest/run",
     }
     assert client.get("/docs").status_code == 404
 

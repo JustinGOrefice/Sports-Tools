@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import timedelta
 from html.parser import HTMLParser
 
@@ -5,17 +6,22 @@ import pytest
 
 from sports_tools.lineup.advice import Change, Move
 from sports_tools.lineup.report import (
+    MODEL_NOTE,
+    NOTES,
     Report,
     TeamAdvice,
     describe_change,
     describe_move,
+    notes_for,
     percent,
     render_html,
     render_text,
 )
+from sports_tools.projections.baseline import Baseline
+from sports_tools.projections.model import UsageModel
 from sports_tools.sleeper.lineup import LeagueLineup
 from sports_tools.sleeper.models import League
-from tests.fakes import league_json
+from tests.fakes import league_json, standard_dataset
 from tests.lineup.builders import BEFORE, KICKOFF, Starters, player, recommend, team_lineup
 
 LEAGUE = League.model_validate(league_json())
@@ -100,7 +106,13 @@ def test_changes_are_described_by_who_comes_in_and_who_goes_out() -> None:
     assert describe_change(Change("RB", None, resting, 0.0)) == (
         "Take Resting (RB, SEA) [Out] out of RB: nobody available can replace him"
     )
-    assert describe_move(Move(backup, "FLEX", "RB")) == "Move Backup from FLEX to RB"
+    assert describe_move(Move(backup, "FLEX", "RB")) == (
+        "To make room, move Backup from FLEX to RB. He starts either way."
+    )
+    moves = (Move(resting, "FLEX", "K"),)
+    assert describe_change(Change("FLEX", backup, None, 6.0, moves)) == (
+        "Start Backup (RB, KC) at FLEX, with nobody going out (+6.0)"
+    )
 
 
 def test_the_text_report_shows_the_changes_then_every_call_with_its_reasons() -> None:
@@ -151,16 +163,47 @@ def test_a_lineup_that_needs_no_changes_says_so() -> None:
     assert "Bench" not in text
 
 
-def test_a_move_between_slots_is_listed_with_the_changes() -> None:
+def test_a_move_between_slots_is_listed_under_the_change_it_makes_room_for() -> None:
     starters = [("WR", player("First", "WR", 10.0)), ("FLEX", player("Second", "WR", 12.0))]
     week = report(starters, [("BN", player("Tight End", "TE", 15.0))])
 
-    assert render_text(week).splitlines()[2:5] == [
+    text = render_text(week)
+    assert text.splitlines()[2:5] == [
         "  Changes from your current lineup",
         "    Start Tight End (TE, KC) at FLEX in place of First (WR, KC) (+5.0)",
-        "    Move Second from FLEX to WR",
+        "      To make room, move Second from FLEX to WR. He starts either way.",
     ]
-    assert "<li>Move Second from FLEX to WR</li>" in render_html(week)
+    page = render_html(week)
+    assert (
+        "<li>Start Tight End (TE, KC) at FLEX in place of First (WR, KC) (+5.0)"
+        '<div class="room">To make room, move Second from FLEX to WR. He starts either way.'
+        "</div></li>"
+    ) in page
+
+
+def test_only_a_player_coming_into_the_lineup_is_marked_as_new() -> None:
+    starters = [("WR", player("First", "WR", 10.0)), ("FLEX", player("Second", "WR", 12.0))]
+    week = report(starters, [("BN", player("Tight End", "TE", 15.0))])
+
+    # Second starts now and still starts, in another slot. Tight End comes off the bench.
+    rows = [line for line in render_text(week).splitlines() if line.startswith("    ")]
+    second = next(row for row in rows if row.startswith("    WR "))
+    tight_end = next(row for row in rows if row.startswith("    FLEX "))
+    assert not second.endswith("NEW")
+    assert tight_end.endswith("NEW")
+    page = render_html(week)
+    cards = {
+        card.split('<span class="name">')[1].split("<")[0].strip(): card
+        for card in page.split('<div class="card')[1:]
+    }
+    assert cards["Second"].startswith('"><div class="top"><span class="slot">WR</span>')
+    assert '<span class="tag new">New</span>' not in cards["Second"]
+    assert (
+        "<li>Already in your lineup at FLEX. He moves here to make room for Tight End.</li>"
+        in (cards["Second"])
+    )
+    assert cards["Tight End"].startswith(' changed"><div class="top">')
+    assert page.count('<span class="tag new">New</span>') == 1
 
 
 def test_teams_with_nothing_to_recommend() -> None:
@@ -268,3 +311,27 @@ def test_names_are_escaped_in_the_html_report() -> None:
     assert "Tom &amp; &lt;script&gt;alert(1)&lt;/script&gt;" in page
     assert "&lt;b&gt;Passer&lt;/b&gt;" in page
     assert "vs A&amp;M" in page
+
+
+def test_the_notes_say_what_the_source_of_the_projections_does_not_know() -> None:
+    dataset = standard_dataset()
+
+    assert notes_for(Baseline(dataset)) == NOTES
+    assert notes_for(UsageModel(dataset)) == (*NOTES[:3], MODEL_NOTE)
+
+
+def test_a_report_shows_the_notes_it_was_given() -> None:
+    starters = (("QB", player("1", "QB", 20.0)),)
+    shown = replace(report(starters), notes=notes_for(UsageModel(standard_dataset())))
+
+    text = render_text(shown)
+    page = render_html(shown)
+
+    assert text.endswith(
+        "Projections are from the usage model. They assume the player plays, and do not know "
+        "who is injured, so an absent teammate's chances are not handed to anyone.\n"
+        "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess."
+    )
+    assert "do not know about snap counts" not in text
+    assert f"<p>{MODEL_NOTE.replace(chr(39), '&#x27;')}</p>" in page
+    assert "do not know about snap counts" not in page

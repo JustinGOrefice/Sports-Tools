@@ -222,7 +222,12 @@ Built on 2026-12-10, in `src/sports_tools/lineup/`:
   the same report as one HTML page that loads nothing, so it opens from a file on a phone.
 - The optimizer treats the lineup as an assignment problem and solves it exactly, so a
   flex or superflex slot never takes a player who is worth more in another slot. Lineups
-  worth the same are settled in favour of the one already set.
+  worth the same are settled in favour of the one that keeps the most current starters
+  starting, and then the one that leaves the most of them in their slots.
+- A change is a player coming into the lineup or going out of it. A starter who stays in
+  it is never a change, whichever slot he ends up in. When the player coming in only
+  fits a slot another starter holds, that starter's move is listed under the change it
+  makes room for, in the reports and in the web app.
 - The confidence in a call is the probability that the starter outscores the best
   alternative: the player who would come into the lineup if the starter were taken out,
   which is not always a player of the same position. Both scores are treated as normal,
@@ -338,15 +343,42 @@ to build and run it:
 - CI lints, type-checks, tests, builds and audits the web app inside the two jobs the
   ruleset already requires, and Dependabot watches `web/package-lock.json`.
 
-Left out so far: hosting, the login and a deployed copy, which wait for the owner's choice
-of host; installing to a phone's home screen, which needs https and so the hosted copy;
-SQLite, until there is something to store; settings that can be changed in the app; a
-week picker, though the service takes `?week=`; the promotions, smart bets, bet log and
-backtest screens; and scheduled jobs, the weekly digest and the pre-kickoff alert.
+A second part followed on 2026-12-11:
 
-Still to do: look at it in a browser and on a phone, and run it against the owner's
-leagues. It has only been tested against made-up leagues, by its own tests and by
-requests to the running service.
+- Screens for the commands that had none: promotions, smart bets, the bet log with its
+  bankroll rules and year's record, and the backtest's results with the calibration chart.
+  Each shows the report module's own lines, so a page says what the terminal says. The
+  work behind `promos` and `smart-bets` moved to `betting.py`, and the backtest's to one
+  function, so the command line and the service run the same code.
+- Opening a page never spends credits of The Odds API. The pages show the prices last
+  read, by the app or the command line, for up to 24 hours, with when they were read and
+  each price's age. Only a button reads new ones, it says what the read costs first, and
+  prices under 10 minutes old are reused. This is stricter than fetching when a page is
+  opened, which Phase 5 describes, because a page is opened far more often than a command
+  is run.
+- A week picker on the leagues and league pages.
+- Installing: the settings page says how, and offers a button where the browser does.
+  `serve` takes `--tls-cert` and `--tls-key`, because a phone installs an app only over
+  https. The certificate is the owner's to provide.
+- SQLite, for the one thing the app stores: backtest runs, kept in the user data
+  directory, outside the repository, so the Backtest page can show the last one. The
+  `backtest` command keeps its runs there too.
+- The service has three requests that do something: two read prices and one runs the
+  backtest. Each answers only a POST carrying a header that another website cannot send.
+- With no login, the betting pages are off whenever the service listens beyond the
+  owner's computer, unless `--betting-on-network` is passed.
+
+Left out so far: hosting, the login and a deployed copy, which wait for the owner's choice
+of host; settings that can be changed in the app, which would let a service with no login
+rewrite `.env`, so they wait for the login; adding, settling and closing bets in the app,
+and the promotions form of Phase 5, which are the app's first writes to the owner's money
+records and wait for the same; the bet log and the promotions in SQLite, which stay in
+their files while the command line writes them; and scheduled jobs, the weekly digest and
+the pre-kickoff alert.
+
+Still to do: look at it in a browser and on a phone, install it on a phone over https, and
+run it against the owner's leagues, promotions and bet log. It has only been tested
+against made-up data, by its own tests and by its pages drawn from the service's answers.
 
 ### Phase 5: Odds and promotion maximizer
 
@@ -522,10 +554,13 @@ it:
   loads nothing from the internet. The library takes any projection source, so a new
   model can be scored beside the baseline.
 
-Left out so far: the results in the web app, which waits for Phase 4; the in-house model;
-injuries and late scratches, because nflverse's results only list who played; and the
-owner's real rosters. Each replayed game uses the betting line as it stood near kickoff,
-where the weekly commands see an earlier one.
+Since 2026-12-11 the web app's Backtest page shows the last run with its calibration
+chart and tables (Phase 4).
+
+Left out so far: injuries and late scratches, because nflverse's results only list who
+played; and the owner's real rosters. The in-house model is described at the end of this
+phase. Each replayed game uses the betting line as it stood near kickoff, where the weekly
+commands see an earlier one.
 
 The owner ran it on 2026-12-10 over the 2025 and 2026 seasons. The calls fitted best with
 every spread 6% wider, and the owner asked for that to be applied:
@@ -535,7 +570,8 @@ every spread 6% wider, and the owner asked for that to be applied:
   weekly commands hold it.
 - The backtest grades the spreads with the setting in them. Its best-fitting spread is
   measured against the applied one, and the same line names the setting that would fit
-  best, which is the figure to put in `SPREAD_SCALE` after a later run.
+  best and the range around it. `SPREAD_SCALE` should move only when it falls outside
+  that range on a run over many seasons.
 
 In that run the calls between two players in the same game were right more often than
 stated, by more than the margin, and the owner asked for them to be fixed. The cause was
@@ -554,6 +590,39 @@ looked for before any figure was fitted, on 2026-12-10, over the same two season
   the link is not why those calls are outside their margin. The measured link is the
   figure to put in `SAME_GAME_LINK` after a later run.
 
+The owner ran it again with 60 leagues a week. The setting that fitted best read 1.08
+where 1.06 is in use, and the calls stated above 90% were right 84% of the time. The owner
+asked for both to be fixed and whether the fit rests on a large enough sample. Both were
+looked into on 2026-12-11 with the backtest's code, on nflverse's results for the 2016 to
+2026 seasons under half-point scoring, before any figure was moved:
+
+- The fit rests on weeks, not calls. The 2025 and 2026 seasons are 31 finished weeks, and
+  more made-up leagues deal the same weeks again. On those weeks the setting that fits
+  best lands between 1.04 and 1.10 as the teams dealt change, and anything from about 0.98
+  to 1.17 fits about as well. So 1.06 against 1.08 is chance.
+- Over all eleven seasons, 188 weeks, the setting that fits best is 1.07 with 20 leagues a
+  week and 1.08 with 60, and 1.02 to 1.12 fit about as well. The nine seasons the setting
+  was not fitted on give the same. Single seasons range from 0.99 to 1.26. So
+  `SPREAD_SCALE` stays at 1.06: the sample supports no other figure.
+- The calls stated above 90% are too confident over the eleven seasons too: stated 92%,
+  right 88%, a gap of 4 points with a margin of 4. Those calls are few. With 20 leagues a
+  week they come from about 230 starters, each counted once a week, over eleven seasons,
+  and from about 60 over the last two, where the margin is 10 points.
+- The cause is the projected gap, not the spread. In those calls the starter was projected
+  16.2 points ahead and finished 13.8 ahead: he scored 2.3 points below his projection,
+  and the other player 0.2 above his. In the calls stated at 80% to 90% the starter fell
+  1.2 short. The misses are the right size for their spreads, and a curve with heavier
+  tails or a finer grouping of the small projections left the bands where they were.
+- So no setting moved. The projections of the best-projected players run high, and a
+  wider spread only offsets that on average. That is a matter for the projection model
+  in this phase, which should be scored on it.
+- The backtest now gives the range of spreads that fit the weeks replayed about as well
+  as the best one, and says when that range is wide because the weeks are few. A new line
+  compares the projected gap of the calls stated at 80% or more with the gap the players
+  finished with, and says when the gaps were projected too wide. The notes say that the
+  figures rest on weeks, and that more seasons narrow a margin where more leagues hardly
+  do.
+
 The reports used to say that their figures had not been checked. At the owner's request
 they now say what the backtest checks and what it does not, and they hold no results
 from any run:
@@ -564,6 +633,83 @@ from any run:
   adds that the leagues are made up and are not the owner's rosters.
 - `waivers` says that the backtest checks the projections behind its figures, but not
   the waiver percentages or the bids.
+
+The in-house model was built on 2026-12-11, in `src/sports_tools/projections/model.py`, as
+a second source behind the interface the baseline uses:
+
+- It projects a player's chances and what he does with each one separately. His usage is
+  his share of his team's pass attempts, carries and targets, weighted towards his latest
+  games, blended with his share of the offence's snaps, times the volume expected from
+  his team. His completions, yards and touchdowns for each chance are pulled towards the
+  average for his position, touchdowns hardest.
+- Yards are scaled by what the opposing defence has allowed for each chance, and yards
+  and touchdowns by the points the betting lines expect from his team, each by no more
+  than 20%. The result is blended four parts to one with the baseline, which also
+  supplies kickers and the statistics the model leaves alone.
+- The data is nflverse's: the player statistics and schedules the baseline already reads,
+  and its snap counts, which start in 2012 and are matched through nflverse's own table
+  of players. Both are in the table of sources under "Phase 0 findings". No dependency
+  was added.
+- The baseline stays the default. `SPORTS_TOOLS_PROJECTIONS=model`, or `--source model`
+  on `projections`, `start-sit`, `waivers` and `backtest`, selects the model, and the
+  start/sit report then says which source its projections came from.
+- `sports-tools backtest --compare` replays the same weeks with both sources and scores
+  them on the same players: typical miss, average miss and bias by position, and the
+  points scored by the lineups each source picks from the same made-up rosters. Each
+  margin is on the difference between the two, with a week as one unit. Its result line
+  says the model beat the baseline only when its typical miss is smaller by more than the
+  margin and its lineups do not score fewer points by more than theirs.
+
+The weeks graded were held out. The model's settings were fitted on the 2013 to 2019
+seasons under half-point scoring, and nothing was fitted or changed after the later
+seasons were looked at. The comparison was then run once on the 2020 to 2026 seasons,
+on 2026-12-11, with the repository's code on nflverse's public results. That run was made
+outside the owner's PC, with stand-in ids in place of DynastyProcess's table, and uses
+none of the owner's leagues:
+
+- Across 120 finished weeks and 42,411 projections made by both sources, the typical miss
+  for players either source projected for 5 points or more went from 6.55 points to 6.47:
+  0.08 closer, with a margin of 0.02. The average miss went from 5.07 to 5.02.
+- Every modelled position was closer by more than its margin: quarterbacks by 0.12,
+  running backs by 0.08, receivers by 0.08 and tight ends by 0.10. Kickers are the
+  baseline's, so they are the same.
+- Lineups picked by the model scored 96.18 points against 95.51 for the baseline's, on
+  7,200 made-up rosters: 0.67 more, with a margin of 0.28. The two picked different
+  starters on 68% of the rosters. The best lineup there was, picked with the results in
+  hand, scored 113.40.
+- No points and a full point for each reception gave the same answer: 0.08 closer both
+  ways, and lineups ahead by 0.92 and 0.78.
+- On the seasons it was fitted on, the model was 0.10 closer, so the held-out seasons
+  kept most of the gain.
+- The gaps behind the confident calls held up. In the model's calls stated at 80% or
+  more, the starter was projected 10.6 points ahead and finished 10.2 ahead, inside the
+  margin of 0.7. The baseline's were projected 11.0 ahead and finished 9.5 ahead on the
+  same weeks. That is the fault the earlier run left to this model.
+- The model's calls came out a little too cautious with the spread setting fitted for
+  the baseline: stated 61.4%, right 62.5%. The setting that fitted them best was 0.99,
+  with 0.95 to 1.04 about as good, where `SPREAD_SCALE` is 1.06.
+- The share of start/sit calls that were right did not rise: 62.5% of the model's calls
+  against 62.7% of the baseline's, with Brier scores of 0.226 and 0.225. Each source is
+  graded there on leagues dealt from its own rankings, so those are not the same calls.
+  The gain shows in the projections and in the points the lineups scored.
+
+So the model beat the Phase 2 source on the held-out seasons, by a margin that is real
+and small: about one part in a hundred of the typical miss, and two thirds of a point a
+lineup each week. Switching the default to it is the owner's decision. If it becomes the
+default, `SPREAD_SCALE` should be fitted again for it, on many seasons.
+
+Left out of the model:
+
+- Player prop lines. The roadmap names them, and they need a paid plan with The Odds
+  API, which is the owner's decision.
+- Injuries. The model does not know who is out, so an absent teammate's chances are not
+  handed to anyone. nflverse publishes injury reports, and using them is the next step
+  that could matter.
+- Each replayed game uses the betting line as it stood near kickoff, as the baseline's
+  replay does. The model leans on that line a little more than the baseline, so the
+  earlier line the weekly commands see may give back some of the gain.
+- The model has not been run against the owner's leagues or checked on a week still to
+  be played.
 
 ## Suggested order against the calendar
 
