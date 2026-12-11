@@ -147,6 +147,15 @@ class Change:
     # The starters who change slot so that the player coming in fits, in the order to make
     # the moves in. Each of them starts before and after.
     moves: tuple[Move, ...] = ()
+    # The probability the player coming in outscores the one going out. None when the two
+    # cannot be compared: nobody goes out or comes in, or one of them is ruled out, on a
+    # bye or without a projection.
+    chance: float | None = None
+
+    @property
+    def coin_flip(self) -> bool:
+        """Whether the change is as likely to cost points as to add them."""
+        return self.chance is not None and is_coin_flip(self.chance)
 
 
 @dataclass(frozen=True)
@@ -242,6 +251,15 @@ def _chance(first: Candidate, second: Candidate) -> float:
         second.outlook.spread or 0.0,
         SAME_GAME_LINK if first.outlook.same_game(second.outlook) else 0.0,
     )
+
+
+def _swap_chance(newcomer: Candidate, leaver: Candidate | None) -> float | None:
+    """The probability a player coming into the lineup outscores the one he replaces."""
+    if leaver is None:
+        return None
+    if newcomer.status is not Status.AVAILABLE or leaver.status is not Status.AVAILABLE:
+        return None
+    return _chance(newcomer, leaver)
 
 
 def _close_call(first: Candidate, second: Candidate) -> str:
@@ -529,6 +547,7 @@ class _Plan:
                     sit=leaver.outlook if leaver else None,
                     gain=starter.expected - (leaver.expected if leaver else 0.0),
                     moves=arrival.moves,
+                    chance=_swap_chance(starter, leaver),
                 )
             )
         replaced = {

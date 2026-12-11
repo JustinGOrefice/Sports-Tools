@@ -3,6 +3,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from sports_tools.bets.bankroll import BankrollRules, standing
 from sports_tools.odds.models import Event, Market, Outcome, Usage
 from sports_tools.odds.the_odds_api import NFL
 from sports_tools.promos.models import AnyPromotion
@@ -41,9 +42,16 @@ def games() -> list[Event]:
     ]
 
 
-def report(*promotions: AnyPromotion, slate: list[Event] | None = None) -> str:
+def report(
+    *promotions: AnyPromotion,
+    slate: list[Event] | None = None,
+    rules: BankrollRules | None = None,
+) -> str:
+    """The report for the promotions. With `rules`, an empty bet log stands behind them."""
     events = {NFL: games() if slate is None else slate}
-    return render_text(PromoReport(LOCAL_NOW, recommend(promotions, events, LOCAL_NOW)))
+    where = standing(rules, [], LOCAL_NOW) if rules else None
+    found = recommend(promotions, events, LOCAL_NOW)
+    return render_text(PromoReport(LOCAL_NOW, found, standing=where))
 
 
 def test_money() -> None:
@@ -243,6 +251,10 @@ def test_the_report_for_a_bonus_bet() -> None:
         "    Away Team moneyline +310 at FanDuel",
         "      Away Team at Home Team, Sun Dec 13, 1:00 PM EST",
         "      Fair chance 21.9% from 2 books. Price seen 12 min ago.",
+        (
+            "      Only 2 books price this line, so its fair chance is a rough "
+            "estimate, and so is the value worked out from it."
+        ),
         "    Stake: the whole $25.00 bonus bet",
         "    Expected value: $17.00, which is 68% of its face value",
         "  With a hedge, on the same bet:",
@@ -261,10 +273,14 @@ def test_a_hedge_on_a_different_bet_shows_that_bet() -> None:
     lines = report(promotion("bonus_bet", amount=25), slate=slate).splitlines()
 
     start = lines.index("  With a hedge, on a different bet:")
-    assert lines[start + 1 : start + 7] == [
+    assert lines[start + 1 : start + 8] == [
         "    Away Team moneyline +125 at FanDuel",
         "      Fourth Team at Third Team, Sun Dec 13, 4:25 PM EST",
         "      Fair chance 42.5% from 2 books. Price seen 12 min ago.",
+        (
+            "      Only 2 books price this line, so its fair chance is a rough "
+            "estimate, and so is the value worked out from it."
+        ),
         "    Stake: the whole $25.00 bonus bet",
         "    Hedge: $18.49 on Home Team moneyline -145 at DraftKings. Price seen 12 min ago.",
         "    Locks in $12.75: $12.76 if the first bet wins, $12.75 if the hedge wins.",
@@ -277,6 +293,10 @@ def test_no_hedge_and_one_book() -> None:
     text = report(promotion("bonus_bet", amount=25), slate=slate)
 
     assert "      Fair chance 21.6% from 1 book. Price seen 12 min ago." in text
+    assert (
+        "      Only 1 book prices this line, so its fair chance is a rough estimate, and so "
+        "is the value worked out from it."
+    ) in text
     assert "  No hedge: DraftKings does not price the other side of a bet that fits." in text
 
 
@@ -301,18 +321,120 @@ def test_a_parlay_lists_its_legs_and_has_no_hedge() -> None:
     lines = report(promotion("parlay_boost", boost=50, legs=2, max_stake=25)).splitlines()
 
     start = lines.index("  Best parlay, one leg from each game:")
-    assert lines[start + 1 : start + 11] == [
+    assert lines[start + 1 : start + 13] == [
         "    Away Team moneyline +310 at FanDuel",
         "      Away Team at Home Team, Sun Dec 13, 1:00 PM EST",
         "      Fair chance 21.9% from 2 books. Price seen 12 min ago.",
+        (
+            "      Only 2 books price this line, so its fair chance is a rough "
+            "estimate, and so is the value worked out from it."
+        ),
         "    Away Team moneyline +125 at FanDuel",
         "      Fourth Team at Third Team, Sun Dec 13, 4:25 PM EST",
         "      Fair chance 42.5% from 2 books. Price seen 12 min ago.",
+        (
+            "      Only 2 books price this line, so its fair chance is a rough "
+            "estimate, and so is the value worked out from it."
+        ),
         "    Together +822 before the promotion, fair chance 9.3%",
         "    Stake: $25.00",
         "    Expected value: $6.10",
         "  No hedge is worked out for a parlay.",
     ]
+
+
+def test_a_line_that_four_books_price_carries_no_warning() -> None:
+    prices = moneyline(-400, 310)
+    books = [book(key, prices) for key in ("fanduel", "draftkings", "betmgm", "pinnacle")]
+
+    text = report(promotion("bonus_bet", amount=25), slate=[event(*books)])
+
+    assert "from 4 books. Price seen 12 min ago." in text
+    assert "rough estimate" not in text
+
+
+TIGHT = BankrollRules(budget=500, max_stake=10, loss_limit=500)
+
+
+def test_a_stake_and_a_hedge_over_the_bankroll_rules_are_marked_and_not_cut_down() -> None:
+    lines = report(promotion("no_sweat", max_stake=100), rules=TIGHT).splitlines()
+
+    stake = lines.index("    Stake: $100.00")
+    assert lines[stake + 1] == (
+        "    This stake is over your bankroll rules: the maximum stake allows $10.00."
+    )
+    hedge = next(index for index, line in enumerate(lines) if line.startswith("    Hedge: "))
+    assert lines[hedge + 1] == (
+        "    This hedge is over your bankroll rules: with the first bet placed, the maximum "
+        "stake allows $10.00."
+    )
+    assert lines[hedge + 2].startswith("    Locks in ")
+
+
+def test_a_hedge_is_held_to_the_rules_with_the_first_bet_already_placed() -> None:
+    # The stake is $60.00 and the hedge $161.50. Each fits a budget of $200 alone, and
+    # the two together do not: with the first placed, $140 is left.
+    together = BankrollRules(budget=200, max_stake=200, loss_limit=200)
+
+    lines = report(promotion("no_sweat", max_stake=60), rules=together).splitlines()
+
+    assert "    Stake: $60.00" in lines
+    assert not any(line.startswith("    This stake is over") for line in lines)
+    hedge = next(index for index, line in enumerate(lines) if line.startswith("    Hedge: $161.50"))
+    assert lines[hedge + 1] == (
+        "    This hedge is over your bankroll rules: with the first bet placed, the budget "
+        "allows $140.00."
+    )
+
+
+def test_a_hedge_that_fits_with_the_first_bet_placed_carries_no_warning() -> None:
+    enough = BankrollRules(budget=250, max_stake=200, loss_limit=250)
+
+    text = report(promotion("no_sweat", max_stake=60), rules=enough)
+
+    assert "over your bankroll rules" not in text
+
+
+def test_a_bonus_bet_is_not_your_money_but_its_hedge_is() -> None:
+    text = report(promotion("bonus_bet", amount=25), rules=TIGHT)
+
+    assert "This stake is over" not in text
+    assert "    This hedge is over your bankroll rules: the maximum stake allows $10.00." in text
+
+
+def test_a_bonus_bet_takes_nothing_from_the_budget_before_its_hedge() -> None:
+    # The hedge is $61.35. A budget of $70 covers it, because the $25 bonus bet is not the
+    # owner's money. Were it counted as at risk, only $45 would be left and the hedge
+    # would be marked.
+    small = BankrollRules(budget=70, max_stake=70, loss_limit=70)
+
+    text = report(promotion("bonus_bet", amount=25), rules=small)
+
+    assert "    Hedge: $61.35 on Home Team moneyline -380 at DraftKings." in text
+    assert "over your bankroll rules" not in text
+
+
+def test_a_deposit_match_is_spread_over_many_bets_so_it_is_not_held_to_one_stake() -> None:
+    text = report(promotion("deposit_match", amount=100, wagering=500), rules=TIGHT)
+
+    assert "    Stake: the $500.00 of wagering, on bets priced like this one" in text
+    assert "over your bankroll rules" not in text
+
+
+def test_a_stake_inside_the_rules_or_with_no_rules_carries_no_warning() -> None:
+    roomy = BankrollRules(budget=5000, max_stake=2000, loss_limit=5000)
+    offer = promotion("no_sweat", max_stake=100)
+
+    assert "over your bankroll rules" not in report(offer, rules=roomy)
+    assert "over your bankroll rules" not in report(offer)
+
+
+def test_the_rule_that_binds_is_named() -> None:
+    careful = BankrollRules(budget=500, max_stake=200, loss_limit=50)
+
+    text = report(promotion("no_sweat", max_stake=100), rules=careful)
+
+    assert "    This stake is over your bankroll rules: the loss limit allows $50.00." in text
 
 
 def test_a_promotion_not_worth_using_says_so() -> None:

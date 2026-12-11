@@ -1,6 +1,7 @@
 """The bankroll rules: a budget, a maximum stake and a loss limit, set once by the owner.
 
-The tool never suggests a stake beyond them. Anything that sizes a stake asks here first:
+The smart bets never suggest a stake beyond them, and the promotions report marks a stake
+or a hedge that is over them. Anything that sizes a stake asks here first:
 
     rules = load_rules(settings.bankroll_file)
     now_standing = standing(rules, read_log(settings.bets_file, missing_ok=True), now)

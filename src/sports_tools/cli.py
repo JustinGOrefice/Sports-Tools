@@ -17,6 +17,7 @@ from sports_tools.bets.models import BetsError
 from sports_tools.betting import (
     SmartBetChoices,
     promo_report,
+    rules_standing,
     smart_bet_report,
     split_promotions,
     stake_plan,
@@ -421,10 +422,11 @@ def run_promos(args: argparse.Namespace, settings: Settings, odds: OddsSource | 
         if not active:
             print(render_promos(PromoReport(now, [], expired)))
             return 0
+        rules = rules_standing(settings, now)
         with odds_source(settings, odds, args.refresh) as source:
-            print(render_promos(promo_report(active, expired, source, now)))
+            print(render_promos(promo_report(active, expired, source, now, rules)))
             return 0
-    except (PromoFileError, OddsError) as error:
+    except (PromoFileError, BetsError, OddsError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
 

@@ -379,7 +379,10 @@ def _limit(standing: Standing) -> str:
 
 
 # Under the bankroll rules, wherever they are shown.
-BANKROLL_NOTE = "The tool never suggests a stake beyond these rules. " + HELPLINE
+BANKROLL_NOTE = (
+    "`smart-bets` never suggests a stake beyond these rules, and `promos` marks a stake or "
+    "a hedge that is over them. " + HELPLINE
+)
 
 
 def bankroll_sections(standing: Standing, now: datetime) -> list[str]:

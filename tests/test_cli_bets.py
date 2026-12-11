@@ -351,7 +351,10 @@ def test_the_bankroll_command_shows_the_rules_and_the_most_they_allow(
         ),
         "  The most the rules allow on a new bet now: $15.00, the maximum stake.",
         "",
-        "The tool never suggests a stake beyond these rules. " + HELPLINE,
+        (
+            "`smart-bets` never suggests a stake beyond these rules, and `promos` marks a "
+            "stake or a hedge that is over them. " + HELPLINE
+        ),
     ]
 
 

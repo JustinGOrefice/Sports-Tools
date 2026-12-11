@@ -100,7 +100,9 @@ def describe_change(change: Change) -> str:
         return f"{start}, with nobody going out ({change.gain:+.1f})"
     if sit is None:
         return f"{start}, which is empty now ({change.gain:+.1f})"
-    return f"{start} in place of {sit} ({change.gain:+.1f})"
+    # A change the two players' spreads cannot tell apart is listed, and marked.
+    flip = ", a coin flip" if change.coin_flip else ""
+    return f"{start} in place of {sit} ({change.gain:+.1f}{flip})"
 
 
 def describe_move(move: Move) -> str:

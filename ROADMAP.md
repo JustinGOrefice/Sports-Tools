@@ -274,13 +274,19 @@ there: each lineup's projected total is the sum of its starters, the changes add
 gap between the two totals, and each call's alternative is the player who would come in.
 Players in the game already played were locked, and players on injured reserve were not
 started. No result of that run is recorded here, because it is real league data. It showed
-two things, neither changed:
+two things:
 
 - A change is listed even when the call behind it is a coin flip. Several of the changes
   were worth a few tenths of a point at about 50%. The waiver targets leave a coin flip
-  out, and the lineup's changes do not. Whether they should is the owner's decision.
+  out, and the lineup's changes do not. The owner decided on 2026-12-11 to keep such a
+  change and mark it. Each change now carries the probability that the player coming in
+  outscores the one going out, and the list says "a coin flip" when that is within the
+  coin-flip range. The recommended lineup is as it was, so the backtest and the review of
+  past lineups are untouched. Leaving the change out was the other choice, and it would
+  have changed both.
 - A call just inside the coin-flip range and one just outside it can both print as 55%,
   one labelled a coin flip and one not, because the label is decided before rounding.
+  This is left as it is.
 
 Still to do: look at the page on a phone.
 
@@ -496,17 +502,30 @@ The owner ran `promos` against real prices on 2026-12-11, with the example promo
 not yet his own. The three featured markets cost three credits, as `credit_cost` works
 out. The sums were checked on that run: each expected value, parlay price and hedge
 follows from the prices and the fair chances printed beside it. No price from it is
-recorded here. It showed one fault, fixed the same day, and two things left as they are:
+recorded here. It showed one fault, fixed the same day, and two things the owner decided
+on that day:
 
 - An expiry in a later year printed without its year, so it read as a date a few weeks
   off. A time in another year than the current one now carries its year, in the
   promotions and in the bet log, which runs over more than one year.
 - The fair chance behind a play can rest on two or three books, the owner's two among
   them, for a game more than a week away that few books have priced. The smart bets
-  need four books, and the promotions take any number and print it. Whether the
-  promotions should ask for more is the owner's decision.
-- A hedge is not held to the bankroll rules, so it can be many times the amount it locks
-  in. The smart bets' stakes are held to them. This is the owner's decision too.
+  need four books, and the promotions take any number and print it. The owner decided to
+  keep such a play and warn about it: a leg that fewer than four books price now says
+  that its fair chance is a rough estimate. The figure is `TRUSTED_BOOKS` in
+  `odds/consensus.py`, and the smart bets' minimum reads the same one.
+- A hedge was not held to the bankroll rules, so it could be many times the amount it
+  locks in, and neither was a promotion's own stake. The smart bets' stakes are held to
+  them. The owner decided to warn and not to cut: with a rules file, a stake or a hedge
+  of the owner's own money that is over the rules is marked with the rule that binds,
+  whether the maximum stake, the budget or the loss limit, as `bets add` words it. A
+  hedge is checked with the first bet counted as placed, when that bet's stake is the
+  owner's own money, so two bets that each fit the budget alone are still marked when
+  together they do not. A smaller hedge would not lock the profit in, so nothing is cut
+  down. A bonus bet's stake
+  is not the owner's money and a deposit match's wagering is spread over many bets, so
+  neither is held against a rule. A rules file or a bet log that cannot be read now stops
+  `promos`, as it stops `smart-bets`.
 
 Still to do: run it with the owner's own promotions.
 

@@ -69,11 +69,15 @@ def promos(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def settings(tmp_path: Path, promos: Path) -> Settings:
+    # The bet log and the bankroll rules are looked for in the test's own folder, never in
+    # the working directory, where a clone of the repository has the owner's real ones.
     return Settings(
         sleeper_username=None,
         cache_dir=tmp_path / "cache",
         odds_api_key=API_KEY,
         promos_file=promos,
+        bets_file=tmp_path / "bets.csv",
+        bankroll_file=tmp_path / "bankroll.toml",
     )
 
 
@@ -88,7 +92,7 @@ def test_promos_recommends_a_play_for_each_active_promotion(
     assert main(["promos"], settings=settings, odds=odds_api.client()) == 0
 
     out = capsys.readouterr().out
-    assert out.splitlines()[:15] == [
+    assert out.splitlines()[:16] == [
         "Promotions at Thu Dec 10, 4:00 PM EST",
         "",
         "Sunday bonus bet: FanDuel bonus bet of $25.00",
@@ -98,6 +102,10 @@ def test_promos_recommends_a_play_for_each_active_promotion(
         "    Dallas Cowboys moneyline +180 at FanDuel",
         "      Dallas Cowboys at Kansas City Chiefs, Sun Dec 13, 1:00 PM EST",
         "      Fair chance 34.4% from 2 books. Price seen 6 h 0 min ago.",
+        (
+            "      Only 2 books price this line, so its fair chance is a rough "
+            "estimate, and so is the value worked out from it."
+        ),
         "    Stake: the whole $25.00 bonus bet",
         "    Expected value: $15.47, which is 62% of its face value",
         "  With a hedge, on the same bet:",
@@ -113,6 +121,37 @@ def test_promos_recommends_a_play_for_each_active_promotion(
         "Prices come from The Odds API, which reported 497 credits left this month at "
         "Thu Dec 10, 4:00 PM EST."
     )
+
+
+def test_promos_mark_a_hedge_over_the_bankroll_rules(
+    odds_api: FakeOddsApi, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings.bankroll_file.write_text(
+        "budget = 500\nmax_stake = 10\nloss_limit = 100\n", encoding="utf-8"
+    )
+
+    assert main(["promos"], settings=settings, odds=odds_api.client()) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    hedge = next(index for index, line in enumerate(lines) if line.startswith("    Hedge: $30.00"))
+    assert lines[hedge + 1] == (
+        "    This hedge is over your bankroll rules: the maximum stake allows $10.00."
+    )
+    # The bonus bet is not the owner's money, so its stake is held against no rule.
+    assert "This stake is over" not in "\n".join(lines)
+
+
+def test_promos_stop_at_bankroll_rules_that_cannot_be_read(
+    odds_api: FakeOddsApi, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings.bankroll_file.write_text("budget = -1\n", encoding="utf-8")
+
+    assert main(["promos"], settings=settings, odds=odds_api.client()) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("error: the bankroll file has problems:")
+    assert odds_api.requests == []
 
 
 def test_promos_shows_times_across_a_clock_change_in_eastern_time(

@@ -280,6 +280,21 @@ def test_the_page_keeps_showing_the_prices_read_and_says_how_old_they_are(
     assert len(odds_api.requests) == 1
 
 
+def test_the_promotions_page_marks_a_hedge_over_the_bankroll_rules_as_the_command_line_does(
+    client: TestClient, settings: Settings, command_line: Any
+) -> None:
+    write_promos(settings)
+    settings.bankroll_file.write_text(
+        "budget = 500\nmax_stake = 10\nloss_limit = 100\n", encoding="utf-8"
+    )
+
+    page = client.post("/api/promos/prices", headers=FROM_APP).json()
+
+    lines = [page["heading"], *flat(page["promotions"]), *page["remarks"], *page["notes"]]
+    assert "This hedge is over your bankroll rules: the maximum stake allows $10.00." in lines
+    assert lines == command_line("promos")
+
+
 def test_with_no_active_promotion_there_is_nothing_to_read(
     client: TestClient, settings: Settings, odds_api: FakeOddsApi
 ) -> None:
