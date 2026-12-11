@@ -151,7 +151,11 @@ def weeks_in_play(moment: datetime | None, results: Results, out_after: int | No
 
 @dataclass(frozen=True)
 class Credit:
-    """What a player gave a team's lineup in some weeks, and how many weeks he was there."""
+    """What a player gave a team's lineup in some weeks, and how many weeks he was there.
+
+    A week counts as on the roster when Sleeper's matchups list him on it. They leave out
+    the reserve and taxi lists, so a week on IR does not count.
+    """
 
     started: float = 0.0
     rostered: float = 0.0

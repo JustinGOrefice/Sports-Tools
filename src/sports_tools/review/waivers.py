@@ -38,8 +38,9 @@ class Pickup:
     # What he scored in the weeks graded, wherever he played. None when the statistics do
     # not follow his position.
     since: Outcome | None
-    # His points in the owner's lineup and on the roster in the weeks graded, and how many
-    # of those weeks he started and was on it.
+    # His points in the owner's lineup and on the active roster in the weeks graded, and
+    # how many of those weeks he started and was on it. Sleeper's list of a week's roster
+    # leaves out the reserve and taxi lists, so a week on IR is not counted.
     started: float = 0.0
     rostered: float = 0.0
     weeks_started: int = 0

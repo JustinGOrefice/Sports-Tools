@@ -402,6 +402,9 @@ Synthetic League (2026): Synthetic Squad
   through. A week of the league's playoffs without a game, and the weeks after a team
   was eliminated, count for nobody. Once your own team is out of the league, nothing
   later counts on any measure, and the review says so.
+- **Weeks started** is out of the weeks he was on the active roster, as Sleeper lists it
+  for each week. That list leaves out the reserve and taxi lists, so a week a player spent
+  on IR counts as a week he was not on the roster.
 - **Picks.** A pick of this season's draft is followed to the player taken with it, and
   he counts from the later of the trade and the draft. Any other pick is listed and not
   valued, because that needs a value for each pick. Waiver budget that changed hands is
@@ -449,6 +452,9 @@ Synthetic League (2026): Synthetic Squad
   nflverse's statistics under the league's rules, for the pickups and for the players
   dropped. It is hindsight: what you would have had if either had been started every
   week. A pickup into an open spot drops nobody, so he counts in full.
+- **Weeks started** is out of the weeks he was on your active roster, as Sleeper lists it
+  for each week. That list leaves out the reserve and taxi lists, so a pickup you put
+  straight on IR shows no week on the roster.
 - **Best free agent** is the player of the same position who was on nobody's roster that
   week and went on to score the most, if he scored more than your pickup. Who was free is
   read from the rosters Sleeper shows for that week, once the week's moves were made.

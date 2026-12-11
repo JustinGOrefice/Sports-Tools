@@ -904,7 +904,11 @@ was told it was outbid by a lower bid, so a failed claim now says whose claim to
 player and for how much; and in a league that cuts a team each week, the weeks after the
 owner's team was out still counted on the "since" measures and were named as graded, so
 once Sleeper shows a team without players nothing later counts on any measure, for the
-trades too, and the review says from which week. No result of those runs is recorded here.
+trades too, and the review says from which week. A second run showed a pickup with no week
+on the roster in a week the team still had players: he had gone straight onto IR, and
+Sleeper's list of a week's roster leaves out the reserve and taxi lists, as the review of
+the lineups had found. The reports and the README now say that a week on IR counts as a
+week off the roster. No result of those runs is recorded here.
 
 With this, each of the four kinds in
 [#33](https://github.com/JustinGOrefice/Sports-Tools/issues/33) is built, and the last
