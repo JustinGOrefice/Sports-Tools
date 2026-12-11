@@ -71,7 +71,9 @@ Synthetic League (2026), week 15: Synthetic Squad
   setting that the [backtest](#backtest) fitted best.
 - **Games** is how many past games the projection rests on.
 
-These figures have not been checked for calibration yet, so treat them as estimates.
+These figures are estimates. The [backtest](#backtest) checks them against past seasons,
+counting only players who went on to play and using each game's betting line as it stood
+near kickoff, so it says nothing about injuries or late scratches.
 Quarterbacks, running backs, receivers, tight ends and kickers are projected. Team
 defences and individual defenders are not.
 
@@ -119,7 +121,10 @@ committed or posted anywhere.
   scores as independent, each spread around its projection by the +/- figure. A call
   within 5 percentage points of 50% is a coin flip, and the report says so. The +/-
   figures hold the 6% that the [backtest](#backtest) of the 2025 and 2026 seasons fitted
-  best. The confidence figures are still estimates.
+  best. The confidence figures are estimates. The backtest checks them against past
+  seasons on made-up leagues, counting only players who went on to play and using each
+  game's betting line as it stood near kickoff. It does not check them on your own
+  rosters, and it does not check the waiver percentages or bids at all.
 - Under each call are the main reasons for it: the gap to the alternative, who a new
   starter replaces and why, and anything to check, such as an injury status or a
   projection that rests on only a few games.

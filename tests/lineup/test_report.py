@@ -24,7 +24,9 @@ FOOTER = (
     "Confidence is the probability that the starter outscores the best alternative: the "
     "player who would come into the lineup in his place.\n"
     "A call within 5 percentage points of 50% is a coin flip.\n"
-    "These figures are estimates. They have not been checked against results yet.\n"
+    "These figures are estimates. `sports-tools backtest` checks them against past seasons, "
+    "on made-up leagues and not your own rosters, counting only players who went on to play, "
+    "with each game's betting line as it stood near kickoff.\n"
     "Projections assume the player plays, and do not know about snap counts or the "
     "opposing defence.\n"
     "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess."
@@ -213,7 +215,10 @@ def test_the_html_report_is_one_well_formed_page_that_loads_nothing() -> None:
     text = " ".join(" ".join(outline.text).split())
     assert "Start/sit report: week 15 of 2026" in text
     assert "Generated 2026-12-18 18:00 UTC." in text
-    assert "have not been checked against results yet" in text
+    assert (
+        "The confidence figures are estimates, which `sports-tools backtest` checks against "
+        "past seasons on made-up leagues, not on your own rosters."
+    ) in text
     assert "Projected points: 37.4 now, 43.4 with these changes (+6.0)." in text
     assert "Start Backup (RB, KC) at RB in place of Resting (RB, SEA) (+6.0)" in text
     assert "Player statistics and schedules: nflverse (CC BY 4.0)." in text

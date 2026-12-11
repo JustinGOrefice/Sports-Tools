@@ -2,8 +2,8 @@
 
 Each player's score is treated as a normal distribution around his projected points, with
 the projection's spread as its standard deviation, and the two scores as independent. This
-is version 1 of the definition in ROADMAP.md. The figures have not been checked against
-results: Phase 7 measures their calibration.
+is version 1 of the definition in ROADMAP.md. The backtest of Phase 7 measures the figures'
+calibration on past seasons, with made-up leagues and only the players who went on to play.
 """
 
 import math

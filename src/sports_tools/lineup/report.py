@@ -25,7 +25,9 @@ NOTES = (
     "Confidence is the probability that the starter outscores the best alternative: the "
     "player who would come into the lineup in his place.",
     "A call within 5 percentage points of 50% is a coin flip.",
-    "These figures are estimates. They have not been checked against results yet.",
+    "These figures are estimates. `sports-tools backtest` checks them against past seasons, "
+    "on made-up leagues and not your own rosters, counting only players who went on to play, "
+    "with each game's betting line as it stood near kickoff.",
     "Projections assume the player plays, and do not know about snap counts or the "
     "opposing defence.",
 )
@@ -301,8 +303,8 @@ def render_html(report: Report) -> str:
         f"<title>{escape(title)}</title>\n<style>\n{CSS}\n</style>\n</head>\n<body>\n"
         f'<header><h1>{escape(title)}</h1><p class="soft">Generated {escape(generated)}. '
         "Points are expected fantasy points under each league's scoring, ± one standard "
-        "deviation. The confidence figures are estimates that have not been checked against "
-        "results yet.</p></header>\n"
+        "deviation. The confidence figures are estimates, which `sports-tools backtest` checks "
+        "against past seasons on made-up leagues, not on your own rosters.</p></header>\n"
         f"<main>\n{teams}\n</main>\n"
         f'<footer class="soft">{notes}</footer>\n</body>\n</html>\n'
     )
