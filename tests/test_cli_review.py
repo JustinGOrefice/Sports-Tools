@@ -280,6 +280,7 @@ def test_review_draft_shows_each_draft_of_a_league(
         draft_json(draft_id="700000000000000002", type="auction"),
         draft_json(),
     ]
+    sleeper.routes["/draft/700000000000000002/picks"] = []
 
     code = main(
         ["review", "draft", "--league", "synthetic"],

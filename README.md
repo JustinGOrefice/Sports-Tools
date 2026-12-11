@@ -340,7 +340,8 @@ Synthetic League (2026): Synthetic Squad
   tells. What the pick was traded for is not looked at yet.
 - **Best still on the board** is hindsight: the player of the same position who was
   picked later, or not drafted at all, and has scored the most, if he has scored more
-  than your pick.
+  than your pick. A player taken in another of the league's drafts, such as a draft for
+  veterans held apart from the one for rookies, was not on the board.
 - **Both measures are results.** An injury counts against a pick as much as a bad choice
   does, and nobody knew either on draft day. The tool gave no advice on the draft, so
   there is no pick of its own to compare, as there is for a lineup.

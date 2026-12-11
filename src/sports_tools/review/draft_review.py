@@ -8,7 +8,7 @@ is graded against players nobody picked as well.
 The command line calls this, and the web service can call the same function.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 
@@ -211,6 +211,9 @@ class LeagueResults:
     outcomes: Mapping[str, Outcome]
     # See `Results.rookie_years`.
     rookie_years: int = 0
+    # The players taken in any of the league's finished drafts. A player another draft
+    # took was on a roster, or was kept for that draft, so he was on no other board.
+    taken: Collection[str] = ()
 
 
 def review_draft(
@@ -236,7 +239,7 @@ def review_draft(
     drafted = {pick.player_id for pick in picks}
 
     def available(player_id: str) -> bool:
-        if player_id in drafted:
+        if player_id in drafted or player_id in scored.taken:
             return False
         if not carried_over:
             return True
@@ -277,6 +280,12 @@ def review_team(
     if not drafts:
         return TeamDrafts(entry, skipped=NO_DRAFT)
     owner = (roster_name(roster.roster_id), user.user_id)
+    # Every finished draft's picks, an auction's too: a league can hold a draft for its
+    # veterans and another for its rookies, and a player one took was not left for the other.
+    picked = {
+        draft.draft_id: client.draft_picks(draft.draft_id) for draft in drafts if draft.is_complete
+    }
+    taken = {pick.player_id for picks in picked.values() for pick in picks}
     reviews = []
     for draft in drafts:
         weeks = weeks_since(draft, results)
@@ -289,12 +298,14 @@ def review_team(
         else:
             since = replace(results, weeks=weeks)
             scored = LeagueResults(
-                players, season_outcomes(since, league.scoring, players), results.rookie_years
+                players,
+                season_outcomes(since, league.scoring, players),
+                results.rookie_years,
+                taken,
             )
-            picks = client.draft_picks(draft.draft_id)
             # Only the call for one draft says which roster each column began with.
             board = client.draft(draft.draft_id)
-            review = review_draft(board, picks, league, owner, scored)
+            review = review_draft(board, picked[draft.draft_id], league, owner, scored)
             late = weeks if len(weeks) < len(results.weeks) else ()
             reviews.append(replace(review, late_weeks=tuple(late)))
     return TeamDrafts(entry, tuple(reviews))

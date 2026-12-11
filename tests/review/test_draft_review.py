@@ -179,12 +179,14 @@ def test_a_draft_that_has_not_finished_or_was_an_auction_is_not_graded(
         draft_json(draft_id="1", status="drafting"),
         draft_json(draft_id="2", type="auction"),
     ]
+    sleeper.routes["/draft/2/picks"] = []
 
     unfinished, auction = review(sleeper).teams[0].drafts
 
     assert (unfinished.skipped, unfinished.picks, unfinished.summary) == (UNFINISHED, (), None)
     assert (auction.skipped, auction.picks, auction.summary) == (AUCTION, (), None)
-    assert not [path for path in sleeper.requests if path.endswith("/picks")]
+    # The auction's picks are read, to know who it took. The unfinished draft's are not.
+    assert [path for path in sleeper.requests if path.endswith("/picks")] == ["/draft/2/picks"]
 
 
 def milliseconds(*when: int) -> int:
@@ -226,7 +228,8 @@ def test_a_draft_no_week_has_finished_since_is_not_graded(sleeper: FakeSleeper) 
     draft = review(sleeper).teams[0].drafts[0]
 
     assert (draft.skipped, draft.picks, draft.summary) == (NO_WEEKS_SINCE, (), None)
-    assert PICKS not in sleeper.requests
+    # Its picks are read, to know who it took, but its board is not asked for.
+    assert f"/draft/{DRAFT_ID}" not in sleeper.requests
 
 
 def test_the_weeks_since_a_draft() -> None:
@@ -263,6 +266,58 @@ def test_every_finished_draft_of_a_league_is_reviewed(sleeper: FakeSleeper) -> N
     assert latest.draft.type == "linear"
     assert [pick.pick.name for pick in latest.picks] == ["Tad Ender"]
     assert len(first.picks) == 5
+
+
+def two_drafts(sleeper: FakeSleeper, **second: Any) -> None:
+    """Give the league a second finished draft, listed first, beside the synthetic one.
+
+    Wire Wonder (201) is left out of the synthetic draft and Tad Ender (106) is picked
+    last in it. In the second draft the test manager takes Deep Reserve (203), a tight
+    end, and the rival takes Wire Wonder.
+    """
+    other = draft_json(**({"draft_id": "2", "type": "linear"} | second))
+    sleeper.routes[DRAFTS] = [other, draft_json()]
+    sleeper.routes["/draft/2"] = other
+    first = [pick for pick in draft_picks_json() if pick["player_id"] != "201"]
+    first[-1] = pick_json(10, "106", "TE")
+    sleeper.routes[PICKS] = first
+    sleeper.routes["/draft/2/picks"] = [pick_json(1, "203", "TE"), pick_json(2, "201", "WR")]
+
+
+def test_a_player_another_of_the_league_s_drafts_took_was_not_on_the_board(
+    sleeper: FakeSleeper,
+) -> None:
+    two_drafts(sleeper)
+
+    second, first = review(sleeper).teams[0].drafts
+
+    # Wire Wonder outscored Last Man, but the other draft took him.
+    assert first.picks[-1].pick.name == "Last Man"
+    assert first.picks[-1].best_available is None
+    # And Tad Ender, who outscored Deep Reserve, went in the first draft.
+    (reserve,) = second.picks
+    assert reserve.pick.name == "Deep Reserve"
+    assert (reserve.outscored_by, reserve.best_available) == (0, None)
+
+
+def test_an_auction_s_players_were_not_on_another_draft_s_board(sleeper: FakeSleeper) -> None:
+    two_drafts(sleeper, type="auction")
+
+    auction, first = review(sleeper).teams[0].drafts
+
+    assert auction.skipped == AUCTION
+    assert first.picks[-1].best_available is None
+
+
+def test_a_draft_that_has_not_finished_takes_nobody_off_the_board(sleeper: FakeSleeper) -> None:
+    two_drafts(sleeper, status="drafting")
+
+    unfinished, first = review(sleeper).teams[0].drafts
+
+    assert unfinished.skipped == UNFINISHED
+    assert first.picks[-1].best_available == Alternative(
+        Outcome("201", "Wire Wonder", "WR", 266.0, 14)
+    )
 
 
 def test_a_draft_the_owner_s_team_had_no_part_in(sleeper: FakeSleeper) -> None:

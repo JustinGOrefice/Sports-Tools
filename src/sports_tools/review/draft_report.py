@@ -19,8 +19,9 @@ NOTES = (
     "the league got for that position at that point in the draft.",
     "The first players picked at a position have nobody before them to be set against, "
     "which flatters them a little.",
-    "Still on the board means picked later in the draft, or not drafted at all. It is "
-    "hindsight: it shows what was there, not what could have been known.",
+    "Still on the board means picked later in the draft, or not taken in any of the "
+    "league's drafts. It is hindsight: it shows what was there, not what could have been "
+    "known.",
     "Both measures are results. An injury counts against a pick as much as a bad choice "
     "does, and nobody knew either on draft day. The tool gave no advice on the draft, so it "
     "has no pick of its own to compare.",

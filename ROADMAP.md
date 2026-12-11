@@ -785,6 +785,8 @@ the second kind:
   against their going rates, and he is placed among the teams that drafted.
 - Each pick is also set against what was still on the board: the players of the same
   position picked later, or not drafted, who went on to score more. That is hindsight.
+  A league can hold more than one draft, such as one for veterans and one for rookies,
+  and a player one of them took does not count as left on the board of another.
 - Traded picks are followed on the draft board. Sleeper leaves a traded pick in the
   column of the team it began with and gives the roster that made it, and its call for
   one draft says which roster each column began with. That was checked against the
