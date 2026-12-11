@@ -16,7 +16,7 @@ made of public results and made-up leagues.
 """
 
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -38,6 +38,7 @@ from sports_tools.bets.log import BetLogError, read_log
 from sports_tools.bets.summary import summarize, year_of
 from sports_tools.betting import (
     SmartBetChoices,
+    boosted_reads,
     promo_markets,
     promo_report,
     read_promo_prices,
@@ -58,6 +59,7 @@ from sports_tools.projections.sources import build_source
 from sports_tools.promos.models import (
     PENNSYLVANIA,
     AnyPromotion,
+    BoostedPrice,
     PromoFileError,
     load_promotions,
 )
@@ -129,6 +131,36 @@ class WaiverWeek:
 
     report: WaiverReport
     weeks: Weeks
+
+
+def _boosted_cost(active: Sequence[AnyPromotion], kept: KeptPrices, now: datetime) -> int:
+    """What reading the boosted prices' games would cost now, in credits.
+
+    Each of their games is read apart, at a credit for each market, unless prices for it
+    are kept from the last ten minutes. Each game is found in the list of its sport's
+    games, which is free to read but is not read here: a page reads nothing unasked. A
+    boosted price is on one game, so until that list is kept it is counted as one.
+    """
+    try:
+        reads = boosted_reads(active, kept, now)
+    except OddsNotKeptError:
+        # A market the sport-wide read brings is not read again, as `boosted_reads` has it.
+        covered = promo_markets(active)
+        return sum(
+            credit_cost(
+                sorted(set(promotion.market_keys) - set(covered.get(promotion.sports[0], ()))),
+                CONSENSUS_BOOKS,
+            )
+            for promotion in active
+            if isinstance(promotion, BoostedPrice)
+        )
+    return sum(
+        credit_cost(read.markets, CONSENSUS_BOOKS)
+        for read in reads
+        if not kept.holds_event(
+            read.sport, read.event_id, read.markets, CONSENSUS_BOOKS, ODDS_MAX_AGE
+        )
+    )
 
 
 def sentence(message: str) -> str:
@@ -213,6 +245,7 @@ class Engine:
             for sport, markets in promo_markets(active).items()
             if not kept.holds(sport, markets, CONSENSUS_BOOKS, ODDS_MAX_AGE)
         )
+        cost += _boosted_cost(active, kept, now)
         state = self._price_state(kept, cost, needed=bool(active), read=report is not None)
         if report is None:
             return reports.promos_unread(active, expired, now, state)
@@ -226,10 +259,11 @@ class Engine:
         """
         promotions = self._promotions()
         if not isinstance(promotions, str):
-            active, _ = split_promotions(promotions, self._now())
+            now = self._now()
+            active, _ = split_promotions(promotions, now)
             if active:
                 with self._reading, self._odds(self._prices) as source:
-                    read_promo_prices(active, source)
+                    read_promo_prices(active, source, now)
         return self.promos()
 
     def _promotions(self) -> list[AnyPromotion] | str:

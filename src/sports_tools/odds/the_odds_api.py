@@ -308,7 +308,9 @@ class KeptPrices(OddsSource):
         self.fetched: list[datetime] = []
 
     def events(self, sport: str = NFL) -> list[Event]:
-        data, fetched_at = self._get(f"{_sport_path(sport)}/events", {"dateFormat": "iso"})
+        # A list of games holds no price, so its age is left out of `fetched`.
+        path = f"{_sport_path(sport)}/events"
+        data, fetched_at = self._get(path, {"dateFormat": "iso"}, prices=False)
         return [_to_event(raw, fetched_at) for raw in _parse(_EVENTS, data, "events")]
 
     def odds(self, sport: str, markets: Sequence[str], books: Sequence[str]) -> list[Event]:
@@ -335,11 +337,27 @@ class KeptPrices(OddsSource):
         key = _cache_key(f"{_sport_path(sport)}/odds", _price_params(markets, books))
         return _kept(self._cache, key, max_age) is not None
 
-    def _get(self, path: str, params: Mapping[str, str]) -> tuple[object, datetime]:
+    def holds_event(
+        self,
+        sport: str,
+        event_id: str,
+        markets: Sequence[str],
+        books: Sequence[str],
+        max_age: float,
+    ) -> bool:
+        """Whether one game's prices are kept from the last `max_age` seconds."""
+        path = f"{_sport_path(sport)}/events/{quote(event_id, safe='')}/odds"
+        key = _cache_key(path, _price_params(markets, books))
+        return _kept(self._cache, key, max_age) is not None
+
+    def _get(
+        self, path: str, params: Mapping[str, str], *, prices: bool = True
+    ) -> tuple[object, datetime]:
         kept = _kept(self._cache, _cache_key(path, params), self._max_age)
         if kept is None:
             raise OddsNotKeptError("No prices have been read for this yet.")
-        self.fetched.append(kept[1])
+        if prices:
+            self.fetched.append(kept[1])
         return kept
 
 

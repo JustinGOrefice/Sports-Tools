@@ -567,24 +567,65 @@ three sides, the draw among them, and the consensus and the parlay search took t
 they are. Each parlay's price, fair chance and expected value follow from its legs. No
 price from that run is recorded here.
 
-The same day's promotions showed what the tool cannot value yet. Each is left for the
-owner to choose among, because each is a piece of work and some cost credits to run:
+The same day's promotions showed what the tool could not value. The owner asked for an
+issue for each, and for the first to be built:
 
-- **Player props.** A boosted price on a player's points, and a profit boost on any NBA
-  player prop. The client reads props and the free plan returns them. What is missing is
-  a kind of promotion for a boosted price on one named outcome, a search over a slate's
-  props, which costs a credit for each market in each game, and a fair chance for a
-  one-sided alternate line, which has no under to take the margin from.
-- **Futures.** A profit boost on a college football futures bet, at both books. Only
+- **A boosted price on one named outcome**
+  ([#48](https://github.com/JustinGOrefice/Sports-Tools/issues/48)), built that day and described below.
+- **A profit boost on any player prop**
+  ([#49](https://github.com/JustinGOrefice/Sports-Tools/issues/49)). It needs a search over a slate's props, which costs a credit for each
+  market in each game.
+- **A fair chance for a line with one side**
+  ([#50](https://github.com/JustinGOrefice/Sports-Tools/issues/50)). Books show a player's alternate lines with the over alone, so there
+  is no under to take the margin from, and a milestone bet is usually on one of them.
+- **Futures** ([#51](https://github.com/JustinGOrefice/Sports-Tools/issues/51)). A profit boost on a futures bet, at both books. Only
   moneylines, spreads and totals are priced.
-- **Same-game parlays.** Every parlay token also covers them. Legs from one game move
-  together, so their separate chances cannot price them, and no book's price for one is
-  in the data.
-- **A reward that is not money.** A bet-and-get that pays in a subscription. It can be
-  entered as a bet-and-get once the owner puts a dollar value on the reward.
+- **Same-game parlays** ([#52](https://github.com/JustinGOrefice/Sports-Tools/issues/52)). Every parlay token also covers them. Legs from
+  one game move together, so their separate chances cannot price them, and no book's
+  price for one is in the data.
+- **A reward that is not a bonus bet** ([#53](https://github.com/JustinGOrefice/Sports-Tools/issues/53)). A bet-and-get that pays in a
+  subscription.
 
-Still to do: run it with the owner's own promotions from his `promos.toml`, which holds
-the examples until these settings are merged.
+The boosted price was built on 2026-12-11 as a kind of promotion, `boosted_price`:
+
+- It is the one kind that does not look for its bet. The promotion names the game, the
+  market by The Odds API's key, the side, the line and, for a prop, the player, and gives
+  the boosted odds and the most that can be staked.
+- Its game is found in the free list of the sport's games and read apart, at a credit for
+  each market named. A team's name fits every game it has to play, so the game is the
+  first of them, as `bets add --game` takes a team's name, and a kickoff window chooses
+  a later one. No other game is read or priced. The promotion has to give the day of its
+  game or its own expiry, and a game in play is still its game, so the bet does not pass
+  to the team's next game: once its game has kicked off nothing is read, and the report
+  says so. Two boosted prices on one game share one read.
+- Part of a name can fit two players at one line, or both teams. Their prices are not
+  one bet's, so nothing is valued and the report names the bets the name fits. The other kinds'
+  reads of a whole sport are as they were, and a market one of them already brings for
+  the sport is not read again for the game: what the one-game read adds is joined to the
+  game, so that no book's line is counted twice in the consensus.
+- The fair chance is the consensus of the books that price both sides of that line, in
+  the market the most of them price in full. The bet is valued at the boosted price and
+  the whole stake, and hedged with the other side at the owner's other book when that
+  book prices it. The warnings of the other kinds apply: a fair chance from fewer than
+  four books, and a stake or a hedge over the bankroll rules.
+- It always shows what each book pays for the same bet without the boost. When no book
+  prices both sides, it says so and gives the chance at which the boosted price breaks
+  even beside the chances those prices imply, with the books' margins still in them.
+  That is as far as it goes until #50.
+- The web app's Promotions page shows the same lines. It counts the one game's read in
+  the cost it shows before prices are read, and until the list of games is kept it
+  counts a boosted price as one game. A list of games holds no price, so its age is no
+  longer counted in the age of the prices a page shows.
+
+It was run against real prices that day, on two boosted prices for one game's player
+points, for two credits. One was on a line a book priced on both sides and was valued,
+with the warning that one book is a rough estimate. The other was on an alternate line
+with the over alone, and got what the books pay and where it breaks even. A pick of
+"over" had matched a team with those letters in its name in a test, so a side has to be
+spelled out in full and only a team is named by a part of its name. No price from that
+run is recorded here.
+
+The owner's `promos.toml` holds his own promotions since 2026-12-11.
 
 ### Phase 6: Smart bets and tracking
 

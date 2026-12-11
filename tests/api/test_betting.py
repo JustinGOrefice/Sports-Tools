@@ -30,6 +30,8 @@ from tests.api.builders import FROM_APP, Recorder, make_client, make_engine, mak
 from tests.bets.builders import bet, settled
 from tests.odds.fakes import (
     API_KEY,
+    EVENT_ODDS_PATH,
+    EVENTS_PATH,
     ODDS_PATH,
     OTHER_EVENT_ID,
     FakeOddsApi,
@@ -293,6 +295,83 @@ def test_the_promotions_page_marks_a_hedge_over_the_bankroll_rules_as_the_comman
     lines = [page["heading"], *flat(page["promotions"]), *page["remarks"], *page["notes"]]
     assert "This hedge is over your bankroll rules: the maximum stake allows $10.00." in lines
     assert lines == command_line("promos")
+
+
+BOOSTED = """
+[[promotion]]
+name = "Passing boost"
+book = "draftkings"
+kind = "boosted_price"
+odds = 120
+max_stake = 20
+games = ["Chiefs"]
+market = ["player_pass_yds", "player_pass_yds_alternate"]
+player = "backer"
+pick = "over"
+point = 251.5
+kickoff_to = 2026-12-13
+"""
+
+
+def test_a_boosted_price_is_read_for_its_one_game_and_the_page_says_what_that_costs(
+    client: TestClient,
+    settings: Settings,
+    odds_api: FakeOddsApi,
+    recorder: Recorder,
+    command_line: Any,
+) -> None:
+    write_promos(settings, BOOSTED)
+
+    unread = client.get("/api/promos").json()
+
+    # Opening the page reads nothing, not even the free list of games. Until that list is
+    # kept, the boosted price counts as one game: a credit for each of its two markets.
+    assert odds_api.requests == []
+    assert unread["prices"]["credits"] == 2
+    assert unread["prices"]["lines"] == [NOT_READ, "A new read costs 2 credits of The Odds API."]
+
+    page = client.post("/api/promos/prices", headers=FROM_APP).json()
+
+    assert [request.partition("?")[0] for request in odds_api.requests] == [
+        EVENTS_PATH,
+        EVENT_ODDS_PATH,
+    ]
+    lines = [page["heading"], *flat(page["promotions"]), *page["remarks"], *page["notes"]]
+    assert lines == command_line("promos")
+    assert "The bet, at its boosted price:" in lines
+    assert page["prices"]["credits"] == 0
+    # The list of games holds no price, so the page gives the age of the prices alone.
+    assert page["prices"]["lines"][0].startswith("Prices read under a minute ago")
+
+    advance(recorder, odds_api, timedelta(minutes=30))
+    later = client.get("/api/promos").json()
+
+    # Half an hour on the prices are still shown, and reading the one game again costs 2.
+    assert len(odds_api.requests) == 2
+    assert later["prices"]["read"] is True
+    assert later["prices"]["credits"] == 2
+    assert later["prices"]["lines"][0].startswith("Prices read 30 min ago")
+
+
+def test_a_boosted_price_on_a_market_the_sport_is_read_for_adds_nothing_to_the_cost(
+    client: TestClient, settings: Settings, odds_api: FakeOddsApi, command_line: Any
+) -> None:
+    moneyline = BOOSTED.replace(
+        'market = ["player_pass_yds", "player_pass_yds_alternate"]', 'market = "h2h"'
+    ).replace('player = "backer"\npick = "over"\npoint = 251.5', 'pick = "Cowboys"')
+    assert "player" not in moneyline
+    write_promos(settings, PROMOS + moneyline)
+
+    unread = client.get("/api/promos").json()
+
+    # The bonus bet has the sport read for its three markets, the moneyline among them.
+    assert unread["prices"]["credits"] == 3
+    page = client.post("/api/promos/prices", headers=FROM_APP).json()
+    assert [request.partition("?")[0] for request in odds_api.requests] == [ODDS_PATH]
+    lines = [page["heading"], *flat(page["promotions"]), *page["remarks"], *page["notes"]]
+    assert lines == command_line("promos")
+    assert "Dallas Cowboys moneyline +120 at DraftKings" in lines
+    assert page["prices"]["credits"] == 0
 
 
 def test_with_no_active_promotion_there_is_nothing_to_read(

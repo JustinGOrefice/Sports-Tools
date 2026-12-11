@@ -4,10 +4,12 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from sports_tools.odds.models import Event
 from sports_tools.odds.the_odds_api import NFL
 from sports_tools.promos.models import (
     BetAndGet,
     BonusBet,
+    BoostedPrice,
     DepositMatch,
     NoSweat,
     ParlayBoost,
@@ -33,6 +35,7 @@ def test_the_example_file_shows_every_kind() -> None:
         DepositMatch,
         BetAndGet,
         ParlayBoost,
+        BoostedPrice,
         ParlayInsurance,
     ]
     # The examples are made up, and none of them lapses while the file is being read.
@@ -125,6 +128,90 @@ def test_a_kickoff_window_that_ends_before_it_starts_is_a_problem() -> None:
 def test_a_kickoff_that_is_not_a_day_or_a_time_is_a_problem() -> None:
     with pytest.raises(PromoFileError, match="kickoff_from"):
         parse_promotions(BONUS + 'kickoff_from = "this weekend"\n')
+
+
+BOOSTED = (
+    '[[promotion]]\nname = "A"\nbook = "draftkings"\nkind = "boosted_price"\nodds = 130\n'
+    'max_stake = 25\ngames = ["Home"]\nmarket = "player_points"\npick = "Over"\n'
+    "expires = 2026-12-20\n"
+)
+
+
+def test_a_boosted_price_names_its_bet() -> None:
+    (plain,) = parse_promotions(BOOSTED + 'point = 29.5\nplayer = "Made-up Player"\n')
+    (two,) = parse_promotions(
+        BOOSTED.replace('market = "player_points"', 'market = ["player_points", "alternate"]')
+    )
+
+    assert isinstance(plain, BoostedPrice)
+    assert plain.price == pytest.approx(2.3)
+    assert (plain.pick, plain.point, plain.player) == ("Over", 29.5, "Made-up Player")
+    assert plain.market_keys == ("player_points",)
+    assert two.market_keys == ("player_points", "alternate")
+    assert (two.point, two.player) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        (('games = ["Home"]\n', ""), "a boosted price needs its game"),
+        (('market = "player_points"', "market = []"), "a market needs a name"),
+        (('market = "player_points"', 'market = ["a", "a"]'), "a market is named twice"),
+        (("odds = 130", "odds = 50"), "odds"),
+        (("odds = 130", 'odds = 130\nsport = ["a", "b"]'), "so it names one sport"),
+        (("expires = 2026-12-20\n", ""), "needs the day of its game or its expiry"),
+        (('pick = "Over"', 'pick = ""'), "pick"),
+    ],
+)
+def test_a_boosted_price_that_does_not_say_enough_is_a_problem(
+    change: tuple[str, str], problem: str
+) -> None:
+    with pytest.raises(PromoFileError, match=problem):
+        parse_promotions(BOOSTED.replace(*change))
+
+
+def test_a_boosted_price_is_on_the_first_of_its_team_s_games() -> None:
+    (entry,) = parse_promotions(BOOSTED)
+    (later,) = parse_promotions(BOOSTED + "kickoff_from = 2026-12-14\n")
+    assert isinstance(entry, BoostedPrice)
+    assert isinstance(later, BoostedPrice)
+    friday = datetime(2026, 12, 11, 20, 0, tzinfo=EASTERN)
+
+    def game(event_id: str, days: int, home: str = "Home Team") -> Event:
+        kickoff = friday + timedelta(days=days)
+        return Event(event_id, "basketball_nba", kickoff, home, "Away Team", friday)
+
+    listed = [game("third", 4), game("first", 0), game("other", 0, "Elsewhere"), game("second", 2)]
+
+    first = entry.its_game(listed)
+    assert first == listed[1]
+    # A game in play is still the bet's game: the bet does not pass to the next one.
+    assert first is not None
+    assert first.started(friday + timedelta(hours=1))
+    assert later.its_game(listed) == listed[0]
+    assert entry.its_game([listed[2]]) is None
+    assert entry.its_game([]) is None
+
+
+def test_the_day_of_its_game_is_enough_without_an_expiry() -> None:
+    (entry,) = parse_promotions(BOOSTED.replace("expires = 2026-12-20", "kickoff_to = 2026-12-13"))
+
+    assert isinstance(entry, BoostedPrice)
+    assert entry.expires is None
+
+
+def test_a_promotion_says_which_games_are_its_own() -> None:
+    (entry,) = parse_promotions(BONUS + 'games = ["home"]\nkickoff_to = 2026-12-13\n')
+    (any_game,) = parse_promotions(BONUS)
+    sunday = datetime(2026, 12, 13, 13, 0, tzinfo=EASTERN)
+
+    def game(home: str | None, kickoff: datetime = sunday) -> Event:
+        return Event("game", "americanfootball_nfl", kickoff, home, "Away Team", sunday)
+
+    assert entry.names(game("Home Team"))
+    assert not entry.names(game("Other Team"))
+    assert not entry.names(game("Home Team", sunday + timedelta(days=1)))
+    assert any_game.names(game(None))
 
 
 def test_a_promotion_can_cover_more_than_one_sport() -> None:

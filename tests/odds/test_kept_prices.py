@@ -97,3 +97,37 @@ def test_holds_says_whether_a_client_would_reuse_the_prices(
     odds_api.now += ODDS_MAX_AGE
     assert not kept.holds(SPORT, MARKETS, BOOKS, ODDS_MAX_AGE)
     assert kept.holds(SPORT, MARKETS, BOOKS, KEPT_MAX_AGE)
+
+
+def test_holds_event_says_whether_one_game_s_prices_would_be_reused(
+    odds_api: FakeOddsApi, cache: MemoryCache
+) -> None:
+    kept = KeptPrices(cache)
+    props = ["player_pass_yds"]
+    assert not kept.holds_event(SPORT, EVENT_ID, props, BOOKS, ODDS_MAX_AGE)
+
+    with odds_api.client(cache=cache) as client:
+        client.event_odds(SPORT, EVENT_ID, props, BOOKS)
+    assert kept.holds_event(SPORT, EVENT_ID, props, BOOKS, ODDS_MAX_AGE)
+    assert not kept.holds_event(SPORT, EVENT_ID, ["player_rush_yds"], BOOKS, ODDS_MAX_AGE)
+    assert not kept.holds_event(SPORT, "another-game", props, BOOKS, ODDS_MAX_AGE)
+
+    odds_api.now += ODDS_MAX_AGE
+    assert not kept.holds_event(SPORT, EVENT_ID, props, BOOKS, ODDS_MAX_AGE)
+    assert kept.holds_event(SPORT, EVENT_ID, props, BOOKS, KEPT_MAX_AGE)
+
+
+def test_a_list_of_games_is_not_counted_among_the_prices_given_out(
+    odds_api: FakeOddsApi, cache: MemoryCache
+) -> None:
+    with odds_api.client(cache=cache) as client:
+        client.events(SPORT)
+        odds_api.now += 300
+        client.event_odds(SPORT, EVENT_ID, ["player_pass_yds"], BOOKS)
+
+    kept = KeptPrices(cache)
+    assert len(kept.events(SPORT)) == 2
+    assert kept.fetched == []
+    read_at = kept.event_odds(SPORT, EVENT_ID, ["player_pass_yds"], BOOKS).fetched_at
+    # The list of games is five minutes older than the prices, and is not their age.
+    assert kept.fetched == [read_at]

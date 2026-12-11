@@ -553,7 +553,21 @@ Sunday bonus bet: FanDuel bonus bet of $25.00
 ```
 
 - **Kinds.** Bonus bets, profit boosts, no-sweat bets, deposit matches, bet-and-get offers,
-  parlay boosts and parlay insurance. `promos.example.toml` shows the settings for each.
+  parlay boosts, parlay insurance and a boosted price on one named bet.
+  `promos.example.toml` shows the settings for each.
+- **A boosted price** is the one kind that does not look for its bet. You name it: the
+  game, the market by The Odds API's key, the side, the line and, for a prop, the player.
+  The tool reads that one game, at a credit for each market named, and sets the boosted
+  price against the fair chance from the books that price both sides of the line. A
+  team's name fits every game it has to play, so the game is the first of them, and the
+  promotion has to give the day of its game in `kickoff_to`, or its own `expires`: without
+  one, the bet would pass to the team's next game once this one is over. When the game
+  has kicked off, the report says so. Part of a name that fits two players, or both
+  teams, is not guessed at: the report names the bets it fits. It
+  also shows what the books pay for the same bet without the boost, and the hedge when
+  your other book prices the other side. When no book prices both sides, as with most
+  alternate lines such as "25 points or more", it says so, and gives the chance at which
+  the boosted price breaks even beside the chances the ordinary prices imply.
 - **Fair chance** is the average, across up to ten books that show the same line, of each
   book's prices with its margin removed. **Expected value** is what the promotion is worth
   on average at that chance. Both are estimates.
