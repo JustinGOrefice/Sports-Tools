@@ -567,7 +567,9 @@ Sunday bonus bet: FanDuel bonus bet of $25.00
   here it is kept and marked.
 - With [bankroll rules](#bankroll-rules) set, a stake or a hedge of your own money that
   is over them is marked with the rule that binds: the maximum stake, the budget or the
-  loss limit. Nothing is cut down, because a smaller hedge would not lock the profit in.
+  loss limit. A hedge is checked with the first bet already placed, so the two together
+  are held to the budget and the loss limit. Nothing is cut down, because a smaller hedge
+  would not lock the profit in.
   A bonus bet's stake is not your money, and a deposit match's wagering is spread over
   many bets, so neither is held against a rule. A rules file or a bet log that cannot be
   read stops the command.

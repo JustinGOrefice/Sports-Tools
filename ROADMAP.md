@@ -508,7 +508,10 @@ on that day:
   them. The owner decided to warn and not to cut: with a rules file, a stake or a hedge
   of the owner's own money that is over the rules is marked with the rule that binds,
   whether the maximum stake, the budget or the loss limit, as `bets add` words it. A
-  smaller hedge would not lock the profit in, so nothing is cut down. A bonus bet's stake
+  hedge is checked with the first bet counted as placed, when that bet's stake is the
+  owner's own money, so two bets that each fit the budget alone are still marked when
+  together they do not. A smaller hedge would not lock the profit in, so nothing is cut
+  down. A bonus bet's stake
   is not the owner's money and a deposit match's wagering is spread over many bets, so
   neither is held against a rule. A rules file or a bet log that cannot be read now stops
   `promos`, as it stops `smart-bets`.

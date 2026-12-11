@@ -5,7 +5,7 @@ committed.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, tzinfo
 
 from sports_tools.bets.bankroll import Standing
@@ -212,18 +212,41 @@ def _leg_lines(leg: Leg, now: datetime) -> list[str]:
     return lines
 
 
-def _over_the_rules(what: str, amount: float, standing: Standing | None) -> list[str]:
+def _over_the_rules(
+    what: str, amount: float, standing: Standing | None, after: str = ""
+) -> list[str]:
     """A line for a stake of the owner's own money that is more than the rules allow.
 
     The stake is shown as it is and never cut down: a smaller hedge would not lock the
-    profit in, and a promotion's own terms set its stake.
+    profit in, and a promotion's own terms set its stake. `after` says what the standing
+    already counts, such as a first bet.
     """
     if standing is None:
         return []
     cap = standing.cap(amount)
     if cap.limited_by is None:
         return []
-    return [f"    {what} is over your bankroll rules: {cap.limited_by} allows {money(cap.amount)}."]
+    return [
+        f"    {what} is over your bankroll rules: {after}{cap.limited_by} allows "
+        f"{money(cap.amount)}."
+    ]
+
+
+def _hedge_warning(
+    promotion: AnyPromotion, option: Option, hedge_stake: float, standing: Standing | None
+) -> list[str]:
+    """A line for a hedge that is over the rules once the bet it hedges is placed.
+
+    The first bet comes first. When its stake is the owner's own money it is at risk
+    before the hedge is placed, so the two together are held to the budget and the loss
+    limit. A bonus bet's stake is not the owner's money and takes nothing from either.
+    """
+    if standing is None or isinstance(promotion, DepositMatch):
+        return []
+    if isinstance(promotion, BonusBet):
+        return _over_the_rules("This hedge", hedge_stake, standing)
+    placed = replace(standing, at_risk=standing.at_risk + option.stake)
+    return _over_the_rules("This hedge", hedge_stake, placed, "with the first bet placed, ")
 
 
 def _stake_warning(promotion: AnyPromotion, option: Option, standing: Standing | None) -> list[str]:
@@ -292,8 +315,7 @@ def _hedged(recommendation: Recommendation, now: datetime, standing: Standing | 
         f"    Hedge: {money(hedge.stake)} on {pick(option.hedge_leg)}. "
         f"Price seen {age(now - option.hedge_leg.updated)} ago."
     )
-    if not isinstance(promotion, DepositMatch):
-        lines += _over_the_rules("This hedge", hedge.stake, standing)
+    lines += _hedge_warning(promotion, option, hedge.stake, standing)
     lines.append(
         f"    Locks in {money(hedge.guaranteed)}: {money(hedge.profit_if_bet_wins)} if the "
         f"first bet wins, {money(hedge.profit_if_hedge_wins)} if the hedge wins."

@@ -353,7 +353,7 @@ def test_a_line_that_four_books_price_carries_no_warning() -> None:
     assert "rough estimate" not in text
 
 
-TIGHT = BankrollRules(budget=500, max_stake=10, loss_limit=100)
+TIGHT = BankrollRules(budget=500, max_stake=10, loss_limit=500)
 
 
 def test_a_stake_and_a_hedge_over_the_bankroll_rules_are_marked_and_not_cut_down() -> None:
@@ -365,9 +365,34 @@ def test_a_stake_and_a_hedge_over_the_bankroll_rules_are_marked_and_not_cut_down
     )
     hedge = next(index for index, line in enumerate(lines) if line.startswith("    Hedge: "))
     assert lines[hedge + 1] == (
-        "    This hedge is over your bankroll rules: the maximum stake allows $10.00."
+        "    This hedge is over your bankroll rules: with the first bet placed, the maximum "
+        "stake allows $10.00."
     )
     assert lines[hedge + 2].startswith("    Locks in ")
+
+
+def test_a_hedge_is_held_to_the_rules_with_the_first_bet_already_placed() -> None:
+    # The stake is $60.00 and the hedge $161.50. Each fits a budget of $200 alone, and
+    # the two together do not: with the first placed, $140 is left.
+    together = BankrollRules(budget=200, max_stake=200, loss_limit=200)
+
+    lines = report(promotion("no_sweat", max_stake=60), rules=together).splitlines()
+
+    assert "    Stake: $60.00" in lines
+    assert not any(line.startswith("    This stake is over") for line in lines)
+    hedge = next(index for index, line in enumerate(lines) if line.startswith("    Hedge: $161.50"))
+    assert lines[hedge + 1] == (
+        "    This hedge is over your bankroll rules: with the first bet placed, the budget "
+        "allows $140.00."
+    )
+
+
+def test_a_hedge_that_fits_with_the_first_bet_placed_carries_no_warning() -> None:
+    enough = BankrollRules(budget=250, max_stake=200, loss_limit=250)
+
+    text = report(promotion("no_sweat", max_stake=60), rules=enough)
+
+    assert "over your bankroll rules" not in text
 
 
 def test_a_bonus_bet_is_not_your_money_but_its_hedge_is() -> None:
@@ -375,6 +400,18 @@ def test_a_bonus_bet_is_not_your_money_but_its_hedge_is() -> None:
 
     assert "This stake is over" not in text
     assert "    This hedge is over your bankroll rules: the maximum stake allows $10.00." in text
+
+
+def test_a_bonus_bet_takes_nothing_from_the_budget_before_its_hedge() -> None:
+    # The hedge is $61.35. A budget of $70 covers it, because the $25 bonus bet is not the
+    # owner's money. Were it counted as at risk, only $45 would be left and the hedge
+    # would be marked.
+    small = BankrollRules(budget=70, max_stake=70, loss_limit=70)
+
+    text = report(promotion("bonus_bet", amount=25), rules=small)
+
+    assert "    Hedge: $61.35 on Home Team moneyline -380 at DraftKings." in text
+    assert "over your bankroll rules" not in text
 
 
 def test_a_deposit_match_is_spread_over_many_bets_so_it_is_not_held_to_one_stake() -> None:
