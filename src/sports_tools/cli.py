@@ -13,13 +13,17 @@ from sports_tools import __version__
 from sports_tools.api.command import add_serve_command, run_serve
 from sports_tools.backtest.command import add_backtest_command, run_backtest
 from sports_tools.bets import commands as bets
-from sports_tools.bets.bankroll import find_rules, standing
-from sports_tools.bets.log import read_log
 from sports_tools.bets.models import BetsError
+from sports_tools.betting import (
+    SmartBetChoices,
+    promo_report,
+    smart_bet_report,
+    split_promotions,
+    stake_plan,
+)
 from sports_tools.config import Settings, load_settings
 from sports_tools.lineup.report import Report, render_html, render_text
 from sports_tools.odds import OddsError, OddsSource, TheOddsApiClient
-from sports_tools.odds.consensus import CONSENSUS_BOOKS
 from sports_tools.odds.models import FEATURED_MARKETS
 from sports_tools.odds.the_odds_api import NFL
 from sports_tools.projections.models import Dataset
@@ -32,13 +36,7 @@ from sports_tools.projections.sources import (
     build_source,
     source_factory,
 )
-from sports_tools.promos.models import (
-    PENNSYLVANIA,
-    AnyPromotion,
-    PromoFileError,
-    load_promotions,
-)
-from sports_tools.promos.optimizer import recommend
+from sports_tools.promos.models import PENNSYLVANIA, PromoFileError, load_promotions
 from sports_tools.promos.report import PromoReport, render_list
 from sports_tools.promos.report import render_text as render_promos
 from sports_tools.sleeper import SleeperClient, SleeperError
@@ -55,13 +53,8 @@ from sports_tools.smart_bets.finder import (
     DEFAULT_KELLY_FRACTION,
     DEFAULT_MAX_STAKE_SHARE,
     DEFAULT_MIN_EDGE,
-    StakeLimits,
-    find_bets,
-    size_stakes,
 )
-from sports_tools.smart_bets.report import SmartBetReport
 from sports_tools.smart_bets.report import render_text as render_smart_bets
-from sports_tools.smart_bets.rules import StakePlan, plan_from_rules
 from sports_tools.waivers import report as waiver_report
 from sports_tools.waivers.report import WaiverReport
 from sports_tools.weekly import Week, places, roster_outlooks, start_sit, waiver_targets
@@ -354,30 +347,6 @@ def run(
     return 0
 
 
-def show_promos(
-    active: Sequence[AnyPromotion],
-    expired: Sequence[AnyPromotion],
-    source: OddsSource,
-    now: datetime,
-) -> int:
-    """Read the prices the active promotions need, and print the best use of each."""
-    events = {}
-    for sport in sorted({promotion.sport for promotion in active}):
-        # Each market costs a credit, so only the ones a promotion can use are asked for.
-        markets = sorted(
-            {
-                market
-                for promotion in active
-                if promotion.sport == sport
-                for market in promotion.markets
-            }
-        )
-        events[sport] = source.odds(sport, markets, CONSENSUS_BOOKS)
-    report = PromoReport(now, recommend(active, events, now), expired, source.usage())
-    print(render_promos(report))
-    return 0
-
-
 def run_promos(args: argparse.Namespace, settings: Settings, odds: OddsSource | None) -> int:
     """The promos command. It needs no Sleeper account, and no API key until prices are read."""
     # Times are shown in Eastern time, which the owner's books use. The local time comes
@@ -388,17 +357,13 @@ def run_promos(args: argparse.Namespace, settings: Settings, odds: OddsSource | 
         if args.list:
             print(render_list(promotions, now))
             return 0
-        active = [promotion for promotion in promotions if promotion.active(now)]
-        expired = [promotion for promotion in promotions if not promotion.active(now)]
+        active, expired = split_promotions(promotions, now)
         if not active:
             print(render_promos(PromoReport(now, [], expired)))
             return 0
-        if odds is not None:
-            return show_promos(active, expired, odds, now)
-        with TheOddsApiClient(
-            settings.odds_api_key, cache=FileCache(settings.cache_dir), refresh=args.refresh
-        ) as source:
-            return show_promos(active, expired, source, now)
+        with odds_source(settings, odds, args.refresh) as source:
+            print(render_promos(promo_report(active, expired, source, now)))
+            return 0
     except (PromoFileError, OddsError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
@@ -474,63 +439,23 @@ def add_smart_bets_command(commands: argparse._SubParsersAction[argparse.Argumen
     )
 
 
-def show_smart_bets(
-    args: argparse.Namespace, plan: StakePlan, source: OddsSource, now: datetime
-) -> int:
-    """Read the prices, and print the bets that beat the fair price."""
-    events = source.odds(args.sport, sorted(set(args.markets)), CONSENSUS_BOOKS)
-    min_edge = args.min_edge / 100.0
-    bets = find_bets(events, now, min_edge=min_edge)
-    if plan.limits is not None:
-        bets = size_stakes(bets, plan.limits, args.kelly)
-    games = sum(1 for event in events if event.books and not event.started(now))
-    report = SmartBetReport(
-        now,
-        bets,
-        games,
-        min_edge,
-        args.kelly,
-        plan.limits,
-        source.usage(),
-        plan.withheld,
-        plan.from_rules,
-    )
-    print(render_smart_bets(report))
-    return 0
-
-
-def stake_plan(args: argparse.Namespace, settings: Settings, now: datetime) -> StakePlan | None:
-    """How the stakes are set. None, with an error printed, when the figures given cannot be.
-
-    The bankroll rules set the stakes when the owner has a rules file, with the bet log
-    counted in. --bankroll and --max-stake can then lower a figure and never raise it.
-    """
-    rules = find_rules(settings.bankroll_file)
-    if rules is not None:
-        log = read_log(settings.bets_file, missing_ok=True)
-        return plan_from_rules(standing(rules, log, now), args.bankroll, args.max_stake)
-    if args.max_stake is not None and args.bankroll is None:
+def run_smart_bets(args: argparse.Namespace, settings: Settings, odds: OddsSource | None) -> int:
+    """The smart-bets command. It needs an API key for The Odds API and no Sleeper account."""
+    # Eastern time, as the promos command shows, and for the same reason.
+    now = current_time().astimezone(PENNSYLVANIA)
+    if args.max_stake is not None and args.bankroll is None and not settings.bankroll_file.exists():
         print(
             "error: --max-stake needs --bankroll, which a stake is a share of, or your "
             "bankroll rules in bankroll.toml.",
             file=sys.stderr,
         )
-        return None
-    if args.bankroll is None:
-        return StakePlan()
-    return StakePlan(StakeLimits.for_budget(args.bankroll, args.max_stake))
-
-
-def run_smart_bets(args: argparse.Namespace, settings: Settings, odds: OddsSource | None) -> int:
-    """The smart-bets command. It needs an API key for The Odds API and no Sleeper account."""
-    # Eastern time, as the promos command shows, and for the same reason.
-    now = current_time().astimezone(PENNSYLVANIA)
+        return 2
+    choices = SmartBetChoices(args.sport, args.markets, args.kelly, args.min_edge / 100.0)
     try:
-        plan = stake_plan(args, settings, now)
-        if plan is None:
-            return 2
+        plan = stake_plan(settings, now, args.bankroll, args.max_stake)
         with odds_source(settings, odds, args.refresh) as source:
-            return show_smart_bets(args, plan, source, now)
+            print(render_smart_bets(smart_bet_report(choices, plan, source, now)))
+            return 0
     except (BetsError, OddsError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

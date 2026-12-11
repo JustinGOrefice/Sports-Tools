@@ -52,9 +52,11 @@ main {
   text-decoration: none;
 }
 
+/* Six pages do not fit one line on a phone, so the links wrap onto a second. */
 nav {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0 1rem;
 }
 
 nav a {
@@ -124,7 +126,43 @@ button {
 
 button:disabled {
   color: var(--soft);
+  cursor: not-allowed;
+}
+
+button[aria-busy="true"] {
   cursor: progress;
+}
+
+button[aria-pressed="true"] {
+  border-color: var(--new);
+  font-weight: 600;
+}
+
+select {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.5rem;
+}
+
+.week {
+  color: var(--soft);
+  display: block;
+  font-size: 0.9rem;
+  margin: 0.5rem 0;
+}
+
+.choice {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.heading h2 {
+  margin: 0;
 }
 
 .soft,
@@ -234,4 +272,108 @@ footer {
   border-top: 2px solid var(--line);
   margin-top: 2rem;
   padding-top: 1rem;
+}
+
+/* A report laid out as the command line lays it out: a card for each indented block. */
+.outline .card h3 {
+  font-size: 1rem;
+  margin: 0 0 0.25rem;
+}
+
+.outline ul {
+  margin: 0.15rem 0;
+}
+
+.outline ul ul {
+  color: var(--soft);
+  font-size: 0.9rem;
+}
+
+.outline li {
+  overflow-wrap: anywhere;
+}
+
+.prices {
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  justify-content: space-between;
+  margin: 0.75rem 0;
+  padding: 0.6rem 0.8rem;
+}
+
+.prices .error {
+  flex-basis: 100%;
+  margin-top: 0;
+}
+
+/* The table and the chart match the backtest's HTML report in backtest/report.py. */
+.scroll {
+  overflow-x: auto;
+}
+
+table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  margin: 0.5rem 0;
+  width: 100%;
+}
+
+th,
+td {
+  border-bottom: 1px solid var(--line);
+  padding: 0.3rem 0.6rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+th:first-child,
+td:first-child,
+th:last-child,
+td:last-child {
+  text-align: left;
+}
+
+th {
+  color: var(--soft);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.chart {
+  display: block;
+  height: auto;
+  margin: 0.5rem 0;
+  max-width: 24rem;
+  width: 100%;
+}
+
+.chart text {
+  fill: currentColor;
+  font-size: 11px;
+}
+
+.chart .axis {
+  stroke: var(--soft);
+  stroke-width: 1;
+}
+
+.chart .grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.chart .even {
+  stroke: var(--soft);
+  stroke-dasharray: 4 4;
+  stroke-width: 1;
+}
+
+.chart .band {
+  fill: var(--new);
+  stroke: var(--new);
+  stroke-width: 2;
 }

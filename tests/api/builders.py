@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from fastapi.testclient import TestClient
 
@@ -45,16 +46,40 @@ class Recorder:
         return self.now
 
 
-def make_settings(tmp_path: Path, username: str | None = "test_manager") -> Settings:
-    return Settings(sleeper_username=username, cache_dir=tmp_path / "cache")
+def make_settings(
+    tmp_path: Path, username: str | None = "test_manager", **overrides: Any
+) -> Settings:
+    """Settings whose every file is in the test's own folder.
+
+    The promotions, the bet log and the bankroll rules default to names in the working
+    directory, which in a clone of the repository is where the owner's real ones are. A
+    test must never read those, so each is pointed at a file the test makes or leaves out.
+    Nothing names a data directory, so no test writes to the owner's store.
+    """
+    values: dict[str, Any] = {
+        "sleeper_username": username,
+        "cache_dir": tmp_path / "cache",
+        "promos_file": tmp_path / "promos.toml",
+        "bets_file": tmp_path / "bets.csv",
+        "bankroll_file": tmp_path / "bankroll.toml",
+    }
+    return Settings(**(values | overrides))
 
 
-def make_engine(recorder: Recorder, settings: Settings) -> Engine:
+def make_engine(recorder: Recorder, settings: Settings, **stand_ins: Any) -> Engine:
     return Engine(
-        settings, clients=recorder.clients, datasets=recorder.datasets, clock=recorder.clock
+        settings,
+        clients=recorder.clients,
+        datasets=recorder.datasets,
+        clock=recorder.clock,
+        **stand_ins,
     )
 
 
-def make_client(engine: Engine, web_dir: Path | None = None) -> TestClient:
+def make_client(engine: Engine, web_dir: Path | None = None, **options: Any) -> TestClient:
     """A browser on this machine: the test client asks for the host `localhost`."""
-    return TestClient(create_app(engine, web_dir=web_dir), base_url="http://localhost")
+    return TestClient(create_app(engine, web_dir=web_dir, **options), base_url="http://localhost")
+
+
+# What the web app sends with every POST. A request without it is refused.
+FROM_APP = {"X-Sports-Tools": "1"}

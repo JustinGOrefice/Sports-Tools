@@ -2,6 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
+// Loaded first of all, so the browser's offer to install the app is caught when it comes.
+import "./install";
 import "./styles.css";
 
 const root = document.getElementById("root");

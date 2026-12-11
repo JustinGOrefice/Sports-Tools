@@ -6,8 +6,8 @@ So far it reads your Sleeper leagues, projects each of your players' points unde
 league's scoring, recommends who to start, with a confidence for each call, and ranks the
 free agents worth picking up, with a drop for each. It also values the sportsbook promotions
 you enter and picks the best play for each, and keeps a log of your bets with their return
-and closing-line value. A first web app shows the lineup and waiver calls in a browser on
-your own computer. The rest of the betting tools are still to come.
+and closing-line value. A web app shows all of it in a browser on your own computer: the
+lineup and waiver calls, the promotions, the smart bets, the bet log and the backtest.
 [ROADMAP.md](ROADMAP.md) has the plan, the
 phases and the legal and compliance rules that all work here follows.
 
@@ -541,10 +541,17 @@ leagues; it reads that league's rules and none of its rosters. `--teams`, `--lea
 `--seed` change how the made-up leagues are dealt, and the same seed gives the same
 results. `--first-week 4` skips the weeks with little of the season to go on.
 
+Each run is also kept for the [web app](#web-app)'s Backtest page, which shows the last
+one with its calibration chart. The runs are kept in a small SQLite file in your user data
+directory, outside the repository (`SPORTS_TOOLS_DATA_DIR` moves it), and only the last 20
+stay. A run with `--league` is kept too, and it names that league, as the terminal does.
+A run with `--compare` prints to the terminal only and is not kept.
+
 The first run of a season downloads nflverse's player statistics, schedules, snap counts
 and table of players, and DynastyProcess's table of player ids, through `nflreadpy`, into
-your user cache directory. Nothing is written to the repository unless `--html` points there. With
-`--league` the page names your league, so keep it under `reports/`, which git ignores.
+your user cache directory. Nothing is written to the repository unless `--html` points
+there. With `--league` the page names your league, so keep it under `reports/`, which git
+ignores.
 
 What it cannot tell you: only players who went on to play are counted, so injuries and
 late scratches are outside it; the leagues are made up, so your own rosters' calls can
@@ -585,30 +592,78 @@ It needs [Node.js](https://nodejs.org/) 22.22 or newer (24.15 or newer on Node 2
 npm, as well as uv. The first run installs the web app's packages into `web/node_modules`,
 and later runs install them again only when `web/package-lock.json` has changed.
 
-This is the first part of the web app, and it shows what `start-sit` and `waivers` print:
+The pages show what the commands print. The wording and every figure come from the same
+code the command line runs, so the two cannot disagree:
 
-- **Dashboard.** Every league for `SLEEPER_USERNAME`, with your team, its record, the
+- **Leagues.** Every league for `SLEEPER_USERNAME`, with your team, its record, the
   lineup's summary line, how many changes it asks for and how many calls are coin flips.
 - **League page.** The recommended lineup with a confidence for each call and the reasons
   behind it, the bench with the chance each player outscores a starter, and the waiver
   targets with a drop and a bid for each.
+- **Promotions.** What `promos` prints: each active promotion in `promos.toml` with its
+  best play, with and without a hedge.
+- **Smart bets.** What `smart-bets` prints with its defaults, with the stakes held to your
+  bankroll rules when `bankroll.toml` exists.
+- **Bets.** What `bets report`, `bets list`, `bets bankroll` and `bets summary` print, on
+  three tabs: the log with its return and closing-line value, the bankroll rules and where
+  they stand, and the year's record. The log can be narrowed to the open bets.
+- **Backtest.** The last backtest run, from this page or from the command line, with its
+  calibration chart and tables. "Run the backtest" runs it with the defaults, which takes
+  a few minutes.
 - **Settings.** Which Sleeper username the service reads, whether an Odds API key is set
-  (never the key itself), the version and the data credits. It is read-only: settings
-  still live in `.env`.
+  (never the key itself), the version, the data credits and how to install the app. It is
+  read-only: settings still live in `.env`.
+
+The leagues and league pages have a **week picker**. It lists the weeks of the season that
+have games and marks the current one, and the week you pick stays in the address as you
+move between pages.
 
 "Refresh from Sleeper" on a page asks Sleeper again instead of using the cached answers.
 The first page after the service starts takes longer, because it loads past results and
 measures the spread of past projections.
 
-The service only reads. It cannot change a lineup or make a waiver claim, and the pages
-load nothing from outside the service: no fonts, scripts or logos.
+**Opening a page never spends credits of The Odds API.** The Promotions and Smart bets
+pages show the prices last read, by either the app or the command line, for up to 24
+hours, with when they were read and each price's own age. Only the "Read prices" button
+reads new ones. The button says what the read costs in credits before you press it, and
+prices under 10 minutes old are reused at no cost, as on the command line. Before any
+prices are read, the Promotions page lists your promotions as you entered them.
+
+The service reads your leagues, your promotions, your bet log and your bankroll rules, and
+changes none of them. It cannot change a lineup, make a waiver claim, add or settle a bet
+or place one: those stay with Sleeper, the `bets` commands and you. The pages load nothing
+from outside the service: no fonts, scripts or logos. The only thing it writes is the
+backtest runs it keeps, in the SQLite file described under [Backtest](#backtest).
 
 **It has no login, so it listens on this computer only.** `--host 0.0.0.0` would let a
 phone on the same network open it, and would let everyone else on that network read your
-leagues too. The service prints a warning when asked to do that. A login and a hosted
-copy are still to come, and so is installing it to a phone's home screen: the app ships a
-manifest and a service worker, but a browser installs an app only from `localhost` or an
-https address.
+leagues too. The service prints a warning when asked to do that. On any address other
+machines can reach, the Promotions, Smart bets and Bets pages are switched off, because
+they hold your money records and can spend your credits; `--betting-on-network` switches
+them on, for a network where every device is yours. A login and a hosted copy are still to
+come.
+
+### Installing it
+
+The app can be installed, so it opens in a window of its own from the desktop or a home
+screen. The Settings page has the steps for each kind of device, and a button where the
+browser offers one.
+
+- **On this computer** it installs from `http://localhost:8000` as it is, in Chrome or Edge.
+- **On a phone** a browser installs an app only over https. `--tls-cert` and `--tls-key`
+  make the service answer over https with a certificate you give it, which the phone has
+  to trust; they go with a `--host` the phone can reach. Over plain http a phone only gets
+  a shortcut that opens in the browser. Under WSL the phone reaches Windows and not WSL,
+  so Windows has to pass the port on.
+
+```bash
+scripts/serve.sh --host 0.0.0.0 --tls-cert cert.pem --tls-key key.pem
+```
+
+The installed app still needs the service running on your computer to show anything new.
+It keeps its own pages, so it opens without the service, but it never keeps an answer.
+
+### The service
 
 The service is a [FastAPI](https://fastapi.tiangolo.com/) app in `src/sports_tools/api/`,
 and `uv run sports-tools serve` runs it without building anything. Its answers are JSON
@@ -621,8 +676,18 @@ under `/api`, described at `/api/openapi.json`:
 | `/api/overview` | The dashboard |
 | `/api/leagues/{league_id}/lineup` | One league's recommended lineup |
 | `/api/leagues/{league_id}/waivers` | One league's waiver targets |
+| `/api/promos` | The promotions, from the prices last read |
+| `/api/smart-bets` | The smart bets, from the prices last read |
+| `/api/bets` | The bet log's report and every bet |
+| `/api/bets/bankroll` | The bankroll rules and where they stand |
+| `/api/bets/summary` | The year's record; `?year=2025` for another year |
+| `/api/backtest` | The last backtest run, and whether one is running |
 
-The last three take `?week=15` for another week and `?refresh=true` to skip the cache.
+The dashboard and the two league paths take `?week=15` for another week and
+`?refresh=true` to skip the cache. Three more paths do something, and answer only a
+`POST` from the app itself: `/api/promos/prices` and `/api/smart-bets/prices` read prices,
+and `/api/backtest/run` runs the backtest. Each needs the header `X-Sports-Tools: 1`,
+which another website cannot send through your browser.
 
 The front end is React and TypeScript in `web/`, built by Vite. To work on it, run the
 service and Vite's dev server side by side. The dev server reloads on each change and
@@ -687,6 +752,8 @@ src/sports_tools/   the package
                     projection source against another
   api/              the FastAPI service behind the web app, and the `serve` command
   weekly.py         one week's lineup and waiver work, shared by the CLI and the service
+  betting.py        the promotions and smart bets work, shared the same way
+  store.py          the SQLite file that keeps backtest runs for the web app
 web/                the web app: React and TypeScript, built by Vite
 tests/              pytest tests
 scripts/            maintenance scripts

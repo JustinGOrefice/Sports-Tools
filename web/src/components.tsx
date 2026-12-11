@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 
-import { details, points } from "./format";
-import type { Player } from "./types";
+import { details, plural, points } from "./format";
+import { go } from "./router";
+import type { Item, Player, Prices, Table } from "./types";
 import type { Report } from "./useReport";
 
 export function Tag({ kind, children }: { kind?: "new" | "flip"; children: ReactNode }) {
@@ -77,33 +78,200 @@ export function Notes({ notes }: { notes: string[] }) {
 
 export function ReloadButton({ reloading, reload }: { reloading: boolean; reload: () => void }) {
   return (
-    <button type="button" onClick={reload} disabled={reloading}>
+    <button type="button" onClick={reload} disabled={reloading} aria-busy={reloading}>
       {reloading ? "Reading Sleeper…" : "Refresh from Sleeper"}
     </button>
   );
 }
 
+const SLOW_LOAD =
+  "Loading. The first load of the day reads two seasons of results and can take a minute.";
+
 /** A report once it has loaded, and what to say while it has not or when it failed. */
 export function Loaded<T>({
   report,
+  loading = SLOW_LOAD,
+  back,
   children,
 }: {
   report: Report<T>;
+  loading?: string;
+  /** A way out to offer under an error, such as back to this week from a week with no games. */
+  back?: { href: string; text: string };
   children: (data: T) => ReactNode;
 }) {
   if (report.status === "loading") {
     return (
       <p className="soft" role="status">
-        Loading. The first load of the day reads two seasons of results and can take a minute.
+        {loading}
       </p>
     );
   }
   if (report.status === "error") {
     return (
-      <p className="error" role="alert">
-        {report.message}
-      </p>
+      <>
+        <p className="error" role="alert">
+          {report.message}
+        </p>
+        {back && (
+          <p>
+            <a href={back.href}>{back.text}</a>
+          </p>
+        )}
+      </>
     );
   }
   return <>{children(report.data)}</>;
+}
+
+/** Lines of a report, one paragraph each. Lines can repeat, so each is keyed by its place. */
+export function Lines({ lines, soft = false }: { lines: string[]; soft?: boolean }) {
+  return (
+    <>
+      {lines.map((line, index) => (
+        <p key={index} className={soft ? "soft" : undefined}>
+          {line}
+        </p>
+      ))}
+    </>
+  );
+}
+
+function Nested({ items }: { items: Item[] }) {
+  return (
+    <ul>
+      {items.map((item, index) => (
+        <li key={index}>
+          {item.text}
+          {item.items.length > 0 && <Nested items={item.items} />}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * A report as the command line lays it out: a card for each line that has lines indented
+ * under it, with those lines nested as deep as they go, and a plain line for one that has
+ * none. The words are the engine's own.
+ */
+export function Outline({ items }: { items: Item[] }) {
+  return (
+    <div className="outline">
+      {items.map((item, index) =>
+        item.items.length === 0 ? (
+          <p key={index}>{item.text}</p>
+        ) : (
+          <section key={index} className="card">
+            <h3>{item.text}</h3>
+            <Nested items={item.items} />
+          </section>
+        ),
+      )}
+    </div>
+  );
+}
+
+/**
+ * Where the page's prices stand, and the one button that reads them. Reading prices
+ * spends credits of The Odds API, so it only ever happens when this button is pressed.
+ */
+export function PricesBar({
+  prices,
+  reading,
+  error,
+  read,
+}: {
+  prices: Prices;
+  reading: boolean;
+  error: string | null;
+  read: () => void;
+}) {
+  const action = prices.read ? "Read prices again" : "Read prices";
+  const cost = prices.credits > 0 ? ` (${plural(prices.credits, "credit", "credits")})` : "";
+  return (
+    <section className="prices" aria-label="Prices">
+      <div>
+        <Lines lines={prices.lines} soft />
+      </div>
+      <button
+        type="button"
+        onClick={read}
+        disabled={reading || !prices.can_read}
+        aria-busy={reading}
+      >
+        {reading ? "Reading prices…" : `${action}${cost}`}
+      </button>
+      {error !== null && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Chooses the week a page shows. `to` gives the page's address for a week, and for no
+ * week at all, which is how the address asks for this week.
+ */
+export function WeekPicker({
+  weeks,
+  current,
+  week,
+  to,
+}: {
+  weeks: number[];
+  current: number;
+  week: number;
+  to: (week?: number) => string;
+}) {
+  // The week shown is always on the list, even if the service's list should lack it.
+  const options = weeks.includes(week) ? weeks : [...weeks, week].sort((a, b) => a - b);
+  return (
+    <label className="week">
+      Week{" "}
+      <select
+        value={week}
+        onChange={(event) => {
+          const chosen = Number(event.target.value);
+          go(to(chosen === current ? undefined : chosen));
+        }}
+      >
+        {options.map((option) => (
+          <option key={option} value={option}>
+            {option === current ? `${String(option)} (this week)` : option}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** A table of the engine's figures. It scrolls sideways on a narrow screen. */
+export function DataTable({ table, label }: { table: Table; label: string }) {
+  return (
+    <div className="scroll">
+      <table aria-label={label}>
+        <thead>
+          <tr>
+            {table.header.map((cell, index) => (
+              <th key={index} scope="col">
+                {cell}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {table.rows.map((row, index) => (
+            <tr key={index}>
+              {row.map((cell, place) => (
+                <td key={place}>{cell}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }

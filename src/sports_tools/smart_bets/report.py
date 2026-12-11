@@ -183,20 +183,37 @@ def _bet(number: int, bet: SmartBet, report: SmartBetReport) -> str:
     return "\n".join(lines)
 
 
-def render_text(report: SmartBetReport) -> str:
-    """The list for the terminal."""
+def title(report: SmartBetReport) -> str:
     now = report.generated
-    heading = [f"Smart bets at {when(now, now.tzinfo)}", _summary(report)]
+    return f"Smart bets at {when(now, now.tzinfo)}"
+
+
+def summary(report: SmartBetReport) -> list[str]:
+    """What was found, and how the stakes were set when there are any."""
+    lines = [_summary(report)]
     if (limits := _limits(report)) is not None:
-        heading.append(limits)
-    sections = ["\n".join(heading)]
-    sections += [_bet(number, bet, report) for number, bet in enumerate(report.bets, start=1)]
+        lines.append(limits)
+    return lines
+
+
+def sections(report: SmartBetReport) -> list[str]:
+    """Each bet, as the lines the terminal shows for it."""
+    return [_bet(number, bet, report) for number, bet in enumerate(report.bets, start=1)]
+
+
+def footnotes(report: SmartBetReport) -> list[str]:
+    """The notes under the list. The helpline is among them whatever the list holds."""
     notes = [*NOTES, HELPLINE] if report.bets else [HELPLINE]
     if report.bets and report.from_rules:
         notes.append(RULES_NOTE)
     elif report.bets and report.limits is None:
         notes.append(NO_LIMITS_NOTE)
     if report.usage is not None:
-        notes.append(usage_note(report.usage, now.tzinfo))
-    sections.append("\n".join(notes))
-    return "\n\n".join(sections)
+        notes.append(usage_note(report.usage, report.generated.tzinfo))
+    return notes
+
+
+def render_text(report: SmartBetReport) -> str:
+    """The list for the terminal."""
+    heading = "\n".join([title(report), *summary(report)])
+    return "\n\n".join([heading, *sections(report), "\n".join(footnotes(report))])

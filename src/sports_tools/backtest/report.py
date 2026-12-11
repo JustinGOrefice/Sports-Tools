@@ -40,6 +40,8 @@ from sports_tools.sleeper.models import RosterSlots
 
 TITLE = "Backtest of the projections and the start/sit confidence"
 
+NO_CALLS = "No start/sit call could be graded."
+
 # A best-fitting spread within this of 1 is called about right, when it has no range.
 ABOUT_RIGHT = 0.05
 
@@ -402,7 +404,7 @@ def render_text(report: BacktestReport) -> str:
     """The results for the terminal."""
     lines = [TITLE, *setup_lines(report), ""]
     if report.overall is None:
-        lines.append("No start/sit call could be graded.")
+        lines.append(NO_CALLS)
     else:
         lines.append(f"Start/sit calls: {report.overall.calls:,} graded")
         lines.append(
@@ -517,6 +519,33 @@ def _html_table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
     )
 
 
+CALLS_HEADER = ("Stated", "Calls", "Average stated", "Right", "Difference", "Verdict")
+
+CHART_NOTE = (
+    "Each dot is one band of calls, with a bar for its margin of error. A dot on the "
+    "dashed line was right as often as it said. Below the line the calls were too "
+    "confident, and above it too cautious."
+)
+
+ACCURACY_HEADER = (
+    "Position",
+    "Players",
+    "Projected",
+    "Scored",
+    "Bias",
+    "Typical miss",
+    "Average miss",
+    "Within 1 spread",
+    "Within 2 spreads",
+)
+
+ACCURACY_NOTE = (
+    "Points are fantasy points. The typical miss is the root mean square of the misses, "
+    "which is what the spread estimates. Normal scores would land within one spread "
+    "about 68% of the time and within two about 95%."
+)
+
+
 def _html_band(label: str, band: Band) -> list[str]:
     return [
         label,
@@ -528,33 +557,24 @@ def _html_band(label: str, band: Band) -> list[str]:
     ]
 
 
-def _html_calls(report: BacktestReport) -> str:
-    overall = report.overall
-    if overall is None:
-        return "<h2>Start/sit calls</h2>\n<p>No start/sit call could be graded.</p>"
+def calls_title(report: BacktestReport) -> str:
+    if report.overall is None:
+        return "Start/sit calls"
+    return f"Start/sit calls: {report.overall.calls:,} graded"
+
+
+def calls_rows(report: BacktestReport) -> list[list[str]]:
+    """The calibration table under `CALLS_HEADER`: a row for each band, then every call."""
+    if report.overall is None:
+        return []
     rows = [_html_band(band_label(band), band) for band in report.bands]
-    rows.append(_html_band("All calls", overall))
-    table = _html_table(
-        ["Stated", "Calls", "Average stated", "Right", "Difference", "Verdict"], rows
-    )
-    scores = "".join(f"<li>{escape(line)}</li>" for line in score_lines(report))
-    return "\n".join(
-        [
-            f"<h2>Start/sit calls: {overall.calls:,} graded</h2>",
-            chart(report.bands),
-            '<p class="soft">Each dot is one band of calls, with a bar for its margin of '
-            "error. A dot on the dashed line was right as often as it said. Below the line "
-            "the calls were too confident, and above it too cautious.</p>",
-            table,
-            f"<ul>{scores}</ul>",
-        ]
-    )
+    rows.append(_html_band("All calls", report.overall))
+    return rows
 
 
-def _html_accuracy(report: BacktestReport) -> str:
-    if not report.accuracy:
-        return ""
-    rows = [
+def accuracy_rows(report: BacktestReport) -> list[list[str]]:
+    """The accuracy table under `ACCURACY_HEADER`: a row for each position."""
+    return [
         [
             row.position,
             f"{row.players:,}",
@@ -568,25 +588,30 @@ def _html_accuracy(report: BacktestReport) -> str:
         ]
         for row in report.accuracy
     ]
-    table = _html_table(
+
+
+def _html_calls(report: BacktestReport) -> str:
+    if report.overall is None:
+        return f"<h2>{calls_title(report)}</h2>\n<p>{NO_CALLS}</p>"
+    scores = "".join(f"<li>{escape(line)}</li>" for line in score_lines(report))
+    return "\n".join(
         [
-            "Position",
-            "Players",
-            "Projected",
-            "Scored",
-            "Bias",
-            "Typical miss",
-            "Average miss",
-            "Within 1 spread",
-            "Within 2 spreads",
-        ],
-        rows,
+            f"<h2>{calls_title(report)}</h2>",
+            chart(report.bands),
+            f'<p class="soft">{CHART_NOTE}</p>',
+            _html_table(CALLS_HEADER, calls_rows(report)),
+            f"<ul>{scores}</ul>",
+        ]
     )
+
+
+def _html_accuracy(report: BacktestReport) -> str:
+    if not report.accuracy:
+        return ""
     return (
-        f"<h2>{escape(accuracy_title(report))}</h2>\n{table}\n"
-        '<p class="soft">Points are fantasy points. The typical miss is the root mean square '
-        "of the misses, which is what the spread estimates. Normal scores would land within "
-        "one spread about 68% of the time and within two about 95%.</p>"
+        f"<h2>{escape(accuracy_title(report))}</h2>\n"
+        f"{_html_table(ACCURACY_HEADER, accuracy_rows(report))}\n"
+        f'<p class="soft">{ACCURACY_NOTE}</p>'
     )
 
 

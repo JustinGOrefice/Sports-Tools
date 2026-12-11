@@ -16,6 +16,7 @@ from sports_tools.backtest.command import (
     seasons_to_load,
     standard_scoring,
 )
+from sports_tools.backtest.page import FROM_COMMAND_LINE, latest_run
 from sports_tools.cli import main
 from sports_tools.config import Settings
 from sports_tools.projections.models import Dataset
@@ -567,3 +568,71 @@ def test_standard_scoring() -> None:
 )
 def test_describe_ppr(ppr: float, expected: str) -> None:
     assert describe_ppr(ppr) == expected
+
+
+def test_backtest_keeps_its_run_for_the_web_app(
+    sleeper: FakeSleeper, tmp_path: Path, seasons: Dataset, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = Settings(
+        sleeper_username="test_manager", cache_dir=tmp_path / "cache", data_dir=tmp_path / "data"
+    )
+
+    code = main(
+        ["backtest", "--teams", "2"], settings=settings, client=sleeper.client(), dataset=seasons
+    )
+
+    assert code == 0
+    out = capsys.readouterr().out
+    assert out.endswith("\nKept for the web app's Backtest page.\n")
+    run = latest_run(settings)
+    assert run is not None
+    assert (run.source, run.generated) == (FROM_COMMAND_LINE, NOW)
+    # The page holds what was printed.
+    for line in [*run.setup, run.calls_title, *run.scores]:
+        assert line in out
+
+
+def test_backtest_with_no_data_directory_keeps_nothing(
+    backtest: Callable[..., int], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert backtest("--teams", "2") == 0
+
+    assert "Kept for the web app" not in capsys.readouterr().out
+    assert not (tmp_path / "data").exists()
+
+
+def test_the_library_replays_the_source_its_choices_name(
+    settings: Settings, seasons: Dataset
+) -> None:
+    rules = command.standard_rules(teams=2)
+
+    named = command.backtest(rules, command.Choices(source="model"), settings, seasons, NOW)
+    from_settings = command.backtest(
+        rules, command.Choices(), replace(settings, projection_source="model"), seasons, NOW
+    )
+    default = command.backtest(rules, command.Choices(), settings, seasons, NOW)
+
+    assert (named.setup.source, from_settings.setup.source) == ("model", "model")
+    assert default.setup.source == "baseline"
+
+
+def test_the_library_refuses_a_source_it_does_not_know(
+    settings: Settings, seasons: Dataset
+) -> None:
+    choices = command.Choices(source="tea leaves")
+
+    with pytest.raises(command.BacktestError, match="tea leaves"):
+        command.backtest(command.standard_rules(), choices, settings, seasons, NOW)
+
+
+def test_the_comparison_scores_the_baseline_first_whatever_the_settings_name(
+    settings: Settings, seasons: Dataset
+) -> None:
+    chosen = replace(settings, projection_source="model")
+
+    comparison = command.compare_sources(
+        command.standard_rules(teams=2), command.Choices(seasons=[2026]), chosen, seasons, NOW
+    )
+
+    assert (comparison.first, comparison.second) == ("baseline", "model")
+    assert comparison.weeks == 6

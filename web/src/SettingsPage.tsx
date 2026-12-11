@@ -1,5 +1,6 @@
 import { paths } from "./api";
 import { Loaded } from "./components";
+import { useInstall } from "./install";
 import type { Settings } from "./types";
 import { useReport } from "./useReport";
 
@@ -32,12 +33,52 @@ function Details({ settings }: { settings: Settings }) {
   );
 }
 
+/** Putting the app on this device's home screen. It needs nothing from the service. */
+function InstallSection() {
+  const { canInstall, installed, install } = useInstall();
+  return (
+    <section>
+      <h2>Install</h2>
+      {installed ? (
+        <p>Installed on this device.</p>
+      ) : canInstall ? (
+        <p>
+          <button
+            type="button"
+            onClick={() => {
+              void install();
+            }}
+          >
+            Install on this device
+          </button>
+        </p>
+      ) : (
+        <>
+          <p>To put the app on a home screen:</p>
+          <ul>
+            <li>iPhone or iPad: in Safari, tap Share, then Add to Home Screen.</li>
+            <li>Android: open the browser&apos;s menu, then tap Install app or Add to Home screen.</li>
+            <li>A computer: Chrome and Edge show an install button in the address bar.</li>
+          </ul>
+          <p className="soft">
+            A phone needs the service on https to install the app. Over plain http it only
+            gets a shortcut that opens in the browser.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function SettingsPage() {
   const { report } = useReport<Settings>(paths.settings);
   return (
     <main>
       <h1>Settings</h1>
-      <Loaded report={report}>{(settings) => <Details settings={settings} />}</Loaded>
+      <Loaded report={report} loading="Loading.">
+        {(settings) => <Details settings={settings} />}
+      </Loaded>
+      <InstallSection />
     </main>
   );
 }

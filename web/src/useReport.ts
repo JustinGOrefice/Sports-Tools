@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { get } from "./api";
+import { address, get, post } from "./api";
+import type { Params } from "./api";
 
 export type Report<T> =
   | { status: "loading" }
@@ -12,60 +13,118 @@ interface Held<T> {
   report: Report<T>;
 }
 
+interface Failed {
+  path: string;
+  message: string;
+}
+
+const NONE: Params = {};
+
 function failure(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong.";
 }
 
 /**
- * A report from the service, loaded when the path changes.
+ * A report from the service, loaded when the path or its params change.
  *
  * `reload` reads it again, asking the service to go back to Sleeper, and `reloading` is
- * true while it does. The report on screen stays until the new one arrives.
+ * true while it does. The report on screen stays until the new one arrives. `again` reads
+ * it again as it was first read, and keeps the report on screen if that fails.
+ *
+ * `act` sends a POST, which is the only way the app spends credits or starts a long run,
+ * so nothing here calls it: a page does, when a button is pressed. Its answer takes the
+ * report's place. When it fails the report stays, and `actionError` says why.
  */
-export function useReport<T>(path: string): {
+export function useReport<T>(
+  path: string,
+  params: Params = NONE,
+): {
   report: Report<T>;
   reloading: boolean;
   reload: () => void;
+  again: () => void;
+  acting: boolean;
+  actionError: string | null;
+  act: (to: string) => void;
 } {
+  const key = address(path, params);
   const [held, setHeld] = useState<Held<T> | null>(null);
   const [reloading, setReloading] = useState(false);
+  const [acting, setActing] = useState(false);
+  const [failed, setFailed] = useState<Failed | null>(null);
+
+  const show = useCallback(
+    (report: Report<T>) => {
+      // An answer for another path is the last page's, and is dropped.
+      setHeld((now) => (now?.path === key ? { path: key, report } : now));
+    },
+    [key],
+  );
 
   useEffect(() => {
     let current = true;
-    get<T>(path).then(
+    get<T>(key).then(
       (data) => {
-        if (current) setHeld({ path, report: { status: "ready", data } });
+        if (current) setHeld({ path: key, report: { status: "ready", data } });
       },
       (error: unknown) => {
-        if (current) setHeld({ path, report: { status: "error", message: failure(error) } });
+        if (current) setHeld({ path: key, report: { status: "error", message: failure(error) } });
       },
     );
     return () => {
       current = false;
     };
-  }, [path]);
+  }, [key]);
 
   const reload = useCallback(() => {
     setReloading(true);
-    get<T>(path, true)
+    get<T>(key, { refresh: true })
       .then(
         (data) => {
-          setHeld((now) => (now?.path === path ? { path, report: { status: "ready", data } } : now));
+          show({ status: "ready", data });
         },
         (error: unknown) => {
-          setHeld((now) =>
-            now?.path === path
-              ? { path, report: { status: "error", message: failure(error) } }
-              : now,
-          );
+          show({ status: "error", message: failure(error) });
         },
       )
       .finally(() => {
         setReloading(false);
       });
-  }, [path]);
+  }, [key, show]);
+
+  const again = useCallback(() => {
+    get<T>(key).then(
+      (data) => {
+        show({ status: "ready", data });
+      },
+      () => {
+        // The report on screen is still the newest there is.
+      },
+    );
+  }, [key, show]);
+
+  const act = useCallback(
+    (to: string) => {
+      setActing(true);
+      setFailed(null);
+      post<T>(to)
+        .then(
+          (data) => {
+            show({ status: "ready", data });
+          },
+          (error: unknown) => {
+            setFailed({ path: key, message: failure(error) });
+          },
+        )
+        .finally(() => {
+          setActing(false);
+        });
+    },
+    [key, show],
+  );
 
   // A report for another path is the last page's: this one is still loading.
-  const report: Report<T> = held?.path === path ? held.report : { status: "loading" };
-  return { report, reloading, reload };
+  const report: Report<T> = held?.path === key ? held.report : { status: "loading" };
+  const actionError = failed?.path === key ? failed.message : null;
+  return { report, reloading, reload, again, acting, actionError, act };
 }
