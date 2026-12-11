@@ -5,10 +5,12 @@ A personal fantasy football and sports betting assistant: start/sit and waiver c
 So far it reads your Sleeper leagues, projects each of your players' points under each
 league's scoring, recommends who to start, with a confidence for each call, and ranks the
 free agents worth picking up, with a drop for each. It looks back as well, and grades the
-lineups you set against the best there were and against its own. It also values the
-sportsbook promotions you enter and picks the best play for each, and keeps a log of your
-bets with their return and closing-line value. A web app shows most of it in a browser on
-your own computer: the lineup and waiver calls, the promotions, the smart bets, the bet
+lineups you set, the picks you drafted, the trades you made and the players you picked up
+and dropped. It also values the sportsbook promotions you enter and picks the best play
+for each, lists the prices at your books that beat the fair price, and keeps a log of
+your bets with their return and closing-line value. A backtest replays past seasons to
+check the projections and the confidence figures. A web app shows most of it in a browser
+on your own computer: the lineup and waiver calls, the promotions, the smart bets, the bet
 log and the backtest.
 [ROADMAP.md](ROADMAP.md) has the plan, the
 phases and the legal and compliance rules that all work here follows.
@@ -127,7 +129,8 @@ nflverse players to Sleeper's comes from
 nflverse's snap counts, which start in 2012, and nflverse's table of players to match
 them. If the snap counts cannot be loaded, the commands carry on without them. The
 downloads are kept for up to a day in your user cache directory, outside the repository,
-so the first run of a day is slower than the rest.
+and what is built from them for six hours, so the first run after that is slower than the
+rest.
 
 ## Start/sit
 
@@ -856,7 +859,8 @@ weekly commands see an earlier one.
 
 ## Odds
 
-`src/sports_tools/odds/` holds the two pieces the promotions command stands on:
+`src/sports_tools/odds/` holds the three pieces that `promos`, `smart-bets` and
+`bets close` stand on:
 
 - **Odds maths.** Conversion between American and decimal prices, a book's margin and the
   fair price with the margin removed, expected value, hedges, arbitrage and Kelly staking.
@@ -867,6 +871,9 @@ weekly commands see an earlier one.
   costs a credit. Answers are cached in your user cache directory for ten minutes, every
   price carries the time the book last showed it, and the credits left are kept between
   runs.
+- **The consensus fair chance.** The average, across the books that show the same line,
+  of each book's prices with its margin removed, as [Promotions](#promotions) and
+  [Smart bets](#smart-bets) describe.
 
 To use the client, create a key on The Odds API's free plan, which gives 500 credits a
 month, and set `ODDS_API_KEY` in `.env`. The key is sent in a request header, so it never
@@ -884,9 +891,10 @@ scripts/serve.sh              # build, then serve at http://127.0.0.1:8000
 scripts/serve.sh --port 9000  # another port; every option of `sports-tools serve` works
 ```
 
-It needs [Node.js](https://nodejs.org/) 22.22 or newer (24.15 or newer on Node 24), with
-npm, as well as uv. The first run installs the web app's packages into `web/node_modules`,
-and later runs install them again only when `web/package-lock.json` has changed.
+It needs [Node.js](https://nodejs.org/) with npm, as well as uv: Node 22 from 22.22.2,
+Node 24 from 24.15, or Node 26 or newer. The first run installs the web app's packages
+into `web/node_modules`, and later runs install them again only when
+`web/package-lock.json` has changed.
 
 The pages show what the commands print. The wording and every figure come from the same
 code the command line runs, so the two cannot disagree:
@@ -1053,9 +1061,12 @@ src/sports_tools/   the package
   weekly.py         one week's lineup, waiver and alert work, shared by the CLI and the service
   betting.py        the promotions and smart bets work, shared the same way
   store.py          the SQLite file that keeps backtest runs for the web app
+  cli.py            the command line
+  config.py         the settings, read from the environment and `.env`
 web/                the web app: React and TypeScript, built by Vite
 tests/              pytest tests
-scripts/            maintenance scripts
+scripts/            `serve.sh`, which builds and runs the web app, and `github-setup.sh`,
+                    which applies the repository's settings and rulesets
 .github/            CI workflows, Dependabot, issue and PR templates, rulesets
 ```
 

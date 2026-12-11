@@ -10,7 +10,7 @@ uv sync                               # install the project and dev tools into .
 uv run ruff check --fix && uv run ruff format
 uv run mypy                           # strict
 uv run pytest                         # 80% coverage floor
-uv run pre-commit run --all-files     # the Python checks CI runs, except the dependency audit
+uv run pre-commit run --all-files     # ruff, mypy, the secret scan and file checks; not the tests
 
 npm --prefix web ci                   # install the web app's packages into web/node_modules
 npm --prefix web run lint && npm --prefix web run typecheck
