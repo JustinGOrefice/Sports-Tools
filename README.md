@@ -27,6 +27,7 @@ uv run sports-tools waivers       # the free agents worth picking up, and who to
 uv run sports-tools promos        # the best play for each sportsbook promotion you have
 uv run sports-tools smart-bets    # the prices at your books that beat the fair price
 uv run sports-tools bets report   # the return and closing-line value of the bets you log
+uv run sports-tools backtest      # how the projections and the confidence figures did on past weeks
 ```
 
 `--league <id or part of the name>` shows one league, `--season 2025` looks at another
@@ -340,6 +341,72 @@ you logged was over the rules. `sports-tools smart-bets` takes its stakes from t
 rules, so the tool never suggests a stake beyond them. If gambling is a problem for you or
 someone you know, call 1-800-GAMBLER (1-800-426-2537).
 
+## Backtest
+
+`sports-tools backtest` replays past weeks to check the projections and the confidence
+figures that `start-sit` shows. It projects each week from only the results before it,
+deals the best-projected players into made-up leagues, runs the start/sit code on every
+team and then grades each call against what the players went on to score. It reads no
+league and needs no key or username unless you pass `--league`.
+
+```bash
+uv run sports-tools backtest                          # the latest season and the one before
+uv run sports-tools backtest --seasons 2024 2025      # other seasons
+uv run sports-tools backtest --league dynasty         # under one league's scoring and lineup
+uv run sports-tools backtest --html reports/backtest.html   # with a calibration chart
+```
+
+With made-up seasons, and some rows left out:
+
+```
+Backtest of the projections and the start/sit confidence
+Season 2026: 17 finished weeks replayed, 476 projections graded.
+Scoring: standard, with 0.5 points for each reception.
+Made-up leagues: 5 a week, each of 2 teams starting QB, RB, RB, WR, WR, TE, FLEX, K with a bench of 6 (seed 1).
+
+Start/sit calls: 1,190 graded
+  Stated          Calls   Average    Right   Difference      Verdict
+  60% to 70%        327     65.5%    71.6%   +6.1 ± 5.4      too cautious
+  80% to 90%        243     84.3%    88.9%   +4.6 ± 4.9      in line
+  All calls       1,190     72.5%    78.9%   +6.4 ± 3.6      too cautious
+
+  Brier score: 0.168. A 50% guess on every call scores 0.250, and lower is better.
+  Best-fitting spread: 0.87 times the spreads used, so the calls would have fitted best with every spread 13% narrower.
+  Two players in the same game: 499 calls, stated 72.7%, right 78.6% (+5.9 ± 5.6, too cautious).
+
+Projections against results, for players projected for 5 points or more
+  Pos   Players  Projected  Scored   Bias  Typical miss  Average miss  Within 1  Within 2
+  RB        136       12.2    12.3   +0.1           4.4           3.7       60%       98%
+```
+
+- **Stated against right.** The calls are grouped by the confidence they stated. If the
+  figures are sound, the calls that said 70% were right about 70% of the time. The margin
+  after each difference is what chance alone would do, counting each week as one unit, and
+  the verdict says whether the difference is outside it.
+- **Scores.** The Brier score and the log loss put one number on all the calls, to compare
+  one projection model with another. The best-fitting spread is the one multiplier on
+  every +/- figure that would have made the calls fit best. It is reported, not applied.
+- **Same game.** The confidence treats two players' scores as independent. Calls between
+  two players in the same game are scored apart from the rest, to show what that costs.
+- **Projections against results.** Bias, the typical miss and how often a result fell
+  inside one spread and two, by position, for players projected for `--min-points` or more.
+
+`--ppr 1` changes the points for a reception under standard scoring. `--league` takes the
+scoring, the starting slots, the bench and the number of teams from one of your Sleeper
+leagues; it reads that league's rules and none of its rosters. `--teams`, `--leagues` and
+`--seed` change how the made-up leagues are dealt, and the same seed gives the same
+results. `--first-week 4` skips the weeks with little of the season to go on.
+
+The first run of a season downloads nflverse's player statistics and schedules and
+DynastyProcess's table of player ids, through `nflreadpy`, into your user cache
+directory. Nothing is written to the repository unless `--html` points there. With
+`--league` the page names your league, so keep it under `reports/`, which git ignores.
+
+What it cannot tell you: only players who went on to play are counted, so injuries and
+late scratches are outside it; the leagues are made up, so your own rosters' calls can
+differ; and each replayed game uses the betting line as it stood near kickoff, where the
+weekly commands see an earlier one.
+
 ## Odds
 
 `src/sports_tools/odds/` holds the two pieces the promotions command stands on:
@@ -402,6 +469,7 @@ src/sports_tools/   the package
   promos/           promotion types, their valuation, the best-play search and the report
   smart_bets/       the prices that beat the fair price, their stakes and the list
   bets/             the bet log, closing-line value, bankroll rules and the year-end summary
+  backtest/         past weeks replayed to grade the projections and the confidence figures
 tests/              pytest tests
 scripts/            maintenance scripts
 .github/            CI workflows, Dependabot, issue and PR templates, rulesets

@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from sports_tools import __version__
+from sports_tools.backtest.command import add_backtest_command, run_backtest
 from sports_tools.bets import commands as bets
 from sports_tools.bets.bankroll import find_rules, standing
 from sports_tools.bets.log import read_log
@@ -156,6 +157,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add_smart_bets_command(commands)
     bets.add_parser(commands)
+    add_backtest_command(commands)
     return parser
 
 
@@ -662,8 +664,12 @@ def main(
         return run_bets(args, settings, odds)
     owns_client = client is None
     if client is None:
-        client = SleeperClient(cache=FileCache(settings.cache_dir), refresh=args.refresh)
+        # The backtest command has no --refresh: it reads a league's rules at most.
+        refresh = getattr(args, "refresh", False)
+        client = SleeperClient(cache=FileCache(settings.cache_dir), refresh=refresh)
     try:
+        if args.command == "backtest":
+            return run_backtest(args, client, settings, dataset, current_time())
         return run(args, client, settings, dataset)
     except (SleeperError, NflverseError) as error:
         print(f"error: {error}", file=sys.stderr)
