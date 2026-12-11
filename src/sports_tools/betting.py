@@ -72,7 +72,8 @@ def boosted_reads(
     """The one-game reads the boosted prices need, each game once.
 
     A boosted price names its game, which is found in the list of the sport's games.
-    Listing them is free. Each read then costs a credit for each market.
+    Listing them is free. The one game is then read, at a credit for each market: the
+    first of the named team's games still to kick off, and no other.
 
     A market the sport-wide read already brings for that sport is left out, so a game is
     never read twice for it and no book's line is counted twice. A boosted price whose
@@ -83,13 +84,14 @@ def boosted_reads(
     for promotion in active:
         if not isinstance(promotion, BoostedPrice):
             continue
-        for sport in promotion.sports:
-            markets = set(promotion.market_keys) - set(covered.get(sport, ()))
-            if not markets:
-                continue
-            for event in source.events(sport):
-                if promotion.names(event) and not event.started(now):
-                    wanted.setdefault((sport, event.event_id), set()).update(markets)
+        # It is on one game, so it has one sport.
+        (sport,) = promotion.sports
+        markets = set(promotion.market_keys) - set(covered.get(sport, ()))
+        if not markets:
+            continue
+        game = promotion.its_game(source.events(sport), now)
+        if game is not None:
+            wanted.setdefault((sport, game.event_id), set()).update(markets)
     return [
         GameRead(sport, event_id, tuple(sorted(markets)))
         for (sport, event_id), markets in sorted(wanted.items())

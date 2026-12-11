@@ -143,10 +143,13 @@ def recommend(
             for event in events.get(sport, ())
             if not event.started(now) and promotion.names(event)
         ]
-        chances = fair_chances(games, method)
         if isinstance(promotion, BoostedPrice):
-            recommendations.append(_boosted(promotion, games, chances))
+            # The bet is on one game, however many of its team's games are listed.
+            game = promotion.its_game(games, now)
+            only = [] if game is None else [game]
+            recommendations.append(_boosted(promotion, only, fair_chances(only, method)))
             continue
+        chances = fair_chances(games, method)
         legs = _legs(promotion, games, chances)
         if isinstance(promotion, ParlayBoost | ParlayInsurance):
             recommendations.append(Recommendation(promotion, _best_parlay(promotion, legs)))

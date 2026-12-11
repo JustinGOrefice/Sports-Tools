@@ -137,9 +137,9 @@ def _boosted_cost(active: Sequence[AnyPromotion], kept: KeptPrices, now: datetim
     """What reading the boosted prices' games would cost now, in credits.
 
     Each of their games is read apart, at a credit for each market, unless prices for it
-    are kept from the last ten minutes. The games are found in the list of the sport's
-    games, which is free to read but is not read here: a page reads nothing unasked. Until
-    that list is kept, each boosted price is counted as one game in each of its sports.
+    are kept from the last ten minutes. Each game is found in the list of its sport's
+    games, which is free to read but is not read here: a page reads nothing unasked. A
+    boosted price is on one game, so until that list is kept it is counted as one.
     """
     try:
         reads = boosted_reads(active, kept, now)
@@ -148,12 +148,11 @@ def _boosted_cost(active: Sequence[AnyPromotion], kept: KeptPrices, now: datetim
         covered = promo_markets(active)
         return sum(
             credit_cost(
-                sorted(set(promotion.market_keys) - set(covered.get(sport, ()))),
+                sorted(set(promotion.market_keys) - set(covered.get(promotion.sports[0], ()))),
                 CONSENSUS_BOOKS,
             )
             for promotion in active
             if isinstance(promotion, BoostedPrice)
-            for sport in promotion.sports
         )
     return sum(
         credit_cost(read.markets, CONSENSUS_BOOKS)

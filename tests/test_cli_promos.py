@@ -272,6 +272,32 @@ def test_a_boosted_price_reads_only_the_markets_the_sport_wide_read_lacks(
     assert query(odds_api.requests[2])["markets"] == "player_pass_yds"
 
 
+def test_a_boosted_price_reads_one_game_however_many_its_team_has_to_come(
+    odds_api: FakeOddsApi, settings: Settings, promos: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The same team is listed again a week on. Reading that game would cost a credit more,
+    # and the stand-in has no prices for it, so a read of it would fail.
+    again = event_json(
+        "0000000000000000000000000000000c",
+        commence_time="2026-12-20T18:00:00Z",
+        away_team="Green Bay Packers",
+    )
+    odds_api.routes[EVENTS_PATH] = [again, *odds_api.routes[EVENTS_PATH]]
+    promos.write_text(BOOSTED, encoding="utf-8")
+
+    assert main(["promos"], settings=settings, odds=odds_api.client()) == 0
+
+    assert [request.partition("?")[0] for request in odds_api.requests] == [
+        EVENTS_PATH,
+        EVENT_ODDS_PATH,
+    ]
+    out = capsys.readouterr().out
+    assert "      Dallas Cowboys at Kansas City Chiefs, Sun Dec 13, 1:00 PM EST" in out
+    assert out.splitlines()[-1].startswith(
+        "Prices come from The Odds API, which reported 499 credits left"
+    )
+
+
 def test_two_boosted_prices_on_one_game_read_it_once(
     odds_api: FakeOddsApi, settings: Settings, promos: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -558,7 +558,9 @@ Sunday bonus bet: FanDuel bonus bet of $25.00
 - **A boosted price** is the one kind that does not look for its bet. You name it: the
   game, the market by The Odds API's key, the side, the line and, for a prop, the player.
   The tool reads that one game, at a credit for each market named, and sets the boosted
-  price against the fair chance from the books that price both sides of the line. It
+  price against the fair chance from the books that price both sides of the line. A
+  team's name fits every game it has still to play, so the game is the first of them to
+  kick off, and `kickoff_from` and `kickoff_to` choose a later one. It
   also shows what the books pay for the same bet without the boost, and the hedge when
   your other book prices the other side. When no book prices both sides, as with most
   alternate lines such as "25 points or more", it says so, and gives the chance at which

@@ -94,7 +94,9 @@ max_stake = 25
 # boosted price against what the books pay for the same bet. games names its game, market
 # is The Odds API's key for the market, pick is the side and point is the line, so 29.5
 # is "30 or more". player is for a prop. Each market costs a credit for the game, and
-# two can be named, as in market = ["player_points", "player_points_alternate"].
+# two can be named, as in market = ["player_points", "player_points_alternate"]. The game
+# is the first the named team has still to play. kickoff_from and kickoff_to choose
+# another.
 [[promotion]]
 name = "Example boosted price"
 book = "draftkings"

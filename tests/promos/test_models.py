@@ -157,6 +157,7 @@ def test_a_boosted_price_names_its_bet() -> None:
         (('market = "player_points"', "market = []"), "a market needs a name"),
         (('market = "player_points"', 'market = ["a", "a"]'), "a market is named twice"),
         (("odds = 130", "odds = 50"), "odds"),
+        (("odds = 130", 'odds = 130\nsport = ["a", "b"]'), "so it names one sport"),
         (('pick = "Over"', 'pick = ""'), "pick"),
     ],
 )
@@ -165,6 +166,27 @@ def test_a_boosted_price_that_does_not_say_enough_is_a_problem(
 ) -> None:
     with pytest.raises(PromoFileError, match=problem):
         parse_promotions(BOOSTED.replace(*change))
+
+
+def test_a_boosted_price_is_on_the_first_of_its_team_s_games_still_to_kick_off() -> None:
+    (entry,) = parse_promotions(BOOSTED)
+    (later,) = parse_promotions(BOOSTED + "kickoff_from = 2026-12-14\n")
+    assert isinstance(entry, BoostedPrice)
+    assert isinstance(later, BoostedPrice)
+    friday = datetime(2026, 12, 11, 20, 0, tzinfo=EASTERN)
+
+    def game(event_id: str, days: int, home: str = "Home Team") -> Event:
+        kickoff = friday + timedelta(days=days)
+        return Event(event_id, "basketball_nba", kickoff, home, "Away Team", friday)
+
+    listed = [game("third", 4), game("first", 0), game("other", 0, "Elsewhere"), game("second", 2)]
+
+    assert entry.its_game(listed, friday - timedelta(hours=1)) == listed[1]
+    # Once the first has tipped off, the bet can only be on the next.
+    assert entry.its_game(listed, friday) == listed[3]
+    assert later.its_game(listed, friday - timedelta(hours=1)) == listed[0]
+    assert entry.its_game(listed, friday + timedelta(days=9)) is None
+    assert entry.its_game([], friday) is None
 
 
 def test_a_promotion_says_which_games_are_its_own() -> None:

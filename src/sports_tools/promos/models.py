@@ -10,6 +10,7 @@ The file describes the owner's own accounts, so it stays out of the repository:
 """
 
 import tomllib
+from collections.abc import Iterable
 from datetime import date, datetime, time
 from pathlib import Path
 from typing import Annotated, Literal, Self
@@ -340,7 +341,19 @@ class BoostedPrice(Promotion):
         # Every game read costs a credit for each market, so the bet's game is asked for.
         if not self.games:
             raise ValueError('a boosted price needs its game: games = ["part of a team\'s name"]')
+        if len(self.sports) > 1:
+            raise ValueError("a boosted price is on one game, so it names one sport")
         return self
+
+    def its_game(self, events: Iterable[Event], now: datetime) -> Event | None:
+        """The one game the bet is on, among a sport's games. None when there is none.
+
+        A team's name fits every game it has still to play. The bet is on one of them: the
+        first to kick off, which is how `bets add --game` takes a team's name too. A
+        kickoff window chooses a later one.
+        """
+        games = [event for event in events if self.names(event) and not event.started(now)]
+        return min(games, key=lambda event: event.kickoff, default=None)
 
     @property
     def price(self) -> float:

@@ -803,6 +803,40 @@ def test_a_boosted_price_the_books_do_not_show_says_what_to_check(
     assert found.remarks == (optimizer.NOT_FOUND,)
 
 
+def test_a_boosted_price_is_valued_on_one_game_when_its_team_has_several_to_come() -> None:
+    # The same team plays again two days on, where the other book prices another line.
+    tonight = event(
+        book("draftkings", points("Star Scorer", 29.5, -120, -106)),
+        book("betmgm", points("Star Scorer", 29.5, -125, -105)),
+    )
+    next_game = event(
+        book("draftkings", points("Star Scorer", 29.5, -160, 130)),
+        book("fanduel", points("Star Scorer", 29.5, -150, 120)),
+        event_id="game-2",
+        kickoff=KICKOFF + timedelta(days=2),
+    )
+
+    found = one(boosted(), [next_game, tonight])
+
+    leg = only_leg(found)
+    assert leg.event.event_id == "game-1"
+    assert leg.probability == pytest.approx(fair([(-120, -106), (-125, -105)], 0))
+    # FanDuel prices the other side in the later game only, which is no hedge for this one.
+    assert found.hedged is None
+    assert found.remarks == (
+        "Without the boost, the books read pay: Draftkings -120, Betmgm -125.",
+    )
+    # A kickoff window chooses the later game, and its prices and its hedge with it.
+    later = one(boosted(kickoff_from=KICKOFF + timedelta(days=1)), [next_game, tonight])
+    assert only_leg(later).event.event_id == "game-2"
+    assert later.hedged is not None
+    assert later.hedged.hedge_leg is not None
+    assert later.hedged.hedge_leg.event.event_id == "game-2"
+    assert later.remarks == (
+        "Without the boost, the books read pay: Draftkings -160, Fanduel -150.",
+    )
+
+
 def test_a_boosted_price_with_no_game_still_to_come_says_so() -> None:
     game = event(book("draftkings", points("Star Scorer", 29.5, -120, -106)))
 
