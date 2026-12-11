@@ -16,7 +16,13 @@
 #   markets   which of "h2h" (moneyline), "spreads" and "totals" it can be used on.
 #             The default is all three, and each one costs a credit when prices are read
 #   games     parts of team names, when it is only for certain games: ["Chiefs"]
-#   sport     The Odds API's name for the sport. The default is "americanfootball_nfl"
+#   kickoff_from, kickoff_to
+#             the first and the last day, or moment, a game may kick off, when it is only
+#             for the games of certain days: kickoff_to = 2026-12-12. This is not expires,
+#             which is when the bet has to be placed by
+#   sport     The Odds API's name for the sport. The default is "americanfootball_nfl".
+#             A promotion that covers several takes a list, and each one costs a credit
+#             for each market: ["mma_mixed_martial_arts", "boxing_boxing"]
 #
 # Amounts are dollars and percentages are percentages: boost = 30 is a 30% boost.
 

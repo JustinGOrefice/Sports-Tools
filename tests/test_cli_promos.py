@@ -242,6 +242,28 @@ def test_promos_reads_each_sport_once(
     assert "  No current market fits this promotion's limits." in out
 
 
+def test_promos_read_every_sport_a_promotion_covers(
+    odds_api: FakeOddsApi, settings: Settings, promos: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    combat = BONUS_BET.replace("Sunday bonus bet", "Fight night") + (
+        'sport = ["mma_mixed_martial_arts", "boxing_boxing"]\nmarkets = ["h2h"]\n'
+    )
+    promos.write_text(combat, encoding="utf-8")
+    odds_api.routes["/sports/mma_mixed_martial_arts/odds"] = []
+    odds_api.routes["/sports/boxing_boxing/odds"] = []
+
+    assert main(["promos"], settings=settings, odds=odds_api.client()) == 0
+
+    # Each sport is read once, for the one market the promotion can use.
+    assert [request.partition("?")[0] for request in odds_api.requests] == [
+        "/sports/boxing_boxing/odds",
+        "/sports/mma_mixed_martial_arts/odds",
+    ]
+    assert all(query(request)["markets"] == "h2h" for request in odds_api.requests)
+    out = capsys.readouterr().out
+    assert "  Limits: markets: h2h; sports: mma_mixed_martial_arts, boxing_boxing" in out
+
+
 def test_promos_file_can_be_named(
     odds_api: FakeOddsApi, settings: Settings, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

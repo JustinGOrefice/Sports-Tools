@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -204,6 +204,21 @@ def test_game_names_the_teams_and_the_kickoff() -> None:
 )
 def test_describe(entry: AnyPromotion, text: str) -> None:
     assert describe(entry) == text
+
+
+def test_limits_list_a_kickoff_window_and_more_than_one_sport() -> None:
+    first, last = date(2026, 12, 11), date(2026, 12, 12)
+    days = promotion("bonus_bet", amount=5, kickoff_from=first, kickoff_to=last)
+    until = promotion("bonus_bet", amount=5, kickoff_to=datetime(2026, 12, 13, 3, tzinfo=EASTERN))
+    after = promotion("bonus_bet", amount=5, kickoff_from=date(2026, 12, 19))
+    combat = promotion("bonus_bet", amount=5, sport=["mma_mixed_martial_arts", "boxing_boxing"])
+    hockey = promotion("bonus_bet", amount=5, sport="icehockey_nhl")
+
+    assert limits(days) == ["games that kick off from Fri Dec 11 to Sat Dec 12"]
+    assert limits(until) == ["games that kick off by Sun Dec 13, 3:00 AM EST"]
+    assert limits(after) == ["games that kick off from Sat Dec 19"]
+    assert limits(combat) == ["sports: mma_mixed_martial_arts, boxing_boxing"]
+    assert limits(hockey) == []
 
 
 def test_limits_lists_only_what_was_entered() -> None:

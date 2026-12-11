@@ -64,21 +64,47 @@ class Promotion(BaseModel):
     # The promotion's own terms, in the owner's words. They are shown with every
     # recommendation, because the tool checks only the limits below.
     terms: str = ""
-    sport: str = NFL
+    # The Odds API's name for the sport, or several of them for a promotion that covers
+    # more than one, such as any fight in boxing or mixed martial arts.
+    sport: str | tuple[str, ...] = NFL
     markets: tuple[str, ...] = tuple(sorted(FEATURED_MARKETS))
     # American odds, as the books show them: -200 means "-200 or longer".
     min_odds: AmericanOdds | None = None
     max_odds: AmericanOdds | None = None
     # Parts of team names. With any given, only games with a matching team count.
     games: tuple[str, ...] = ()
+    # The first and the last moment a game may kick off, for a promotion that is only for
+    # the games of certain days. `expires` is when the bet has to be placed by, which says
+    # nothing about when its game is played.
+    kickoff_from: AwareDatetime | None = None
+    kickoff_to: AwareDatetime | None = None
 
-    @field_validator("expires", mode="before")
+    @field_validator("expires", "kickoff_to", mode="before")
     @classmethod
     def _in_eastern_time(cls, value: object) -> object:
         if isinstance(value, datetime):
             return value if value.tzinfo else value.replace(tzinfo=PENNSYLVANIA)
         if isinstance(value, date):
             return datetime.combine(value, END_OF_DAY, PENNSYLVANIA)
+        return value
+
+    @field_validator("kickoff_from", mode="before")
+    @classmethod
+    def _from_the_start_of_the_day(cls, value: object) -> object:
+        if isinstance(value, datetime):
+            return value if value.tzinfo else value.replace(tzinfo=PENNSYLVANIA)
+        if isinstance(value, date):
+            return datetime.combine(value, time.min, PENNSYLVANIA)
+        return value
+
+    @field_validator("sport")
+    @classmethod
+    def _named_sports(cls, value: str | tuple[str, ...]) -> str | tuple[str, ...]:
+        names = (value,) if isinstance(value, str) else value
+        if not names or any(not name.strip() for name in names):
+            raise ValueError("a sport needs a name, as The Odds API spells it")
+        if len(set(names)) != len(names):
+            raise ValueError("a sport is named twice")
         return value
 
     @field_validator("markets")
@@ -102,6 +128,23 @@ class Promotion(BaseModel):
         if low is not None and high is not None and low > high:
             raise ValueError("min_odds is longer than max_odds")
         return self
+
+    @model_validator(mode="after")
+    def _kickoffs_in_order(self) -> Self:
+        first, last = self.kickoff_from, self.kickoff_to
+        if first is not None and last is not None and first > last:
+            raise ValueError("kickoff_from is after kickoff_to")
+        return self
+
+    @property
+    def sports(self) -> tuple[str, ...]:
+        """Every sport the promotion covers. Most cover one."""
+        return (self.sport,) if isinstance(self.sport, str) else self.sport
+
+    def covers(self, kickoff: datetime) -> bool:
+        """Whether a game that kicks off then is one of the promotion's games."""
+        first, last = self.kickoff_from, self.kickoff_to
+        return (first is None or kickoff >= first) and (last is None or kickoff <= last)
 
     @property
     def min_price(self) -> float | None:
