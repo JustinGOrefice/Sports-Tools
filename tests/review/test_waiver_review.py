@@ -15,6 +15,7 @@ from sports_tools.review.waiver_review import (
     compare_to_free_agents,
     review_waivers,
     rostered_in,
+    stashed_in,
     winning_claim,
 )
 from sports_tools.review.waivers import Pickup
@@ -300,6 +301,52 @@ def test_rostered_in_reads_every_roster_of_the_week() -> None:
     assert rostered_in(lineups, 6) is None
     assert rostered_in(lineups, 7) is None
     assert rostered_in(lineups, 8) is None
+
+
+def test_stashed_in_finds_the_players_a_later_week_lists_without_a_move() -> None:
+    league = League.model_validate(league_json())
+    week = lambda *players: [Matchup(roster_id=2, players=list(players))]  # noqa: E731
+    lineups = LeagueWeeks(
+        league,
+        {4: week("201"), 5: week("201"), 6: [], 7: week("201", "202", "203", "204")},
+    )
+    listed = {
+        6: [
+            Transaction.model_validate(transaction_json("1", 6, type="free_agent", adds={"203": 2}))
+        ],
+        7: [
+            Transaction.model_validate(
+                transaction_json("2", 7, type="waiver", status="failed", adds={"204": 2})
+            ),
+            Transaction.model_validate(
+                transaction_json("3", 7, adds={"202": 2, "109": 1}, drops={"202": 1, "109": 2})
+            ),
+        ],
+    }
+
+    # 202 came by trade and 204's claim failed, so both were on a roster in week 5. 203 was
+    # signed in week 6, so he was free in week 5 but on the roster from week 6, whose own
+    # list would show him. 201 is listed in week 5 itself.
+    assert stashed_in(lineups, listed, 5) == frozenset({"201", "202", "204"})
+    assert stashed_in(lineups, listed, 6) == frozenset({"201", "202", "203", "204"})
+    assert stashed_in(lineups, listed, 7) == frozenset()
+    assert stashed_in(lineups, {}, 5) == frozenset({"201", "202", "203", "204"})
+
+
+def test_a_rivals_player_on_ir_is_not_a_free_agent(sleeper: FakeSleeper) -> None:
+    """Hot Hand is on the rival's roster in week 5, then on its IR until he is listed again
+    in week 10. Sleeper's lists of weeks 6 to 9 leave him out, so the week 6 pickup would be
+    set against him, but no move put him on the roster: he was never free."""
+    for week in (5, *range(10, 15)):
+        side = sleeper.routes[f"/league/{LEAGUE_ID}/matchups/{week}"][1]
+        side["players"].append("207")
+        side["players_points"]["207"] = 14.0
+
+    _, move, _ = my_team(sleeper).moves
+
+    (back,) = move.adds
+    assert (back.outscored_by, back.best_available) == (0, None)
+    assert back.unbeaten
 
 
 def test_compare_to_free_agents_counts_the_same_position_only() -> None:

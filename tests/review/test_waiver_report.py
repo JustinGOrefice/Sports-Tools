@@ -212,21 +212,29 @@ def summary(**fields: object) -> WaiversSummary:
 
 def test_a_leagues_moves_in_a_few_sentences() -> None:
     assert summary_lines(summary()) == [
-        "Your team made 2 moves that went through, picking up 2 players and dropping 1, for "
-        "$15 of waiver budget. 1 claim failed.",
-        "The players you picked up scored 86.00 points in your lineup. Since the moves, "
-        "wherever they played, the players you picked up scored 123.00 and the players you "
-        "dropped 0.00: +123.00 to you.",
-        "With the results in hand, 1 of your 2 graded pickups was the best free agent at his "
-        "position, and a free agent of the same position outscored the other 1.",
+        (
+            "Your team made 2 moves that went through, picking up 2 players and dropping 1, for "
+            "$15 of waiver budget. 1 claim failed."
+        ),
+        (
+            "The players you picked up scored 86.00 points in your lineup. Since the moves, "
+            "wherever they played, the players you picked up scored 123.00 and the players you "
+            "dropped 0.00: +123.00 to you."
+        ),
+        (
+            "With the results in hand, 1 of your 2 graded pickups was the best free agent at his "
+            "position, and a free agent of the same position outscored the other 1."
+        ),
     ]
     assert summary_lines(
         summary(moves=1, adds=1, failed=0, spent=0, adds_since=5.0, drops_since=5.0, compared=0)
     ) == [
         "Your team made 1 move that went through, picking up 1 player and dropping 1.",
-        "The players you picked up scored 86.00 points in your lineup. Since the moves, "
-        "wherever they played, the players you picked up scored 5.00 and the players you "
-        "dropped 5.00, which is level.",
+        (
+            "The players you picked up scored 86.00 points in your lineup. Since the moves, "
+            "wherever they played, the players you picked up scored 5.00 and the players you "
+            "dropped 5.00, which is level."
+        ),
     ]
     assert summary_lines(summary(adds_since=1.0, drops_since=9.5, compared=0))[1].endswith(
         "scored 1.00 and the players you dropped 9.50: -8.50 against you."
@@ -238,8 +246,10 @@ def test_moves_with_nothing_to_grade() -> None:
         "No move of your team's went through. 2 claims failed."
     ]
     assert summary_lines(summary(graded=0, failed=0)) == [
-        "Your team made 2 moves that went through, picking up 2 players and dropping 1, for "
-        "$15 of waiver budget.",
+        (
+            "Your team made 2 moves that went through, picking up 2 players and dropping 1, for "
+            "$15 of waiver budget."
+        ),
         "No week has finished since any of them, so there is nothing to grade.",
     ]
 

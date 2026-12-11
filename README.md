@@ -457,8 +457,10 @@ Synthetic League (2026): Synthetic Squad
   straight on IR shows no week on the roster.
 - **Best free agent** is the player of the same position who was on nobody's roster that
   week and went on to score the most, if he scored more than your pickup. Who was free is
-  read from the rosters Sleeper shows for that week, once the week's moves were made.
-  Hindsight again.
+  read from the rosters Sleeper shows for that week, once the week's moves were made. A
+  player another team had on IR or its taxi squad is not shown there, so he counts as
+  rostered when a later week lists him on a roster with no claim or free-agent move
+  putting him there. Hindsight again.
 - **Failed claims** are listed with the bid, the claim that took the player where another
   did and whose it was, Sleeper's note on why, and what the player scored since.
 - **Which weeks.** A week counts when its first game kicked off after the move went

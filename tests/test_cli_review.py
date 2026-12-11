@@ -194,6 +194,16 @@ def test_review_is_listed_with_the_other_commands(capsys: pytest.CaptureFixture[
     assert "review" in capsys.readouterr().out
 
 
+def test_review_names_each_kind_in_its_help(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["review", "--help"])
+
+    out = capsys.readouterr().out
+    for kind in ("LINEUPS", "DRAFT", "TRADES", "WAIVERS"):
+        assert f"{{{kind}}}" not in out
+        assert f"{kind.lower()}," in out
+
+
 DRAFT_FOOTER = "\n".join(
     (
         *draft_report.NOTES,

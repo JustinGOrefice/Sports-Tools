@@ -230,10 +230,14 @@ def test_a_trade_as_lines() -> None:
 
     assert trade_lines(full, 1, NAMES) == [
         "  Week 10 trade with Rival Manager, graded on weeks 11 to 14.",
-        "    You got 30.00 points in your lineup from it, and Rival Manager got 16.00 in theirs "
-        "from the players you gave up: +14.00 to you.",
-        "    Since the trade, wherever they played, the players you got scored 42.00 and the "
-        "ones you gave up or released 40.00.",
+        (
+            "    You got 30.00 points in your lineup from it, and Rival Manager got 16.00 in "
+            "theirs from the players you gave up: +14.00 to you."
+        ),
+        (
+            "    Since the trade, wherever they played, the players you got scored 42.00 and the "
+            "ones you gave up or released 40.00."
+        ),
         HEADER,
         "    You got",
         player_row(FLEX),
@@ -247,8 +251,10 @@ def test_a_trade_as_lines() -> None:
 
 def test_an_ungraded_trade_lists_its_players_without_figures() -> None:
     assert trade_lines(trade(FLEX, weeks=()), 1, NAMES) == [
-        "  Week 10 trade with Rival Manager. No week has finished since, so there is nothing to "
-        "grade.",
+        (
+            "  Week 10 trade with Rival Manager. No week has finished since, so there is nothing "
+            "to grade."
+        ),
         HEADER,
         "    You got",
         player_row(FLEX),

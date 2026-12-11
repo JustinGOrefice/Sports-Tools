@@ -128,10 +128,11 @@ def move_weeks(week: int) -> list[dict[str, Any]]:
         mine.append("203")
     if week >= 6:
         mine.append("202")
-    flex = "108"
-    if 3 <= week <= 6:
+    if week < 3:
+        flex = "108"
+    elif week <= 6:
         flex = "203"
-    elif week > 6:
+    else:
         flex = "202"
     theirs = ["109", "201"]
     if week >= 9:

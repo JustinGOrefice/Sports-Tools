@@ -908,7 +908,9 @@ trades too, and the review says from which week. A second run showed a pickup wi
 on the roster in a week the team still had players: he had gone straight onto IR, and
 Sleeper's list of a week's roster leaves out the reserve and taxi lists, as the review of
 the lineups had found. The reports and the README now say that a week on IR counts as a
-week off the roster. No result of those runs is recorded here.
+week off the roster. The same gap would have made another team's IR and taxi players free
+agents of the week, so a player a later week lists on a roster, with no claim or free-agent
+move putting him there, now counts as rostered in the weeks between. No result of those runs is recorded here.
 
 With this, each of the four kinds in
 [#33](https://github.com/JustinGOrefice/Sports-Tools/issues/33) is built, and the last

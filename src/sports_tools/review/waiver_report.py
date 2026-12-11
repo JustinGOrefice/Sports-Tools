@@ -25,7 +25,10 @@ NOTES = (
     "every week.",
     "Best free agent means the player of the same position who was on nobody's roster that "
     "week, as Sleeper shows the rosters once the week's moves were made, and went on to "
-    "score the most, if he scored more than your pickup. That is hindsight too.",
+    "score the most, if he scored more than your pickup. That is hindsight too. A player "
+    "another team had on IR or its taxi squad that week is not shown on its roster, but he "
+    "is not free either: he counts as rostered when a later week lists him on a roster "
+    "with no claim or free-agent move putting him there.",
     "A week counts when its first game kicked off after the move went through. A week of "
     "the playoffs without a game, and the weeks after your team was out of the league, "
     "count for nothing on any measure.",
