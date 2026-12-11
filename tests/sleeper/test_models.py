@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 from pydantic import ValidationError
 
@@ -186,3 +188,18 @@ def test_a_pick_s_name_is_made_of_the_parts_there_are() -> None:
     assert name(first_name="Wade", last_name="Receiver") == "Wade Receiver"
     assert name(last_name="Receiver") == "Receiver"
     assert name() is None
+
+
+def test_a_draft_ended_with_its_last_pick_or_else_when_it_began() -> None:
+    began = datetime(2026, 8, 29, 2, 40, tzinfo=UTC)
+    last_pick = datetime(2026, 8, 31, 16, tzinfo=UTC)
+
+    def ended(**times: datetime | None) -> datetime | None:
+        # Sleeper gives a draft's times in milliseconds.
+        stamps = {name: when and int(when.timestamp() * 1000) for name, when in times.items()}
+        return Draft.model_validate({"draft_id": "1", **stamps}).ended
+
+    assert ended(start_time=began, last_picked=last_pick) == last_pick
+    assert ended(start_time=began) == began
+    assert ended(start_time=None, last_picked=None) is None
+    assert ended() is None

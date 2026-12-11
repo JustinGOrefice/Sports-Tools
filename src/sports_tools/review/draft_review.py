@@ -9,7 +9,8 @@ The command line calls this, and the web service can call the same function.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime
 
 from sports_tools.projections.models import POSITIONS, Dataset
 from sports_tools.review.draft import (
@@ -37,6 +38,7 @@ NO_DRAFT = "Sleeper lists no draft for this league."
 UNFINISHED = "This draft has not finished."
 AUCTION = "This was an auction draft. Prices are not reviewed yet."
 NO_PICKS = "You made no pick in this draft."
+NO_WEEKS_SINCE = "No week has finished since this draft, so there is nothing to grade it on."
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,9 @@ class DraftReview:
     carried_over: bool = False
     # Why the draft is not reviewed, when it is not.
     skipped: str | None = None
+    # The weeks the picks are graded on, when the draft ended after the season had begun
+    # and the weeks before it do not count. Empty when every finished week counts.
+    late_weeks: Sequence[int] = ()
 
 
 @dataclass(frozen=True)
@@ -81,6 +86,23 @@ class Results:
     # How many seasons a player drafted as a rookie that year has behind him now, which
     # is how Sleeper's player list tells that year's rookies from everyone else.
     rookie_years: int = 0
+
+
+def weeks_since(draft: Draft, results: Results) -> list[int]:
+    """The finished weeks that kicked off after the draft was over.
+
+    A draft held once the season is under way is graded on the weeks after it only: what
+    a player scored before he was picked says nothing about the pick. A week counts when
+    Sleeper gives the draft no time, or the schedule gives the week's games none.
+    """
+    ended = draft.ended
+    if ended is None:
+        return list(results.weeks)
+    first: dict[int, datetime] = {}
+    for game in results.dataset.schedule.games:
+        if game.season == results.season and game.kickoff is not None:
+            first[game.week] = min(first.get(game.week, game.kickoff), game.kickoff)
+    return [week for week in results.weeks if week not in first or first[week] > ended]
 
 
 def season_outcomes(
@@ -215,18 +237,24 @@ def review_team(
     if not drafts:
         return TeamDrafts(entry, skipped=NO_DRAFT)
     owner = (user.user_id, f"roster {roster.roster_id}")
-    scored = LeagueResults(
-        players, season_outcomes(results, league.scoring, players), results.rookie_years
-    )
     reviews = []
     for draft in drafts:
+        weeks = weeks_since(draft, results)
         if not draft.is_complete:
             reviews.append(DraftReview(draft, skipped=UNFINISHED))
         elif draft.is_auction:
             reviews.append(DraftReview(draft, skipped=AUCTION))
+        elif not weeks:
+            reviews.append(DraftReview(draft, skipped=NO_WEEKS_SINCE))
         else:
+            since = replace(results, weeks=weeks)
+            scored = LeagueResults(
+                players, season_outcomes(since, league.scoring, players), results.rookie_years
+            )
             picks = client.draft_picks(draft.draft_id)
-            reviews.append(review_draft(draft, picks, league, owner, scored))
+            review = review_draft(draft, picks, league, owner, scored)
+            late = weeks if len(weeks) < len(results.weeks) else ()
+            reviews.append(replace(review, late_weeks=tuple(late)))
     return TeamDrafts(entry, tuple(reviews))
 
 

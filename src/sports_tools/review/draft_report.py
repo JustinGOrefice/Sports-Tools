@@ -144,11 +144,24 @@ def hindsight_line(summary: DraftSummary) -> str | None:
     )
 
 
+def late_line(review: DraftReview) -> str | None:
+    """Which weeks count for a draft that ended after the season had begun."""
+    if not review.late_weeks:
+        return None
+    return (
+        "It ended after the season had begun, so its picks are graded on "
+        f"{weeks_label(review.late_weeks)} only."
+    )
+
+
 def summary_lines(review: DraftReview) -> list[str]:
     """A draft in a few sentences."""
     lines = [describe_draft(review)]
     if review.skipped is not None or review.summary is None:
         return [*lines, review.skipped or ""]
+    late = late_line(review)
+    if late:
+        lines.append(late)
     lines += [
         line
         for line in (

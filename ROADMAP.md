@@ -777,7 +777,8 @@ the second kind:
   added to the client.
 - A pick is graded on what the player has scored in the season's finished weeks under
   the league's own rules. The points are worked out from nflverse's statistics, because
-  Sleeper's matchups only hold the players a team had.
+  Sleeper's matchups only hold the players a team had. A draft that ended after the
+  season had begun is graded on the weeks that kicked off after its last pick only.
 - Each pick is set against its going rate: the average of the players of the same
   position picked nearest to it, up to three before and three after. That says what the
   league got for the position at that point in the draft. The owner's picks are added up

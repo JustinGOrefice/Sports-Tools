@@ -10,6 +10,7 @@ from sports_tools.review.draft_report import (
     describe_alternative,
     describe_draft,
     hindsight_line,
+    late_line,
     ordinal,
     pick_row,
     rate_line,
@@ -201,6 +202,21 @@ def test_a_draft_in_a_few_sentences() -> None:
     assert summary_lines(carried) == [*lines, CARRIED_OVER_NOTE]
     # With one rated pick there is no spread to give.
     assert len(summary_lines(DraftReview(draft(), (graded(),), summary(rated=1)))) == 3
+
+
+def test_a_draft_held_during_the_season_says_which_weeks_count() -> None:
+    late = DraftReview(draft(), (graded(),), summary(), late_weeks=(4, 5, 6))
+    last = DraftReview(draft(), (graded(),), summary(), late_weeks=(14,))
+
+    assert late_line(late) == (
+        "It ended after the season had begun, so its picks are graded on weeks 4 to 6 only."
+    )
+    assert late_line(last) == (
+        "It ended after the season had begun, so its picks are graded on week 14 only."
+    )
+    assert late_line(DraftReview(draft(), (graded(),), summary())) is None
+    # The line comes straight after the draft's description.
+    assert summary_lines(late)[:2] == ["A snake draft of 14 rounds and 12 teams.", late_line(late)]
 
 
 def test_a_draft_that_is_not_reviewed_says_why() -> None:

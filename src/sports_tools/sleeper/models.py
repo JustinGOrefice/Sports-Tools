@@ -6,6 +6,7 @@ parsing. Fields Sleeper sends as null, or leaves out, have defaults.
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Annotated
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
@@ -228,10 +229,19 @@ class Draft(SleeperModel):
     settings: Annotated[DraftSettings, BeforeValidator(_none_to_empty_dict)] = Field(
         default_factory=DraftSettings
     )
+    # When the draft began and when its last pick was made, in milliseconds since 1970.
+    start_time: int | None = None
+    last_picked: int | None = None
 
     @property
     def is_complete(self) -> bool:
         return self.status == DRAFT_COMPLETE
+
+    @property
+    def ended(self) -> datetime | None:
+        """When the last pick was made, or else when the draft began. None without either."""
+        moment = self.last_picked or self.start_time
+        return datetime.fromtimestamp(moment / 1000, UTC) if moment else None
 
     @property
     def is_auction(self) -> bool:

@@ -1,5 +1,6 @@
 """A league's draft, read from a stand-in for Sleeper and graded on made-up results."""
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -11,6 +12,7 @@ from sports_tools.review.draft_review import (
     AUCTION,
     NO_DRAFT,
     NO_PICKS,
+    NO_WEEKS_SINCE,
     UNFINISHED,
     DraftsReview,
     Results,
@@ -19,10 +21,12 @@ from sports_tools.review.draft_review import (
     drafter_of,
     review_drafts,
     season_outcomes,
+    weeks_since,
 )
 from sports_tools.review.season import NO_TEAM
 from sports_tools.sleeper.lineup import fetch_leagues, fetch_lineups
-from sports_tools.sleeper.models import DraftPick, League, Player, ScoringSettings
+from sports_tools.sleeper.models import Draft, DraftPick, League, Player, ScoringSettings
+from tests.backtest.builders import season_dataset
 from tests.fakes import LEAGUE_ID, RIVAL_ID, USER_ID, FakeSleeper, league_json
 from tests.review.builders import (
     DRAFT_ID,
@@ -179,6 +183,70 @@ def test_a_draft_that_has_not_finished_or_was_an_auction_is_not_graded(
     assert (unfinished.skipped, unfinished.picks, unfinished.summary) == (UNFINISHED, (), None)
     assert (auction.skipped, auction.picks, auction.summary) == (AUCTION, (), None)
     assert not [path for path in sleeper.requests if path.endswith("/picks")]
+
+
+def milliseconds(*when: int) -> int:
+    """A moment in UTC, as Sleeper gives a draft's times."""
+    return int(datetime(*when, tzinfo=UTC).timestamp() * 1000)  # type: ignore[misc]
+
+
+# Every week of the made-up season kicks off on a Sunday at 18:00 UTC, the first on 13
+# September. So this is after week 3 has kicked off and before week 4 has.
+AFTER_WEEK_3 = milliseconds(2026, 9, 28, 12)
+
+
+def test_a_draft_held_before_the_season_is_graded_on_every_finished_week(
+    sleeper: FakeSleeper,
+) -> None:
+    sleeper.routes[DRAFTS] = [draft_json(last_picked=milliseconds(2026, 9, 1, 12))]
+
+    draft = review(sleeper).teams[0].drafts[0]
+
+    assert draft.late_weeks == ()
+    assert draft.picks[0].pick.outcome == Outcome("103", "Wade Receiver", "WR", 245.0, 14)
+
+
+def test_a_draft_held_during_the_season_is_graded_on_the_weeks_after_it(
+    sleeper: FakeSleeper,
+) -> None:
+    sleeper.routes[DRAFTS] = [draft_json(last_picked=AFTER_WEEK_3)]
+
+    draft = review(sleeper).teams[0].drafts[0]
+
+    assert draft.late_weeks == tuple(range(4, 15))
+    # What he scored in weeks 1 to 3 was before he was picked.
+    assert draft.picks[0].pick.outcome == Outcome("103", "Wade Receiver", "WR", 195.8, 11)
+
+
+def test_a_draft_no_week_has_finished_since_is_not_graded(sleeper: FakeSleeper) -> None:
+    sleeper.routes[DRAFTS] = [draft_json(start_time=milliseconds(2026, 12, 20, 12))]
+
+    draft = review(sleeper).teams[0].drafts[0]
+
+    assert (draft.skipped, draft.picks, draft.summary) == (NO_WEEKS_SINCE, (), None)
+    assert PICKS not in sleeper.requests
+
+
+def test_the_weeks_since_a_draft() -> None:
+    results = Results(waiver_dataset(), 2026, list(range(1, 15)))
+
+    def since(**times: int) -> list[int]:
+        return weeks_since(Draft.model_validate(draft_json(**times)), results)
+
+    assert since(last_picked=AFTER_WEEK_3) == list(range(4, 15))
+    # The moment a week kicks off, it is no longer after the draft.
+    assert since(last_picked=milliseconds(2026, 9, 13, 18)) == list(range(2, 15))
+    assert since(last_picked=milliseconds(2026, 9, 13, 17)) == list(range(1, 15))
+    # Without a last pick, the draft's start stands in. Without either, every week counts.
+    assert since(start_time=AFTER_WEEK_3) == list(range(4, 15))
+    assert since() == list(range(1, 15))
+
+
+def test_a_week_without_kickoff_times_counts() -> None:
+    results = Results(season_dataset((2026,)), 2026, [1, 2, 3])
+    draft = Draft.model_validate(draft_json(last_picked=milliseconds(2026, 12, 20, 12)))
+
+    assert weeks_since(draft, results) == [1, 2, 3]
 
 
 def test_every_finished_draft_of_a_league_is_reviewed(sleeper: FakeSleeper) -> None:

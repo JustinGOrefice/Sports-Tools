@@ -340,6 +340,8 @@ Synthetic League (2026): Synthetic Squad
 - **Which drafts.** Every finished snake or linear draft Sleeper lists for the league.
   An auction is named and not graded. A keeper is shown and not graded, because he was
   not picked from the board. Team defences and individual defenders are not graded.
+- **Which weeks.** Every finished week of the season. A draft that ended after the
+  season had begun is graded on the weeks that kicked off after it only, and says so.
 - **Keeper and dynasty leagues.** A pick there can be worth more than this season, which
   is all that is counted. Where rosters carry over, the players already on them were
   not there to pick and Sleeper does not say who they were, so only the players picked
