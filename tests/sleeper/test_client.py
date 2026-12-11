@@ -86,6 +86,116 @@ def test_matchups(sleeper: FakeSleeper) -> None:
     assert mine.matchup_id == rival.matchup_id
 
 
+def test_transactions(sleeper: FakeSleeper) -> None:
+    # The two examples of Sleeper's documentation, with made-up ids.
+    sleeper.routes[f"/league/{LEAGUE_ID}/transactions/1"] = [
+        {
+            "type": "trade",
+            "transaction_id": "600000000000000001",
+            "status_updated": 1789000000000,
+            "status": "complete",
+            "settings": None,
+            "roster_ids": [2, 1],
+            "metadata": None,
+            "leg": 1,
+            "drops": None,
+            "draft_picks": [
+                {
+                    "season": "2027",
+                    "round": 5,
+                    "roster_id": 1,
+                    "previous_owner_id": 1,
+                    "owner_id": 2,
+                }
+            ],
+            "creator": USER_ID,
+            "created": 1788999990000,
+            "consenter_ids": [2, 1],
+            "adds": None,
+            "waiver_budget": [{"sender": 2, "receiver": 1, "amount": 55}],
+        },
+        {
+            "type": "free_agent",
+            "transaction_id": "600000000000000002",
+            "status": "complete",
+            "settings": {"waiver_bid": 44},
+            "roster_ids": [1],
+            "leg": 1,
+            "drops": {"102": 1},
+            "adds": {"110": 1},
+            "draft_picks": [],
+            "waiver_budget": [],
+        },
+    ]
+
+    trade, move = sleeper.client().transactions(LEAGUE_ID, 1)
+
+    assert trade.is_completed_trade
+    assert (trade.adds, trade.drops, trade.roster_ids) == ({}, {}, [2, 1])
+    (pick,) = trade.draft_picks
+    assert (pick.season, pick.round, pick.roster_id, pick.previous_owner_id, pick.owner_id) == (
+        "2027",
+        5,
+        1,
+        1,
+        2,
+    )
+    (budget,) = trade.waiver_budget
+    assert (budget.sender, budget.receiver, budget.amount) == (2, 1, 55)
+    assert trade.made is not None
+    assert trade.made.timestamp() == 1789000000
+    assert not move.is_completed_trade
+    assert move.is_completed_move
+    assert not move.is_failed_claim
+    assert (move.adds, move.drops) == ({"110": 1}, {"102": 1})
+    assert move.bid == 44
+    assert move.notes is None
+    assert move.made is None
+    assert not trade.is_completed_move
+    assert trade.bid is None
+
+
+def test_a_failed_waiver_claim(sleeper: FakeSleeper) -> None:
+    sleeper.routes[f"/league/{LEAGUE_ID}/transactions/4"] = [
+        {
+            "type": "waiver",
+            "transaction_id": "1",
+            "status": "failed",
+            "settings": {"waiver_bid": True, "seq": 2},
+            "metadata": {"notes": "Another team bid more."},
+            "adds": {"110": 1},
+        },
+        {"type": "waiver", "transaction_id": "2", "status": "failed", "metadata": {"notes": ""}},
+    ]
+
+    claim, bare = sleeper.client().transactions(LEAGUE_ID, 4)
+
+    assert claim.is_failed_claim
+    assert not claim.is_completed_move
+    # A bid is a number, so a flag in its place is no bid.
+    assert claim.bid is None
+    assert claim.notes == "Another team bid more."
+    assert bare.notes is None
+
+
+def test_a_trade_is_dated_by_its_proposal_without_a_status_change(sleeper: FakeSleeper) -> None:
+    sleeper.routes[f"/league/{LEAGUE_ID}/transactions/2"] = [
+        {"type": "trade", "transaction_id": "1", "status": "failed", "created": 1789000000000}
+    ]
+
+    (trade,) = sleeper.client().transactions(LEAGUE_ID, 2)
+
+    assert not trade.is_completed_trade
+    assert trade.made is not None
+    assert trade.made.timestamp() == 1789000000
+
+
+def test_a_week_without_transactions(sleeper: FakeSleeper) -> None:
+    sleeper.routes[f"/league/{LEAGUE_ID}/transactions/3"] = None
+
+    assert sleeper.client().transactions(LEAGUE_ID, 3) == []
+
+
 def test_drafts(sleeper: FakeSleeper) -> None:
     sleeper.routes[f"/league/{LEAGUE_ID}/drafts"] = [
         {

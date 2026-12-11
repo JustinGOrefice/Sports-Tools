@@ -9,10 +9,12 @@ import sys
 from collections.abc import Sequence
 
 from sports_tools.projections.sources import DEFAULT_SOURCE, SOURCES
-from sports_tools.review import draft_report
+from sports_tools.review import draft_report, trade_report, waiver_report
 from sports_tools.review.draft_review import Results, review_drafts
 from sports_tools.review.report import render_text
 from sports_tools.review.season import Past, review_season
+from sports_tools.review.trade_review import review_trades
+from sports_tools.review.waiver_review import review_waivers
 from sports_tools.sleeper import SleeperClient
 from sports_tools.sleeper.lineup import LeagueLineup
 from sports_tools.sleeper.models import User
@@ -20,6 +22,8 @@ from sports_tools.sleeper.models import User
 # What there is to review.
 LINEUPS = "lineups"
 DRAFT = "draft"
+TRADES = "trades"
+WAIVERS = "waivers"
 
 
 def add_review_command(
@@ -29,16 +33,18 @@ def add_review_command(
     review = commands.add_parser(
         "review",
         parents=list(parents),
-        help="look back at your own decisions: the lineups you set, or the picks you drafted",
+        help="look back at your own decisions: the lineups you set, the picks you drafted, "
+        "the trades you made or the players you picked up and dropped",
     )
     review.add_argument(
         "kind",
         nargs="?",
-        choices=(LINEUPS, DRAFT),
+        choices=(LINEUPS, DRAFT, TRADES, WAIVERS),
         default=LINEUPS,
         help=f"what to review: {LINEUPS}, the lineup you set each week against the best there "
         f"was and the tool's own, or {DRAFT}, each pick your team made against the going rate and "
-        "what was still on the board (default: %(default)s)",
+        f"what was still on the board, {TRADES}, what each side of your trades got afterwards, or "
+        f"{WAIVERS}, what the players you picked up and dropped did next (default: %(default)s)",
     )
     review.add_argument(
         "--week",
@@ -61,6 +67,14 @@ def _nothing_finished(season: int) -> int:
     return 1
 
 
+def _lineups_only(args: argparse.Namespace, why: str) -> bool:
+    """Whether options that belong to the review of the lineups were passed, said if so."""
+    if args.week is None and args.source is None:
+        return False
+    print(f"error: --week and --source belong to `review {LINEUPS}`. {why}", file=sys.stderr)
+    return True
+
+
 def run_draft_review(
     args: argparse.Namespace,
     client: SleeperClient,
@@ -69,12 +83,8 @@ def run_draft_review(
     past: Past,
 ) -> int:
     """Print the review of the picks made in each league's drafts."""
-    if args.week is not None or args.source is not None:
-        print(
-            f"error: --week and --source belong to `review {LINEUPS}`. A draft is graded on "
-            "every finished week, and the tool made no pick of its own.",
-            file=sys.stderr,
-        )
+    why = "A draft is graded on every finished week, and the tool made no pick of its own."
+    if _lineups_only(args, why):
         return 2
     if not past.finished:
         return _nothing_finished(past.season)
@@ -82,6 +92,42 @@ def run_draft_review(
     rookie_years = max(int(client.state().season) - past.season, 0)
     results = Results(past.dataset, past.season, past.finished, rookie_years)
     print(draft_report.render_text(review_drafts(client, user, lineups, results)))
+    return 0
+
+
+def run_trade_review(
+    args: argparse.Namespace,
+    client: SleeperClient,
+    user: User,
+    lineups: Sequence[LeagueLineup],
+    past: Past,
+) -> int:
+    """Print the review of the trades the owner's team made in each league."""
+    why = "A trade is graded on every finished week after it, and the tool made no trade."
+    if _lineups_only(args, why):
+        return 2
+    if not past.finished:
+        return _nothing_finished(past.season)
+    results = Results(past.dataset, past.season, past.finished)
+    print(trade_report.render_text(review_trades(client, user, lineups, results)))
+    return 0
+
+
+def run_waiver_review(
+    args: argparse.Namespace,
+    client: SleeperClient,
+    user: User,
+    lineups: Sequence[LeagueLineup],
+    past: Past,
+) -> int:
+    """Print the review of the players the owner's team picked up and dropped."""
+    why = "A move is graded on every finished week after it."
+    if _lineups_only(args, why):
+        return 2
+    if not past.finished:
+        return _nothing_finished(past.season)
+    results = Results(past.dataset, past.season, past.finished)
+    print(waiver_report.render_text(review_waivers(client, user, lineups, results)))
     return 0
 
 
@@ -95,6 +141,10 @@ def run_review(
     """Print the review asked for. 1 when no week can be reviewed."""
     if args.kind == DRAFT:
         return run_draft_review(args, client, user, lineups, past)
+    if args.kind == TRADES:
+        return run_trade_review(args, client, user, lineups, past)
+    if args.kind == WAIVERS:
+        return run_waiver_review(args, client, user, lineups, past)
     report = review_season(client, user, lineups, past)
     if not report.weeks:
         if args.week is None:

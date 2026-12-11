@@ -808,8 +808,8 @@ Left out of the review of the draft:
 - Auction drafts, which are named and not graded.
 - What a pick is worth beyond this season, in a keeper or dynasty league. That needs the
   player values of [#1](https://github.com/JustinGOrefice/Sports-Tools/issues/1).
-- What a pick was traded for. The review of trades, the third kind in the issue, is to
-  set the players and picks that changed hands against each other.
+- What a pick was traded for. The review of trades, below, sets the players and picks
+  that changed hands against each other.
 - Who was managing a team. A pick counts for the team it was made for, whoever entered
   it, so the picks of a manager the owner took over from count as the owner's.
 - Team defences and individual defenders, which the statistics do not follow.
@@ -818,7 +818,103 @@ Left out of the review of the draft:
 It was run against the owner's leagues on 2026-12-11: two snake drafts and a dynasty
 league's rookie draft. No result of that run is recorded here either.
 
-Still to do: trades and waiver moves, the other two kinds in the issue.
+Built on 2026-12-11 in the same package, with `sports-tools review trades` to show it,
+for the third kind:
+
+- Sleeper's documentation was read first. Its transactions call answers for one week of
+  a league with every trade, waiver claim and free-agent move: the type and status of
+  each, the rosters in it, the players added and dropped with the roster each went to or
+  left, the picks that changed hands with the roster each began with and the one that
+  gave it up, and any waiver budget sent. The call was added to the client, and the
+  review reads it for every week from the first to the last finished one, keeping only
+  the completed trades the owner's roster was in.
+- Each trade is graded two ways, and both are results. What each side got in its lineup
+  is a player's points in the lineup of the team that got him, in the weeks after the
+  trade, from Sleeper's matchups: points on the bench, or after he was traded on or
+  dropped, gave that team nothing. What the players scored since, wherever they played,
+  comes from nflverse's statistics under the league's rules, and is hindsight: what a
+  team would have had if a player had stayed. A player released to make room counts
+  among what that team gave up there.
+- A week counts when its first game kicked off after the trade went through, which is
+  the rule the draft review uses for a draft held in season, and the two now share it.
+  A week of the playoffs without a game, and the weeks after a team was eliminated, count
+  for nobody, by the same reading of Sleeper's matchups as the review of the lineups.
+- A pick of this season's draft is followed to the player taken with it, through the
+  draft board's columns as the draft review reads them, and he counts from the later of
+  the trade and the draft. Any other pick is listed and not valued, because that needs
+  the player values of [#1](https://github.com/JustinGOrefice/Sports-Tools/issues/1).
+  Waiver budget that changed hands is listed too.
+- A league's trades are added up by the lineup measure, with how many the owner came out
+  ahead in, behind in and level in.
+
+Left out of the review of the trades:
+
+- The decision as it stood on the day. Both measures are results, and the tool gave no
+  advice on the trade, so it has nothing of its own to compare. The trade analyzer in
+  "Other features worth building" would supply one.
+- A value for a pick that has not been used, and for a player beyond this season in a
+  keeper or dynasty league.
+- Team defences and individual defenders, which have no statistics here and so count
+  only in the lineup.
+- A page in the web app.
+
+It has not been run against the owner's leagues yet.
+
+Built on 2026-12-11 in the same package, with `sports-tools review waivers` to show it,
+for the fourth kind:
+
+- The same transactions call supplies the waiver claims and free-agent moves, complete and
+  failed, with the players added and dropped, the bid in a league with a waiver budget,
+  and Sleeper's note on a claim that did not go through. The reviews of the trades and
+  the moves read the league's transactions through one shared function.
+- A pickup is graded three ways, all results. His points in the owner's lineup in the
+  weeks after the move, from Sleeper's matchups, by the same crediting as the trades. What
+  he scored since wherever he played, from nflverse under the league's rules, beside what
+  the player dropped for him scored. And who else was there: the free agents of his
+  position that week who went on to score more, with the best of them named. Who was free
+  is everyone not on a roster in that week's matchups, which show the rosters once the
+  week's moves were made, so the players the move dropped count as free and the ones it
+  added do not.
+- A claim that failed is listed with its bid, the completed claim of the same week that
+  took the player and its bid, Sleeper's note, and what the player scored since: what
+  was missed. Its would-be drop is listed too.
+- A league's moves are added up: the moves that went through, the players picked up and
+  dropped, the budget spent, the failed claims, the lineup points from the pickups, what
+  the pickups and the drops scored since, and how many pickups no free agent of the same
+  position went on to outscore.
+- Reading the matchups for the trades showed that a week Sleeper has no side for a team
+  in was being read as the team's elimination. Only a side with no players marks that
+  now, as the review of the lineups has always read it.
+
+Left out of the review of the waiver moves:
+
+- The tool's own call for a past week. The `waivers` command needs the projections over
+  the weeks ahead, the roster as it stood and the injury reports of the time, and the
+  backtest's replay does not keep those. So there is nothing of the tool's own to compare
+  yet; the backtest's walk-forward projections could supply it later, as the issue notes.
+- The reserve and taxi lists of past weeks, as for the lineups: a player on a roster that
+  week counts as taken, wherever he sat.
+- A page in the web app.
+
+The owner ran the reviews of the trades and the moves against his leagues of 2025 and 2026
+on 2026-12-11. The trade's sums held. The moves showed three things, fixed the same day:
+a claim that failed because the owner's other claim for the same player went through was
+told that its "winning bid" was the owner's own, and a claim that failed for roster size
+was told it was outbid by a lower bid, so a failed claim now says whose claim took the
+player and for how much; and in a league that cuts a team each week, the weeks after the
+owner's team was out still counted on the "since" measures and were named as graded, so
+once Sleeper shows a team without players nothing later counts on any measure, for the
+trades too, and the review says from which week. A second run showed a pickup with no week
+on the roster in a week the team still had players: he had gone straight onto IR, and
+Sleeper's list of a week's roster leaves out the reserve and taxi lists, as the review of
+the lineups had found. The reports and the README now say that a week on IR counts as a
+week off the roster. The same gap would have made another team's IR and taxi players free
+agents of the week, so a player a later week lists on a roster, with no claim or free-agent
+move putting him there, now counts as rostered in the weeks between. No result of those runs is recorded here.
+
+With this, each of the four kinds in
+[#33](https://github.com/JustinGOrefice/Sports-Tools/issues/33) is built, and the last
+item there, draft day against today, waits on the player values of #1.
 
 A further feature, asked for by the owner on 2026-12-11 and not built:
 

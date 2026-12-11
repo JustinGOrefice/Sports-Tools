@@ -99,14 +99,22 @@ def weeks_since(draft: Draft, results: Results) -> list[int]:
     a player scored before he was picked says nothing about the pick. A week counts when
     Sleeper gives the draft no time, or the schedule gives the week's games none.
     """
-    ended = draft.ended
-    if ended is None:
+    return weeks_after(draft.ended, results)
+
+
+def weeks_after(moment: datetime | None, results: Results) -> list[int]:
+    """The finished weeks whose first game kicked off after `moment`.
+
+    Every finished week when `moment` is None. A week whose games the schedule gives no
+    time counts.
+    """
+    if moment is None:
         return list(results.weeks)
     first: dict[int, datetime] = {}
     for game in results.dataset.schedule.games:
         if game.season == results.season and game.kickoff is not None:
             first[game.week] = min(first.get(game.week, game.kickoff), game.kickoff)
-    return [week for week in results.weeks if week not in first or first[week] > ended]
+    return [week for week in results.weeks if week not in first or first[week] > moment]
 
 
 def season_outcomes(

@@ -9,7 +9,7 @@ import pytest
 from sports_tools.cli import main
 from sports_tools.config import Settings
 from sports_tools.projections.models import Dataset, Schedule
-from sports_tools.review import draft_report
+from sports_tools.review import draft_report, trade_report, waiver_report
 from sports_tools.review.report import NOTES
 from tests.fakes import LEAGUE_ID, USER_ID, FakeSleeper, league_json, standard_dataset
 from tests.review.builders import (
@@ -20,6 +20,8 @@ from tests.review.builders import (
     review_sleeper,
     traded_picks_json,
 )
+from tests.review.trade_builders import trade_sleeper, transactions_path
+from tests.review.waiver_builders import waiver_moves_dataset, waiver_moves_sleeper
 from tests.waivers.builders import waiver_dataset
 
 FOOTER = "\n".join(
@@ -190,6 +192,16 @@ def test_review_is_listed_with_the_other_commands(capsys: pytest.CaptureFixture[
         main(["--help"])
 
     assert "review" in capsys.readouterr().out
+
+
+def test_review_names_each_kind_in_its_help(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["review", "--help"])
+
+    out = capsys.readouterr().out
+    for kind in ("LINEUPS", "DRAFT", "TRADES", "WAIVERS"):
+        assert f"{{{kind}}}" not in out
+        assert f"{kind.lower()}," in out
 
 
 DRAFT_FOOTER = "\n".join(
@@ -405,7 +417,247 @@ def test_review_lineups_is_what_review_alone_does(
 
 def test_review_takes_no_other_kind(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
-        main(["review", "trades"])
+        main(["review", "keepers"])
 
     assert exc.value.code == 2
-    assert "invalid choice: 'trades'" in capsys.readouterr().err
+    assert "invalid choice: 'keepers'" in capsys.readouterr().err
+
+
+TRADE_FOOTER = "\n".join(
+    (
+        *trade_report.NOTES,
+        "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess.",
+    )
+)
+
+
+@pytest.fixture
+def trades(settings: Settings) -> Callable[..., int]:
+    def run(*options: str, dataset: Dataset | None = None) -> int:
+        return main(
+            ["review", "trades", *options],
+            settings=settings,
+            client=trade_sleeper().client(),
+            dataset=dataset or waiver_dataset(),
+        )
+
+    return run
+
+
+def test_review_trades_grades_each_trade_on_what_followed(
+    trades: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert trades("--league", "synthetic") == 0
+
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out == (
+        "Review of your teams' trades in 2026\n"
+        "Graded on weeks 1 to 14.\n"
+        "\n"
+        "Synthetic League (2026): Synthetic Squad\n"
+        "  Your team made 2 trades. The players you got scored 54.00 points in your lineup, "
+        "and the players you gave up 44.00 in the lineups of the teams that got them: +10.00 "
+        "to you. By that measure you came out ahead in 1 and behind in 1.\n"
+        "\n"
+        "  Week 1 trade with Rival Manager, graded on weeks 1 to 14.\n"
+        "    You got 24.00 points in your lineup from it, and Rival Manager got 28.00 in "
+        "theirs from the players you gave up: -4.00 against you.\n"
+        "    Since the trade, wherever they played, the players you got scored 266.00 and the "
+        "ones you gave up 28.00.\n"
+        f"{trade_report.HEADER}\n"
+        "    You got\n"
+        "      Wire Wonder (WR)                            24.00        2 of 14           266.00\n"
+        "    You gave up\n"
+        "      Last Man (WR)                               28.00       14 of 14            28.00\n"
+        "    Wire Wonder was taken with Rival Manager's 2026 round 3 pick, and Last Man with "
+        "your 2026 round 5 pick.\n"
+        "\n"
+        "  Week 10 trade with Rival Manager, graded on weeks 11 to 14.\n"
+        "    You got 30.00 points in your lineup from it, and Rival Manager got 16.00 in "
+        "theirs from the players you gave up: +14.00 to you.\n"
+        "    Since the trade, wherever they played, the players you got scored 42.00 and the "
+        "ones you gave up or released 40.00.\n"
+        f"{trade_report.HEADER}\n"
+        "    You got\n"
+        "      Flex Option (WR)                            30.00         3 of 4            42.00\n"
+        "    You gave up\n"
+        "      Tad Ender (TE)                              16.00         2 of 4            40.00\n"
+        "    To make room you released Hurt Runner (RB), who scored 0.00 since.\n"
+        "    You also got Rival Manager's 2027 round 2 pick, not valued here.\n"
+        "    You sent $10 of waiver budget to Rival Manager.\n"
+        "\n"
+        f"{TRADE_FOOTER}\n"
+    )
+
+
+def test_review_trades_says_when_a_team_made_none(
+    settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sleeper = trade_sleeper()
+    for week in range(1, 15):
+        sleeper.routes[transactions_path(week)] = []
+
+    code = main(
+        ["review", "trades"], settings=settings, client=sleeper.client(), dataset=waiver_dataset()
+    )
+
+    assert code == 0
+    assert capsys.readouterr().out == (
+        "Review of your teams' trades in 2026\n"
+        "Graded on weeks 1 to 14.\n"
+        "\n"
+        "Synthetic League (2026): Synthetic Squad\n"
+        "  Sleeper lists no trade of your team's in the weeks read.\n"
+        "\n"
+        "Commissioner Only (2026)\n"
+        "  You have no team in this league.\n"
+        "\n"
+        f"{TRADE_FOOTER}\n"
+    )
+
+
+def test_review_trades_takes_neither_a_week_nor_a_source(
+    trades: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    message = (
+        "error: --week and --source belong to `review lineups`. A trade is graded on every "
+        "finished week after it, and the tool made no trade.\n"
+    )
+
+    assert trades("--week", "5") == 2
+    assert capsys.readouterr().err == message
+    assert trades("--source", "model") == 2
+    assert capsys.readouterr().err == message
+
+
+def test_review_trades_needs_a_finished_week(
+    trades: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    standard = standard_dataset()
+    unplayed = Schedule(game for game in standard.schedule.games if not game.played)
+
+    code = trades(dataset=Dataset(standard.logs, standard.positions, unplayed))
+
+    assert code == 1
+    assert capsys.readouterr().err == (
+        "error: no week of 2026 is finished yet, so there is nothing to review.\n"
+    )
+
+
+WAIVER_FOOTER = "\n".join(
+    (
+        *waiver_report.NOTES,
+        "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess.",
+    )
+)
+
+
+@pytest.fixture
+def waivers(settings: Settings) -> Callable[..., int]:
+    def run(*options: str, dataset: Dataset | None = None) -> int:
+        return main(
+            ["review", "waivers", *options],
+            settings=settings,
+            client=waiver_moves_sleeper().client(),
+            dataset=dataset or waiver_moves_dataset(),
+        )
+
+    return run
+
+
+def test_review_waivers_grades_each_move_on_what_followed(
+    waivers: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert waivers("--league", "synthetic") == 0
+
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out == (
+        "Review of your teams' waiver claims and free-agent moves in 2026\n"
+        "Graded on weeks 1 to 14.\n"
+        "\n"
+        "Synthetic League (2026): Synthetic Squad\n"
+        "  Your team made 2 moves that went through, picking up 2 players and dropping 1, for "
+        "$15 of waiver budget. 1 claim failed.\n"
+        "  The players you picked up scored 86.00 points in your lineup. Since the moves, "
+        "wherever they played, the players you picked up scored 123.00 and the players you "
+        "dropped 0.00: +123.00 to you.\n"
+        "  With the results in hand, 1 of your 2 graded pickups was the best free agent at his "
+        "position, and a free agent of the same position outscored the other 1.\n"
+        "\n"
+        "  Week 3 waiver claim for $15, graded on weeks 3 to 14.\n"
+        f"{waiver_report.HEADER}\n"
+        "      Deep Reserve (TE)                           14.00        4 of 12           42.00"
+        "  nobody scored more\n"
+        "    You dropped Hurt Runner (RB), who scored 0.00 since.\n"
+        "\n"
+        "  Week 6 free-agent move, graded on weeks 6 to 14.\n"
+        f"{waiver_report.HEADER}\n"
+        "      Spare Back (RB)                             72.00         8 of 9           81.00"
+        "  Hot Hand 126.00\n"
+        "\n"
+        "  Week 9 waiver claim for $30 that failed. Rival Manager's claim for $35 took him. "
+        "Sleeper says: Another team bid more.\n"
+        "    Sore Catcher (WR) scored 144.00 since.\n"
+        "    You would have dropped Flex Option (WR), who scored 63.00 since.\n"
+        "\n"
+        f"{WAIVER_FOOTER}\n"
+    )
+
+
+def test_review_waivers_says_when_a_team_made_none(
+    settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sleeper = waiver_moves_sleeper()
+    for week in range(1, 15):
+        sleeper.routes[transactions_path(week)] = []
+
+    code = main(
+        ["review", "waivers"],
+        settings=settings,
+        client=sleeper.client(),
+        dataset=waiver_moves_dataset(),
+    )
+
+    assert code == 0
+    assert capsys.readouterr().out == (
+        "Review of your teams' waiver claims and free-agent moves in 2026\n"
+        "Graded on weeks 1 to 14.\n"
+        "\n"
+        "Synthetic League (2026): Synthetic Squad\n"
+        "  Sleeper lists no waiver claim or free-agent move of your team's in the weeks read.\n"
+        "\n"
+        "Commissioner Only (2026)\n"
+        "  You have no team in this league.\n"
+        "\n"
+        f"{WAIVER_FOOTER}\n"
+    )
+
+
+def test_review_waivers_takes_neither_a_week_nor_a_source(
+    waivers: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    message = (
+        "error: --week and --source belong to `review lineups`. A move is graded on every "
+        "finished week after it.\n"
+    )
+
+    assert waivers("--week", "5") == 2
+    assert capsys.readouterr().err == message
+    assert waivers("--source", "model") == 2
+    assert capsys.readouterr().err == message
+
+
+def test_review_waivers_needs_a_finished_week(
+    waivers: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    standard = standard_dataset()
+    unplayed = Schedule(game for game in standard.schedule.games if not game.played)
+
+    code = waivers(dataset=Dataset(standard.logs, standard.positions, unplayed))
+
+    assert code == 1
+    assert capsys.readouterr().err == (
+        "error: no week of 2026 is finished yet, so there is nothing to review.\n"
+    )
