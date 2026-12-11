@@ -1,4 +1,5 @@
-"""One week's work for a set of leagues: the outlooks, the start/sit calls and the waiver targets.
+"""One week's work for a set of leagues: the outlooks, the start/sit calls, the waiver targets
+and the alerts on the lineups as they are set.
 
 The command line and the web service both call these, so each shows the same answers.
 """
@@ -8,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from sports_tools.lineup.advice import advise
+from sports_tools.lineup.alerts import AlertReport, GameWeek, team_alerts
 from sports_tools.lineup.report import Report, TeamAdvice, notes_for
 from sports_tools.projections.outlook import PlayerOutlook, Projector
 from sports_tools.sleeper import SleeperClient
@@ -120,3 +122,25 @@ def start_sit(context: Week, lineups: Sequence[LeagueLineup]) -> Report:
     ]
     notes = notes_for(context.projector.source)
     return Report(context.season, context.week, context.now, teams, notes=notes)
+
+
+def lineup_alerts(
+    client: SleeperClient, user: User, context: GameWeek, lineups: Sequence[LeagueLineup]
+) -> AlertReport:
+    """What needs fixing in each lineup as it is set now. It needs no projections."""
+    teams = []
+    for entry in lineups:
+        matchup = None
+        if entry.lineup is not None:
+            roster = find_roster(client.rosters(entry.league.league_id), user.user_id)
+            mine = roster.roster_id if roster else None
+            matchup = next(
+                (
+                    side
+                    for side in client.matchups(entry.league.league_id, context.week)
+                    if side.roster_id == mine
+                ),
+                None,
+            )
+        teams.append(team_alerts(entry, matchup, context))
+    return AlertReport(context, teams, client.players_as_of)

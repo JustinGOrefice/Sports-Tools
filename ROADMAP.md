@@ -1015,6 +1015,24 @@ These are tracked together in
 rough order of value for the effort:
 
 1. **Lineup alerts.** A starter ruled out before kickoff, a player on bye or an empty slot.
+   Built on 2026-12-11 in `src/sports_tools/lineup/alerts.py`, with `sports-tools alerts`
+   to show it:
+   - Each lineup is checked as it is set now, without projections: an empty slot, a
+     starter on a bye or without an NFL team, a starter the lineup engine counts as ruled
+     out, and a questionable starter as a warning. A starter whose game has kicked off is
+     locked and is not checked, and neither is anything once the week's last game has
+     kicked off.
+   - Each alert names the bench players who could take the slot. Which to start is left
+     to `start-sit`.
+   - A best-ball league is skipped, and so is a team Sleeper lists no game for in the
+     league's playoffs, by the reading of the matchups the performance review uses.
+   - The injury statuses are as old as Sleeper's player list, which Sleeper asks to be
+     fetched at most once a day. The client now says when it fetched the list, and the
+     report shows it.
+
+   Left out so far: a notification sent to a phone, a run on a timer, a place in the web
+   app, and an injury report fresher than Sleeper's daily list, which needs a documented
+   source of its own. It has not been run against the owner's leagues.
 2. **Matchup win probability and playoff odds.** Simulating the week and the rest of the season
    also shows when to prefer a safe player over a volatile one.
 3. **Prop lines as projection input.** Player prop markets are a strong signal for the

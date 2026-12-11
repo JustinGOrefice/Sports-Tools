@@ -21,6 +21,9 @@ class Cache(Protocol):
     def get(self, key: str, max_age: float) -> object | None:
         """The value stored under `key`, or None if there is none newer than `max_age`."""
 
+    def entry(self, key: str, max_age: float) -> tuple[float, object] | None:
+        """When the value under `key` was stored, by the cache's clock, and the value."""
+
     def set(self, key: str, value: object) -> None:
         """Store a JSON-serializable value under `key`."""
 
@@ -33,11 +36,14 @@ class MemoryCache:
         self._entries: dict[str, tuple[float, object]] = {}
 
     def get(self, key: str, max_age: float) -> object | None:
-        entry = self._entries.get(key)
-        if entry is None:
+        found = self.entry(key, max_age)
+        return None if found is None else found[1]
+
+    def entry(self, key: str, max_age: float) -> tuple[float, object] | None:
+        found = self._entries.get(key)
+        if found is None:
             return None
-        stored_at, value = entry
-        return value if self._clock() - stored_at < max_age else None
+        return found if self._clock() - found[0] < max_age else None
 
     def set(self, key: str, value: object) -> None:
         self._entries[key] = (self._clock(), value)
@@ -55,6 +61,10 @@ class FileCache:
         self._clock = clock
 
     def get(self, key: str, max_age: float) -> object | None:
+        found = self.entry(key, max_age)
+        return None if found is None else found[1]
+
+    def entry(self, key: str, max_age: float) -> tuple[float, object] | None:
         try:
             entry = json.loads(self._path(key).read_text(encoding="utf-8"))
         except OSError, ValueError:
@@ -65,7 +75,8 @@ class FileCache:
         if not isinstance(stored_at, int | float) or self._clock() - stored_at >= max_age:
             return None
         value: object = entry.get("value")
-        return value
+        # A value stored as null is a miss, as `get` has always treated it.
+        return None if value is None else (float(stored_at), value)
 
     def set(self, key: str, value: object) -> None:
         entry = {"key": key, "stored_at": self._clock(), "value": value}

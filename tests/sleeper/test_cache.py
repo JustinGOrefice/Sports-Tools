@@ -117,3 +117,14 @@ def test_file_cache_removes_its_temporary_file_when_the_rename_fails(
 
     assert [path.suffix for path in tmp_path.iterdir()] == [".json"]
     assert cache.get("/state/nfl", max_age=60) == {"week": 14}
+
+
+def test_an_entry_carries_when_it_was_stored(cache: Cache, clock: FakeClock) -> None:
+    cache.set("/players/nfl", {"101": {}})
+    stored = clock.now
+
+    clock.now += 30
+    assert cache.entry("/players/nfl", max_age=60) == (stored, {"101": {}})
+    clock.now += 30
+    assert cache.entry("/players/nfl", max_age=60) is None
+    assert cache.entry("/state/nfl", max_age=60) is None
