@@ -667,7 +667,11 @@ changes the default. A bet imported twice is added once. Git ignores only `bets.
   without a lookup or a key, and takes the game's start in `--kickoff`. `--market` is `h2h`
   for a moneyline, `spreads`, `totals`, or any other name, such as `parlay`. A spread or
   a total on a looked-up game needs its line in `--point`. Odds are American, and
-  `--bonus-bet` marks a stake that was a bonus bet.
+  `--bonus-bet` marks a stake that was a bonus bet. The lookup is for the NFL unless
+  `--sport` names another sport by its key at The Odds API, as in `--sport basketball_nba`.
+  For a player prop, put the player's name in `--pick`, as in
+  `--market player_points --pick "First Last over" --point 29.5`: the log keeps your own
+  words for any market but a moneyline, a spread or a total.
 - **Settling.** The result is `won`, `lost`, `push`, `void` or `cash_out`. What the bet paid
   is worked out from the odds unless `--payout` gives it, which a cash-out needs.
 - **Closing-line value.** `bets close` reads the price at your own book for each open bet

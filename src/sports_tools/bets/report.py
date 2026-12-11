@@ -8,7 +8,15 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
 
 from sports_tools.bets.bankroll import BUDGET, HELPLINE, LOSS_LIMIT, MAX_STAKE, Standing
-from sports_tools.bets.closing import AHEAD, BEHIND, LEVEL, Capture, closing_value, lead_time
+from sports_tools.bets.closing import (
+    AHEAD,
+    BEHIND,
+    LEVEL,
+    Capture,
+    capturable,
+    closing_value,
+    lead_time,
+)
 from sports_tools.bets.models import Bet
 from sports_tools.odds.models import MONEYLINE, OWNER_BOOKS, SPREADS, TOTALS, Usage
 from sports_tools.promos.report import BOOK_NAMES, age, money, when
@@ -272,16 +280,23 @@ def _results(bets: Sequence[Bet]) -> list[str]:
     return lines
 
 
+# What the report says when no bet has a closing price: how to read one, when an open
+# bet can be given one, and otherwise which bets can.
+NO_CLOSE_YET = (
+    "  No bet has a closing price yet. Run `sports-tools bets close` within an hour of "
+    "kickoff to read them."
+)
+NO_CLOSE_TO_READ = (
+    "  No bet has a closing price, and no open bet can be given one: that takes a "
+    "moneyline, a spread or a total logged with --game."
+)
+
+
 def _closing(bets: Sequence[Bet]) -> list[str]:
     total = closing_tally(bets)
     if not total.bets:
-        return [
-            "Closing-line value",
-            (
-                "  No bet has a closing price yet. Run `sports-tools bets close` within an "
-                "hour of kickoff to read them."
-            ),
-        ]
+        waiting = any(capturable(bet) for bet in bets)
+        return ["Closing-line value", NO_CLOSE_YET if waiting else NO_CLOSE_TO_READ]
     seen = ""
     if total.timed:
         seen = f", seen {age(total.lead / total.timed)} before kickoff on average"
