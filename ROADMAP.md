@@ -15,9 +15,10 @@ picks, trades and waiver moves. None of Phases 2 to 7 is marked done, because ea
 below still lists what is left. Most of that is running what is built. The Sleeper commands,
 the backtest and the performance review have been run on real data, and on 2026-12-11 so
 were `start-sit`, `waivers` and, with the example promotions, `promos`. The web app, the
-smart bets and the bet log are recorded here as run against made-up data only. Not built
-yet are hosting and a login for the web app, the scheduled jobs and alerts that wait for
-them, and the extras.
+smart bets and the bet log are recorded here as run against made-up data only. The first
+of the extras, lineup alerts, is built as a command. Not built yet are hosting and a login
+for the web app, the scheduled jobs and notifications that wait for them, and the other
+extras.
 
 On 2026-12-10 the template was initialized as `sports-tools`, and the facts the first draft
 could not check were read from the providers' own pages. The owner chose the projection
@@ -127,7 +128,7 @@ Sizes are rough, for part-time work: S is a few days, M is one to two weeks, L i
 | 5 | Odds and promotion maximizer | M | Each active promotion gets a recommended play and its expected value in dollars | [#7](https://github.com/JustinGOrefice/Sports-Tools/issues/7) | In progress |
 | 6 | Smart bets and tracking | M | A list of bets priced better than fair value, with stakes, and a log that scores past bets | [#8](https://github.com/JustinGOrefice/Sports-Tools/issues/8) | In progress |
 | 7 | Model quality | L | Confidence figures are calibrated against past seasons and the results are published in the app | [#9](https://github.com/JustinGOrefice/Sports-Tools/issues/9) | In progress |
-| 8 | Extras | — | See "Other features worth building" | [#10](https://github.com/JustinGOrefice/Sports-Tools/issues/10) | |
+| 8 | Extras | — | See "Other features worth building" | [#10](https://github.com/JustinGOrefice/Sports-Tools/issues/10) | In progress |
 
 Phases 1 to 3 build on each other. Phases 5 and 6 depend only on Phase 0, so they can start
 whenever betting is more useful than fantasy work.
@@ -993,7 +994,8 @@ is built:
   their playoffs in Weeks 15 to 17. The weekly commands exist in time for them, and
   `start-sit` and `waivers` were run against the owner's leagues on 2026-12-11. What still
   helps this season is the web app against those leagues, which Phase 4 lists, and the
-  first of the extras, lineup alerts.
+  first of the extras, lineup alerts, which was built on 2026-12-11 and has yet to be run
+  against them.
 - **January and February 2027.** The NFL playoffs and the Super Bowl are a busy period for
   sportsbook promotions. The key for The Odds API exists, and `promos` has been run
   against real prices with the example promotions. This is the time to run it with the
@@ -1059,7 +1061,7 @@ rough order of value for the effort:
 src/sports_tools/
   sleeper/       Sleeper API client, cached and rate-limited
   projections/   projection sources behind one interface; scoring under league rules
-  lineup/        lineup optimizer and start/sit confidence
+  lineup/        lineup optimizer, start/sit confidence and the alerts on a lineup as set
   waivers/       free-agent ranking, drop candidates, bid suggestions
   review/        past lineups graded against the best there were and the tool's own,
                  the draft's picks against the going rate, the trades and the waiver moves

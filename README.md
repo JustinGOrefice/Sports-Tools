@@ -4,14 +4,15 @@ A personal fantasy football and sports betting assistant: start/sit and waiver c
 
 So far it reads your Sleeper leagues, projects each of your players' points under each
 league's scoring, recommends who to start, with a confidence for each call, and ranks the
-free agents worth picking up, with a drop for each. It looks back as well, and grades the
-lineups you set, the picks you drafted, the trades you made and the players you picked up
-and dropped. It also values the sportsbook promotions you enter and picks the best play
-for each, lists the prices at your books that beat the fair price, and keeps a log of
-your bets with their return and closing-line value. A backtest replays past seasons to
-check the projections and the confidence figures. A web app shows most of it in a browser
-on your own computer: the lineup and waiver calls, the promotions, the smart bets, the bet
-log and the backtest.
+free agents worth picking up, with a drop for each. It flags what a change before kickoff
+can still fix in the lineups you have set: a starter on a bye, ruled out or questionable,
+and an empty slot. It looks back as well, and grades the lineups you set, the picks you
+drafted, the trades you made and the players you picked up and dropped. It also values the
+sportsbook promotions you enter and picks the best play for each, lists the prices at your
+books that beat the fair price, and keeps a log of your bets with their return and
+closing-line value. A backtest replays past seasons to check the projections and the
+confidence figures. A web app shows most of it in a browser on your own computer: the
+lineup and waiver calls, the promotions, the smart bets, the bet log and the backtest.
 [ROADMAP.md](ROADMAP.md) has the plan, the
 phases and the legal and compliance rules that all work here follows.
 
