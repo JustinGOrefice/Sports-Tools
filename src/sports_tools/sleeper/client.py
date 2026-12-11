@@ -8,6 +8,7 @@ only documented endpoints. ROADMAP.md, "Phase 0 findings", has the terms it work
 import logging
 import time
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from types import TracebackType
 from typing import Literal, Self
 from urllib.parse import quote, urlencode
@@ -101,6 +102,7 @@ class SleeperClient:
         backoff: float = 0.5,
         refresh: bool = False,
         sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         """Build a client.
 
@@ -120,7 +122,9 @@ class SleeperClient:
         self._backoff = backoff
         self._refresh = refresh
         self._sleep = sleep
+        self._clock = clock
         self._players: dict[str, Player] | None = None
+        self._players_as_of: datetime | None = None
 
     def close(self) -> None:
         self._http.close()
@@ -201,11 +205,22 @@ class SleeperClient:
         The response is about 5 MB. It is cached for a day, whatever `refresh` says.
         """
         if self._players is None:
-            data = self._get(f"/players/{SPORT}", max_age=PLAYERS_MAX_AGE, ignore_refresh=True)
+            stored_at, data = self._get_entry(
+                f"/players/{SPORT}", max_age=PLAYERS_MAX_AGE, ignore_refresh=True
+            )
             if not isinstance(data, dict):
                 raise SleeperError("Sleeper's player list was not in the expected format")
             self._players = _parse_players(data)
+            self._players_as_of = datetime.fromtimestamp(stored_at, UTC)
         return self._players
+
+    @property
+    def players_as_of(self) -> datetime | None:
+        """When the player list `players` gave was fetched from Sleeper. None before then.
+
+        The injury statuses in it are as of this time.
+        """
+        return self._players_as_of
 
     def trending(
         self, kind: Literal["add", "drop"], *, lookback_hours: int = 24, limit: int = 25
@@ -233,15 +248,29 @@ class SleeperClient:
         params: Mapping[str, int] | None = None,
         ignore_refresh: bool = False,
     ) -> object:
+        return self._get_entry(path, max_age=max_age, params=params, ignore_refresh=ignore_refresh)[
+            1
+        ]
+
+    def _get_entry(
+        self,
+        path: str,
+        *,
+        max_age: float,
+        params: Mapping[str, int] | None = None,
+        ignore_refresh: bool = False,
+    ) -> tuple[float, object]:
+        """The response and when it was fetched, from the cache if it holds a recent one."""
         key = f"{path}?{urlencode(sorted(params.items()))}" if params else path
         if ignore_refresh or not self._refresh:
-            cached = self._cache.get(key, max_age)
+            cached = self._cache.entry(key, max_age)
             if cached is not None:
                 return cached
+        fetched_at = self._clock()
         data = self._fetch(path, params)
         if data is not None:
             self._cache.set(key, data)
-        return data
+        return fetched_at, data
 
     def _fetch(self, path: str, params: Mapping[str, int] | None) -> object:
         failure = ""

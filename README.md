@@ -28,6 +28,7 @@ uv run sports-tools leagues   # your leagues, with each one's starting slots and
 uv run sports-tools lineup    # your current lineup and bench in every league
 uv run sports-tools projections   # projected points this week for each of your players
 uv run sports-tools start-sit     # who to start in each league, and what to change
+uv run sports-tools alerts        # starters on a bye, hurt or missing in the lineups you have set
 uv run sports-tools waivers       # the free agents worth picking up, and who to drop
 uv run sports-tools review        # how the lineups you set did, week by week
 uv run sports-tools review draft  # how the picks you drafted have turned out
@@ -190,6 +191,44 @@ committed or posted anywhere.
   Players on your reserve and taxi lists are not considered.
 
 The tool only recommends. Sleeper's API is read-only, so you make the changes in Sleeper.
+
+## Lineup alerts
+
+`sports-tools alerts` checks the lineup you have set in each league for anything a change
+before kickoff can still fix. It uses no projections, so it is quick to run on the morning
+of the games, and it covers every starter, team defences and kickers included. With
+made-up players:
+
+```
+Lineup alerts for week 15 of 2026: 3 to look at
+
+Synthetic League (2026): Synthetic Squad
+  RB          Hurt Runner is listed Out. His game kicks off Sun Dec 20, 1:00 PM EST.
+              You could start: Spare Back (RB, KC).
+  WR          Flex Option is listed Questionable: check that he is active before kickoff. His game kicks off Sun Dec 20, 1:00 PM EST.
+              If he sits, you could start: Wade Receiver (WR, MIA).
+  FLEX        Nobody starts here.
+              You could start: Spare Back (RB, KC), Tad Ender (TE, DET).
+```
+
+- It flags an empty starting slot, a starter on a bye or without an NFL team, a starter
+  listed as out, doubtful, on injured reserve or suspended, and a starter listed as
+  questionable. The first four score nothing as they stand. A questionable starter is
+  only a warning.
+- Under each alert are the bench players who could take the slot: those whose position
+  fits it, whose game is still to come and who are not ruled out. It does not rank them.
+  `start-sit` says which one to start, because that takes the projections.
+- A starter whose game has kicked off is locked, so he is not checked. Once every game of
+  the week has kicked off there is nothing left to fix, and the report says so.
+- A best-ball league is skipped, because Sleeper sets its lineup. So is a team Sleeper
+  lists no game for in a week of the league's playoffs, because it has a bye or is out.
+- `--league` checks one league, and `--week` another week, such as next week for its byes.
+- The injury statuses come from Sleeper's player list. Sleeper asks that the list is
+  fetched at most once a day, so a status can be up to a day old, and `--refresh` does
+  not fetch it again. The report says when the list was fetched. Check the latest news
+  before kickoff.
+- Players on your reserve and taxi lists are not named as options, because starting one
+  takes a roster move first.
 
 ## Waivers
 
@@ -1007,7 +1046,8 @@ file, because the action runs only the copy on `main`.
 src/sports_tools/   the package
   sleeper/          the Sleeper client, its models and the lineup view
   projections/      past results from nflverse, the baseline, the usage model and the spread
-  lineup/           the lineup optimizer, the confidence in each call and the report
+  lineup/           the lineup optimizer, the confidence in each call, the report and the
+                    alerts on the lineup as it is set
   waivers/          the free-agent pool, the ranked targets with drops and bids
   review/           past weeks' lineups against the best there were and the tool's own,
                     the draft's picks against the going rate, the trades and the waiver moves
@@ -1018,7 +1058,7 @@ src/sports_tools/   the package
   backtest/         past weeks replayed to grade the projections, the confidence figures and one
                     projection source against another
   api/              the FastAPI service behind the web app, and the `serve` command
-  weekly.py         one week's lineup and waiver work, shared by the CLI and the service
+  weekly.py         one week's lineup, waiver and alert work, shared by the CLI and the service
   betting.py        the promotions and smart bets work, shared the same way
   store.py          the SQLite file that keeps backtest runs for the web app
   cli.py            the command line

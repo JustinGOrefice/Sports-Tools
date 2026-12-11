@@ -22,11 +22,13 @@ from sports_tools.betting import (
     stake_plan,
 )
 from sports_tools.config import Settings, load_settings
+from sports_tools.lineup import alerts
+from sports_tools.lineup.alerts import GameWeek
 from sports_tools.lineup.report import Report, render_html, render_text
 from sports_tools.odds import OddsError, OddsSource, TheOddsApiClient
 from sports_tools.odds.models import FEATURED_MARKETS
 from sports_tools.odds.the_odds_api import NFL
-from sports_tools.projections.models import Dataset
+from sports_tools.projections.models import Dataset, Schedule
 from sports_tools.projections.nflverse import ATTRIBUTION, NflverseError, load_dataset
 from sports_tools.projections.outlook import PlayerOutlook, Projector
 from sports_tools.projections.sources import (
@@ -59,7 +61,14 @@ from sports_tools.smart_bets.finder import (
 from sports_tools.smart_bets.report import render_text as render_smart_bets
 from sports_tools.waivers import report as waiver_report
 from sports_tools.waivers.report import WaiverReport
-from sports_tools.weekly import Week, places, roster_outlooks, start_sit, waiver_targets
+from sports_tools.weekly import (
+    Week,
+    lineup_alerts,
+    places,
+    roster_outlooks,
+    start_sit,
+    waiver_targets,
+)
 
 SLOT_WIDTH = 12
 NAME_WIDTH = 44
@@ -117,6 +126,12 @@ def build_parser() -> argparse.ArgumentParser:
         parents=[shared, one_league],
         help="rank the free agents worth picking up in each league, with a drop for each",
     )
+    alerts_command = commands.add_parser(
+        "alerts",
+        parents=[shared, one_league],
+        help="flag starters on a bye, ruled out or questionable, and empty slots, before kickoff",
+    )
+    alerts_command.add_argument("--week", type=int, help="week to check (default: the current one)")
     for weekly in (projections, start_sit, waivers):
         weekly.add_argument("--week", type=int, help="week to project (default: the current one)")
         weekly.add_argument(
@@ -304,6 +319,29 @@ def week_context(
     return Week(client, user, projector, client.players(), season, week, current_time())
 
 
+def show_alerts(  # noqa: PLR0913, PLR0917 - what `run` has gathered, passed on whole
+    args: argparse.Namespace,
+    client: SleeperClient,
+    user: User,
+    lineups: Sequence[LeagueLineup],
+    schedule: Schedule,
+    season: int,
+) -> int:
+    """The alerts on each lineup as it is set. They need the schedule and no projections."""
+    week = args.week or client.state().week
+    if not schedule.has_games(season, week):
+        print(
+            f"error: the schedule has no regular-season games in week {week} of {season}. "
+            "Pass --week to choose another.",
+            file=sys.stderr,
+        )
+        return 1
+    context = GameWeek(schedule, season, week, current_time())
+    report = lineup_alerts(client, user, context, lineups)
+    print(alerts.render_text(report))
+    return 0
+
+
 def run_week(args: argparse.Namespace, context: Week, lineups: Sequence[LeagueLineup]) -> int:
     """The commands that look at one week: projections, start-sit and waivers."""
     if args.command == "projections":
@@ -316,6 +354,27 @@ def show_leagues(user: User, season: str, leagues: Sequence[League]) -> int:
     print(f"{user.name}'s NFL leagues in {season}:\n")
     print("\n\n".join(format_league(league) for league in leagues))
     return 0
+
+
+def run_with_dataset(  # noqa: PLR0913, PLR0917 - what `run` has gathered, passed on whole
+    args: argparse.Namespace,
+    client: SleeperClient,
+    settings: Settings,
+    user: User,
+    lineups: Sequence[LeagueLineup],
+    dataset: Dataset,
+    season: int,
+) -> int:
+    """The commands that need nflverse's schedule or statistics."""
+    if args.command == "alerts":
+        return show_alerts(args, client, user, lineups, dataset.schedule, season)
+    chosen = args.source or settings.projection_source
+    if args.command == "review":
+        past = past_weeks(dataset, season, chosen, args.week)
+        return run_review(args, client, user, lineups, past)
+    source = build_source(chosen, dataset)
+    context = week_context(args, client, user, Projector(dataset, source=source), season)
+    return 1 if context is None else run_week(args, context, lineups)
 
 
 def run(
@@ -341,13 +400,7 @@ def run(
             dataset = load_dataset(
                 [year - 1, year], settings.cache_dir / "nflverse", FileCache(settings.cache_dir)
             )
-        chosen = args.source or settings.projection_source
-        if args.command == "review":
-            past = past_weeks(dataset, year, chosen, args.week)
-            return run_review(args, client, user, lineups, past)
-        source = build_source(chosen, dataset)
-        context = week_context(args, client, user, Projector(dataset, source=source), year)
-        return 1 if context is None else run_week(args, context, lineups)
+        return run_with_dataset(args, client, settings, user, lineups, dataset, year)
     state = client.state()
     print(f"Week {state.display_week or state.week} of the {state.season} season\n")
     print("\n\n".join(format_lineup(entry) for entry in lineups))

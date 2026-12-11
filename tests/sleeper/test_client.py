@@ -1,4 +1,5 @@
 import logging
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -508,3 +509,20 @@ def test_the_default_client_points_at_sleeper_and_names_itself() -> None:
 
     assert str(http.base_url) == "https://api.sleeper.app/v1/"
     assert http.headers["User-Agent"].startswith("sports-tools/")
+
+
+def test_the_player_list_says_when_it_was_fetched(sleeper: FakeSleeper) -> None:
+    now = [86_400.0]
+    cache = MemoryCache(clock=lambda: now[0])
+    first = sleeper.client(cache=cache, clock=lambda: now[0])
+    assert first.players_as_of is None
+
+    first.players()
+    assert first.players_as_of == datetime(1970, 1, 2, tzinfo=UTC)
+
+    # A later client that finds the list in the cache gives the time it was fetched.
+    now[0] += 3_600.0
+    later = sleeper.client(cache=cache, clock=lambda: now[0])
+    later.players()
+    assert later.players_as_of == datetime(1970, 1, 2, tzinfo=UTC)
+    assert sleeper.requests == ["/players/nfl"]
