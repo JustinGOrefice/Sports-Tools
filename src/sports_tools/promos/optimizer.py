@@ -418,7 +418,7 @@ def _boosted_hedge(
             leg.probability * hedge.profit_if_bet_wins
             + (1.0 - leg.probability) * hedge.profit_if_hedge_wins
         )
-        chance = FairChance(1.0 - leg.probability, leg.chance.books)
+        chance = FairChance(1.0 - leg.probability, leg.chance.books, leg.chance.estimated)
         # The hedge is in the market the other book prices it in, which need not be the
         # one the bet itself is shown in: each book is counted from any market named.
         hedge_leg = Leg(
@@ -445,7 +445,7 @@ def _hedge_leg(promotion: AnyPromotion, leg: Leg) -> Leg | None:
             wanted.description,
         ):
             # The two sides cover every result, so the hedge wins when the bet loses.
-            chance = FairChance(1.0 - leg.probability, leg.chance.books)
+            chance = FairChance(1.0 - leg.probability, leg.chance.books, leg.chance.estimated)
             return Leg(
                 event, promotion.other_book, leg.market, outcome, other_market.updated, chance
             )

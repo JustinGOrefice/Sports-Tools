@@ -961,6 +961,31 @@ def test_a_hedge_is_in_the_market_the_other_book_prices_it_in() -> None:
     assert (hedge_leg.outcome.name, hedge_leg.price) == ("Under", price(-108))
 
 
+def test_a_hedge_carries_how_much_of_the_bet_s_fair_chance_is_an_estimate() -> None:
+    alternate = "player_points_alternate"
+    game = event(
+        # The over alone at the number, and a full line a point away: an estimate.
+        book(
+            "betmgm",
+            points("Star Scorer", 29.5, -128, None, alternate),
+            points("Star Scorer", 30.5, -104, -128),
+        ),
+        # The owner's other book prices the line in full, so it can hedge the bet.
+        book("fanduel", points("Star Scorer", 29.5, -118, -108)),
+    )
+
+    found = one(boosted(market=["player_points", alternate]), [game])
+
+    leg = only_leg(found)
+    assert (leg.chance.books, leg.chance.estimated) == (2, 1)
+    assert found.hedged is not None
+    assert found.hedged.hedge_leg is not None
+    # The hedge's chance is the rest of the bet's, so it is as rough as the bet's is.
+    hedge_chance = found.hedged.hedge_leg.chance
+    assert hedge_chance.probability == pytest.approx(1 - leg.probability)
+    assert (hedge_chance.books, hedge_chance.estimated) == (2, 1)
+
+
 def test_a_boosted_price_can_be_on_a_team() -> None:
     game = event(
         book("fanduel", moneyline(-150, 125)),
