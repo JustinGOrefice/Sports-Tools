@@ -332,6 +332,12 @@ Synthetic League (2026): Synthetic Squad
 - **Your place** is among the teams that drafted, by the points their picks are ahead of
   or behind their going rates. A pick counts for the team it was made for, whoever
   entered it: you, a co-owner, the commissioner or the manager before you.
+- **Traded picks** count for the team that made them. A pick your team made with a pick
+  it traded for is in your table, marked `*`, and counts towards your figures. A pick of
+  your own that you traded away is listed under your table with the player the other
+  team took, graded the same way, so you can see what you gave up. Sleeper leaves a
+  traded pick in its first owner's column of the draft board, which is how the review
+  tells. What the pick was traded for is not looked at yet.
 - **Best still on the board** is hindsight: the player of the same position who was
   picked later, or not drafted at all, and has scored the most, if he has scored more
   than your pick.

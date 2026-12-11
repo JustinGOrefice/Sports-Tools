@@ -238,9 +238,37 @@ def draft_picks_json() -> list[dict[str, Any]]:
     ]
 
 
+# The roster each column of the synthetic draft board began with.
+BOARD = {"1": 1, "2": 2}
+
+
+def set_draft(fake: FakeSleeper, **overrides: Any) -> None:
+    """Make the synthetic draft the league's only draft, with these fields changed.
+
+    Sleeper answers twice about a draft: in the league's list, and alone, where it adds
+    the roster each column of the board began with.
+    """
+    listed = draft_json(**overrides)
+    fake.routes[f"/league/{LEAGUE_ID}/drafts"] = [listed]
+    fake.routes[f"/draft/{listed['draft_id']}"] = {"slot_to_roster_id": BOARD} | listed
+
+
+def traded_picks_json() -> list[dict[str, Any]]:
+    """The synthetic draft after two trades of picks.
+
+    The test manager's team makes the rival's pick in round 3, on Wire Wonder (201), and
+    the rival makes the test manager's in round 5, on Last Man (109). Each pick stays in
+    the column of the team it began with, as Sleeper leaves it.
+    """
+    picks = draft_picks_json()
+    picks[5] = picks[5] | {"roster_id": 1, "picked_by": USER_ID}
+    picks[8] = picks[8] | {"roster_id": 2, "picked_by": RIVAL_ID}
+    return picks
+
+
 def draft_sleeper() -> FakeSleeper:
     """The waiver tests' fake Sleeper, whose player list is longer, with the league's draft."""
     fake = waiver_sleeper()
-    fake.routes[f"/league/{LEAGUE_ID}/drafts"] = [draft_json()]
+    set_draft(fake)
     fake.routes[f"/draft/{DRAFT_ID}/picks"] = draft_picks_json()
     return fake

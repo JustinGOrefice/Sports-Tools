@@ -10,6 +10,7 @@ from sports_tools.review.draft_report import (
     describe_alternative,
     describe_draft,
     hindsight_line,
+    label,
     late_line,
     ordinal,
     pick_row,
@@ -17,6 +18,7 @@ from sports_tools.review.draft_report import (
     spread_line,
     summary_lines,
     title,
+    trades_line,
 )
 from sports_tools.review.draft_review import AUCTION, DraftReview, DraftsReview
 from sports_tools.sleeper.models import Draft
@@ -43,6 +45,7 @@ def graded(
         position=position,
         outcome=outcome,
         keeper=fields.pop("keeper", False),
+        traded_from=fields.pop("traded_from", None),
     )
     return GradedPick(pick, going_rate, **fields)
 
@@ -147,6 +150,43 @@ def test_picks_without_a_going_rate_or_a_league_to_be_placed_in() -> None:
     assert rate_line(summary(rank=None)).endswith("so they are 172.92 behind it.")
 
 
+def test_a_team_that_made_no_pick() -> None:
+    assert rate_line(summary(picks=0, rated=0, rank=None)) == "Your team made no pick."
+
+
+def test_the_picks_a_team_traded_for_and_traded_away() -> None:
+    own = graded()
+    acquired = graded("Wire Wonder", traded_from="rival")
+    away = graded("Last Man", traded_from="me")
+
+    def line(picks: tuple[GradedPick, ...], traded_away: tuple[GradedPick, ...] = ()) -> str | None:
+        return trades_line(DraftReview(draft(), picks, summary(), traded_away=traded_away))
+
+    assert line((own, acquired), (away,)) == (
+        "Your team made 1 of those picks with a pick it traded for, and traded 1 pick of its "
+        "own away."
+    )
+    assert line((own, acquired, acquired), (away, away)) == (
+        "Your team made 2 of those picks with picks it traded for, and traded 2 picks of its "
+        "own away."
+    )
+    assert line((own, acquired)) == "Your team made 1 of those picks with a pick it traded for."
+    assert line((own,), (away, away)) == "Your team traded 2 picks of its own away."
+    assert line((own,)) is None
+
+
+def test_a_pick_the_team_traded_for_is_marked_in_its_own_table() -> None:
+    acquired = graded(traded_from="rival")
+
+    assert label(graded()) == "1.05"
+    assert label(graded(), mark_trades=True) == "1.05"
+    assert label(acquired, mark_trades=True) == "1.05*"
+    # Among the picks traded away every row is one, so none is marked.
+    assert label(acquired) == "1.05"
+    assert pick_row(acquired, mark_trades=True).startswith("  1.05*  Wade Receiver (WR)")
+    assert pick_row(acquired).startswith("  1.05   Wade Receiver (WR)")
+
+
 def test_how_the_picks_are_spread_around_the_going_rate() -> None:
     assert spread_line(summary()) == (
         "7 beat the going rate and 7 fell short of it. The best against it was Late Passer in "
@@ -200,6 +240,11 @@ def test_a_draft_in_a_few_sentences() -> None:
     assert summary_lines(carried) == [*lines, CARRIED_OVER_NOTE]
     # With one rated pick there is no spread to give.
     assert len(summary_lines(DraftReview(draft(), (graded(),), summary(rated=1)))) == 3
+    # The trades come straight after the picks they are about.
+    traded = DraftReview(draft(), (graded(traded_from="rival"),), summary())
+    assert summary_lines(traded)[2] == (
+        "Your team made 1 of those picks with a pick it traded for."
+    )
 
 
 def test_a_draft_held_during_the_season_says_which_weeks_count() -> None:

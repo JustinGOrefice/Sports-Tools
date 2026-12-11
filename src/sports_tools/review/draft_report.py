@@ -26,6 +26,9 @@ NOTES = (
     "has no pick of its own to compare.",
     "A player the statistics could not be matched to counts as not having played. Team "
     "defences and individual defenders are not graded.",
+    "A pick counts for the team that made it. Sleeper leaves a traded pick in its first "
+    "owner's column of the draft board, which is how a trade is told. What a pick was "
+    "traded for is not looked at.",
 )
 
 KEEPER_NOTE = (
@@ -38,6 +41,12 @@ CARRIED_OVER_NOTE = (
     "pick. Only the players picked later and that year's undrafted rookies count as still "
     "on the board."
 )
+
+# The mark on a pick the team made with a pick it traded for, and what it stands for.
+TRADED_FOR = "*"
+TRADED_FOR_NOTE = f"{TRADED_FOR} made with a pick your team traded for."
+
+TRADED_AWAY_TITLE = "Picks your team traded away, and what was taken with them"
 
 PLAYER_WIDTH = 34
 
@@ -58,9 +67,13 @@ def ordinal(number: int) -> str:
     return f"{number}{suffix}"
 
 
-def label(graded: GradedPick) -> str:
-    """Where a pick was made: the round, and the pick within it."""
-    return f"{graded.pick.round}.{graded.pick.slot:02d}"
+def label(graded: GradedPick, *, mark_trades: bool = False) -> str:
+    """Where a pick was made: the round, and the pick within it.
+
+    `mark_trades` adds the mark to a pick that came from another team.
+    """
+    mark = TRADED_FOR if mark_trades and graded.pick.traded_from else ""
+    return f"{graded.pick.round}.{graded.pick.slot:02d}{mark}"
 
 
 def describe(graded: GradedPick) -> str:
@@ -80,6 +93,8 @@ def describe_draft(review: DraftReview) -> str:
 
 def rate_line(summary: DraftSummary) -> str:
     """The team's picks against their going rates, and its place among the teams."""
+    if not summary.picks:
+        return "Your team made no pick."
     made = f"Your team made {counted(summary.picks, 'pick')}."
     if not summary.rated:
         return f"{made} None has a going rate to be set against."
@@ -144,6 +159,20 @@ def hindsight_line(summary: DraftSummary) -> str | None:
     )
 
 
+def trades_line(review: DraftReview) -> str | None:
+    """How many picks the team traded for, and how many of its own it traded away."""
+    acquired = sum(1 for graded in review.picks if graded.pick.traded_from)
+    away = len(review.traded_away)
+    gave = f"traded {counted(away, 'pick')} of its own away"
+    if not acquired:
+        return f"Your team {gave}." if away else None
+    made = (
+        f"Your team made {acquired} of those picks with "
+        f"{'a pick' if acquired == 1 else 'picks'} it traded for"
+    )
+    return f"{made}, and {gave}." if away else f"{made}."
+
+
 def late_line(review: DraftReview) -> str | None:
     """Which weeks count for a draft that ended after the season had begun."""
     if not review.late_weeks:
@@ -166,6 +195,7 @@ def summary_lines(review: DraftReview) -> list[str]:
         line
         for line in (
             rate_line(review.summary),
+            trades_line(review),
             spread_line(review.summary),
             hindsight_line(review.summary),
         )
@@ -187,9 +217,9 @@ def describe_alternative(alternative: Alternative, more: int) -> str:
     return f"{player.name} {player.points:.2f}, {where}{others}"
 
 
-def pick_row(graded: GradedPick) -> str:
+def pick_row(graded: GradedPick, *, mark_trades: bool = False) -> str:
     """One pick as a row of the table."""
-    start = f"  {label(graded):<7}{describe(graded):<{PLAYER_WIDTH}}"
+    start = f"  {label(graded, mark_trades=mark_trades):<7}{describe(graded):<{PLAYER_WIDTH}}"
     outcome = graded.pick.outcome
     if outcome is None:
         return f"{start}no statistics for his position"
@@ -211,7 +241,12 @@ def pick_row(graded: GradedPick) -> str:
 def _text_draft(review: DraftReview) -> list[str]:
     lines = [f"  {line}" for line in summary_lines(review)]
     if review.picks:
-        lines += ["", HEADER, *(pick_row(pick) for pick in review.picks)]
+        lines += ["", HEADER, *(pick_row(pick, mark_trades=True) for pick in review.picks)]
+        if any(graded.pick.traded_from for graded in review.picks):
+            lines.append(f"  {TRADED_FOR_NOTE}")
+    if review.traded_away:
+        lines += ["", f"  {TRADED_AWAY_TITLE}", HEADER]
+        lines += [pick_row(pick) for pick in review.traded_away]
     return lines
 
 

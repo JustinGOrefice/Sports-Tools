@@ -59,6 +59,9 @@ class Pick:
     outcome: Outcome | None
     # Whether he was kept from last season. A keeper was not chosen from the board.
     keeper: bool = False
+    # The team the pick belonged to before it was traded, by the name its own picks go
+    # under. None when the team that made the pick had it from the start.
+    traded_from: str | None = None
 
     @property
     def graded(self) -> bool:

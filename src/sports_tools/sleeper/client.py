@@ -69,6 +69,7 @@ _ROSTERS = TypeAdapter(list[Roster])
 _LEAGUE_USERS = TypeAdapter(list[LeagueUser])
 _MATCHUPS = TypeAdapter(list[Matchup])
 _TRENDING = TypeAdapter(list[TrendingPlayer])
+_DRAFT = TypeAdapter(Draft)
 _DRAFTS = TypeAdapter(list[Draft])
 _DRAFT_PICKS = TypeAdapter(list[DraftPick])
 
@@ -163,6 +164,13 @@ class SleeperClient:
         """The league's drafts, the latest first. A dynasty league can have several."""
         path = f"{self._league_path(league_id)}/drafts"
         return _parse(_DRAFTS, self._get(path, max_age=DRAFTS_MAX_AGE) or [], "drafts")
+
+    def draft(self, draft_id: str) -> Draft:
+        """One draft, with the roster each column of its board began with."""
+        data = self._get(f"/draft/{quote(draft_id, safe='')}", max_age=DRAFTS_MAX_AGE)
+        if data is None:
+            raise SleeperNotFoundError(f"Sleeper has no draft with the id {draft_id!r}")
+        return _parse(_DRAFT, data, "draft")
 
     def draft_picks(self, draft_id: str) -> list[DraftPick]:
         """Every pick made in a draft so far."""

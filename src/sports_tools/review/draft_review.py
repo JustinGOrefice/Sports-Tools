@@ -44,8 +44,8 @@ NO_WEEKS_SINCE = "No week has finished since this draft, so there is nothing to 
 @dataclass(frozen=True)
 class DraftReview:
     draft: Draft
-    # The picks of the owner's team, in the order they were made. Empty when the draft is
-    # not reviewed.
+    # The picks the owner's team made, in the order they were made, the ones it traded for
+    # among them. Empty when the draft is not reviewed.
     picks: tuple[GradedPick, ...] = ()
     # None when the draft is not reviewed.
     summary: DraftSummary | None = None
@@ -58,6 +58,9 @@ class DraftReview:
     # The weeks the picks are graded on, when the draft ended after the season had begun
     # and the weeks before it do not count. Empty when every finished week counts.
     late_weeks: Sequence[int] = ()
+    # The picks that began as the owner's team's and were made by another team, after a
+    # trade: what was taken with what he gave up.
+    traded_away: tuple[GradedPick, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -147,9 +150,19 @@ def drafter_of(pick: DraftPick) -> str:
 
 
 def board_pick(
-    pick: DraftPick, teams: int, players: Mapping[str, Player], outcomes: Mapping[str, Outcome]
+    pick: DraftPick,
+    teams: int,
+    players: Mapping[str, Player],
+    outcomes: Mapping[str, Outcome],
+    first_owner: int | None = None,
 ) -> Pick:
-    """A pick as the grading reads it, with what the player went on to score."""
+    """A pick as the grading reads it, with what the player went on to score.
+
+    `first_owner` is the roster the pick's column of the draft board began with. Sleeper
+    leaves a traded pick in that column, so a pick made there by another roster was
+    traded.
+    """
+    traded = None not in (first_owner, pick.roster_id) and first_owner != pick.roster_id
     listed = players.get(pick.player_id)
     name = listed.name if listed else pick.metadata.name or f"Unknown player {pick.player_id}"
     # His position when he was picked, which Sleeper keeps with the pick.
@@ -174,6 +187,7 @@ def board_pick(
         position=position,
         outcome=outcome,
         keeper=bool(pick.is_keeper),
+        traded_from=roster_name(first_owner) if traded and first_owner is not None else None,
     )
 
 
@@ -208,12 +222,17 @@ def review_draft(
 ) -> DraftReview:
     """Grade one finished draft and pick out the owner's part of it.
 
-    `owner` holds the names the owner's picks can go under: the name of his roster, and
-    his user id for a draft whose picks name no roster.
+    `draft` should come from the call for one draft, which says which roster each column
+    of the board began with: without that no pick is known to have been traded. `owner`
+    holds the names the owner's picks can go under: the name of his roster, and his user
+    id for a draft whose picks name no roster.
     """
     carried_over = carries_rosters_over(league)
     teams = _teams(draft, league, picks)
-    board = [board_pick(pick, teams, scored.players, scored.outcomes) for pick in picks]
+    board = [
+        board_pick(pick, teams, scored.players, scored.outcomes, draft.first_owner(pick.draft_slot))
+        for pick in picks
+    ]
     drafted = {pick.player_id for pick in picks}
 
     def available(player_id: str) -> bool:
@@ -226,12 +245,20 @@ def review_draft(
 
     undrafted = [player for player_id, player in scored.outcomes.items() if available(player_id)]
     graded = grade_draft(board, undrafted)
-    drafters = {pick.pick.drafter for pick in graded}
-    drafter = next((name for name in owner if name in drafters), None)
+    # The teams that made a pick, and the teams that had one to begin with and traded it.
+    teams_on_board = {
+        name for pick in graded for name in (pick.pick.drafter, pick.pick.traded_from)
+    }
+    drafter = next((name for name in owner if name in teams_on_board), None)
     if drafter is None:
         return DraftReview(draft, carried_over=carried_over, skipped=NO_PICKS)
-    mine = tuple(pick for pick in graded if pick.pick.drafter == drafter)
-    return DraftReview(draft, mine, summarize(graded, drafter), carried_over)
+    return DraftReview(
+        draft,
+        picks=tuple(pick for pick in graded if pick.pick.drafter == drafter),
+        summary=summarize(graded, drafter),
+        carried_over=carried_over,
+        traded_away=tuple(pick for pick in graded if pick.pick.traded_from == drafter),
+    )
 
 
 def review_team(
@@ -265,7 +292,9 @@ def review_team(
                 players, season_outcomes(since, league.scoring, players), results.rookie_years
             )
             picks = client.draft_picks(draft.draft_id)
-            review = review_draft(draft, picks, league, owner, scored)
+            # Only the call for one draft says which roster each column began with.
+            board = client.draft(draft.draft_id)
+            review = review_draft(board, picks, league, owner, scored)
             late = weeks if len(weeks) < len(results.weeks) else ()
             reviews.append(replace(review, late_weeks=tuple(late)))
     return TeamDrafts(entry, tuple(reviews))

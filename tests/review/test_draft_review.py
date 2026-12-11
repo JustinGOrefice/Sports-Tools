@@ -34,6 +34,8 @@ from tests.review.builders import (
     draft_picks_json,
     draft_sleeper,
     pick_json,
+    set_draft,
+    traded_picks_json,
 )
 from tests.waivers.builders import waiver_dataset
 
@@ -198,7 +200,7 @@ AFTER_WEEK_3 = milliseconds(2026, 9, 28, 12)
 def test_a_draft_held_before_the_season_is_graded_on_every_finished_week(
     sleeper: FakeSleeper,
 ) -> None:
-    sleeper.routes[DRAFTS] = [draft_json(last_picked=milliseconds(2026, 9, 1, 12))]
+    set_draft(sleeper, last_picked=milliseconds(2026, 9, 1, 12))
 
     draft = review(sleeper).teams[0].drafts[0]
 
@@ -209,7 +211,7 @@ def test_a_draft_held_before_the_season_is_graded_on_every_finished_week(
 def test_a_draft_held_during_the_season_is_graded_on_the_weeks_after_it(
     sleeper: FakeSleeper,
 ) -> None:
-    sleeper.routes[DRAFTS] = [draft_json(last_picked=AFTER_WEEK_3)]
+    set_draft(sleeper, last_picked=AFTER_WEEK_3)
 
     draft = review(sleeper).teams[0].drafts[0]
 
@@ -219,7 +221,7 @@ def test_a_draft_held_during_the_season_is_graded_on_the_weeks_after_it(
 
 
 def test_a_draft_no_week_has_finished_since_is_not_graded(sleeper: FakeSleeper) -> None:
-    sleeper.routes[DRAFTS] = [draft_json(start_time=milliseconds(2026, 12, 20, 12))]
+    set_draft(sleeper, start_time=milliseconds(2026, 12, 20, 12))
 
     draft = review(sleeper).teams[0].drafts[0]
 
@@ -250,7 +252,9 @@ def test_a_week_without_kickoff_times_counts() -> None:
 
 
 def test_every_finished_draft_of_a_league_is_reviewed(sleeper: FakeSleeper) -> None:
-    sleeper.routes[DRAFTS] = [draft_json(draft_id="2", type="linear"), draft_json()]
+    rookies = draft_json(draft_id="2", type="linear")
+    sleeper.routes[DRAFTS] = [rookies, draft_json()]
+    sleeper.routes["/draft/2"] = rookies
     sleeper.routes["/draft/2/picks"] = [pick_json(1, "106", "TE"), pick_json(2, "203", "TE")]
 
     latest, first = review(sleeper).teams[0].drafts
@@ -261,7 +265,9 @@ def test_every_finished_draft_of_a_league_is_reviewed(sleeper: FakeSleeper) -> N
     assert len(first.picks) == 5
 
 
-def test_a_draft_the_owner_s_team_made_no_pick_in(sleeper: FakeSleeper) -> None:
+def test_a_draft_the_owner_s_team_had_no_part_in(sleeper: FakeSleeper) -> None:
+    # Another roster made every pick, and the board began without the owner's team.
+    set_draft(sleeper, slot_to_roster_id={"1": 7, "2": 2})
     sleeper.routes[PICKS] = [
         pick | {"picked_by": "900000000000000007", "roster_id": 7} for pick in draft_picks_json()
     ]
@@ -322,6 +328,95 @@ def test_picks_that_name_no_roster_go_by_the_user(sleeper: FakeSleeper) -> None:
     assert draft.summary.rank == 2
 
 
+def test_a_pick_made_with_a_traded_pick_counts_for_the_team_that_made_it(
+    sleeper: FakeSleeper,
+) -> None:
+    sleeper.routes[PICKS] = traded_picks_json()
+
+    draft = review(sleeper).teams[0].drafts[0]
+
+    # The team traded its fifth-round pick away and made the rival's third-round pick.
+    assert [(pick.pick.round, pick.pick.slot, pick.pick.name) for pick in draft.picks] == [
+        (1, 1, "Wade Receiver"),
+        (2, 2, "Flex Option"),
+        (3, 1, "Rush Carrier"),
+        (3, 2, "Wire Wonder"),
+        (4, 2, "Sam Signal"),
+    ]
+    assert [pick.pick.traded_from for pick in draft.picks] == [None, None, None, "roster 2", None]
+    assert {pick.pick.drafter for pick in draft.picks} == {"roster 1"}
+    # Wire Wonder's 266 points count for the team that picked him, which puts it first.
+    assert draft.summary is not None
+    assert (draft.summary.picks, draft.summary.rated) == (5, 3)
+    assert (draft.summary.points, draft.summary.going_rate) == (658.0, 657.42)
+    assert (draft.summary.rank, draft.summary.drafters) == (1, 2)
+
+
+def test_the_picks_a_team_traded_away_are_listed_with_what_was_taken(
+    sleeper: FakeSleeper,
+) -> None:
+    sleeper.routes[PICKS] = traded_picks_json()
+
+    (away,) = review(sleeper).teams[0].drafts[0].traded_away
+
+    assert (away.pick.round, away.pick.slot, away.pick.name) == (5, 1, "Last Man")
+    assert (away.pick.drafter, away.pick.traded_from) == ("roster 2", "roster 1")
+    # He is graded like any pick, for the team that made it.
+    assert (away.going_rate, away.against_rate) == (249.67, -221.67)
+
+
+def test_a_draft_without_trades_has_nothing_traded(sleeper: FakeSleeper) -> None:
+    draft = review(sleeper).teams[0].drafts[0]
+
+    assert draft.traded_away == ()
+    assert {pick.pick.traded_from for pick in draft.picks} == {None}
+
+
+def test_a_board_that_does_not_say_who_began_where_shows_no_trade(sleeper: FakeSleeper) -> None:
+    sleeper.routes[PICKS] = traded_picks_json()
+    set_draft(sleeper, slot_to_roster_id=None)
+
+    draft = review(sleeper).teams[0].drafts[0]
+
+    # The picks still count for the teams that made them.
+    assert [pick.pick.name for pick in draft.picks][3] == "Wire Wonder"
+    assert {pick.pick.traded_from for pick in draft.picks} == {None}
+    assert draft.traded_away == ()
+
+
+def test_a_team_that_traded_every_pick_away_still_has_them_listed(sleeper: FakeSleeper) -> None:
+    sleeper.routes[PICKS] = [
+        pick | {"roster_id": 2, "picked_by": RIVAL_ID} for pick in draft_picks_json()
+    ]
+
+    draft = review(sleeper).teams[0].drafts[0]
+
+    assert draft.skipped is None
+    assert draft.picks == ()
+    assert [pick.pick.name for pick in draft.traded_away] == [
+        "Wade Receiver",
+        "Flex Option",
+        "Rush Carrier",
+        "Sam Signal",
+        "Last Man",
+    ]
+    assert draft.summary is not None
+    assert (draft.summary.picks, draft.summary.rank) == (0, None)
+
+
+def test_a_pick_is_traded_when_its_column_began_with_another_roster() -> None:
+    def traded_from(first_owner: int | None, **fields: Any) -> str | None:
+        pick = DraftPick.model_validate(pick_json(2, "204", "WR", **fields))
+        return board_pick(pick, 2, {}, {}, first_owner).traded_from
+
+    # The pick is the rival's, roster 2.
+    assert traded_from(2) is None
+    assert traded_from(1) == "roster 1"
+    # Without a first owner, or a roster on the pick, nothing says it was traded.
+    assert traded_from(None) is None
+    assert traded_from(1, roster_id=None) is None
+
+
 def test_the_team_a_pick_was_made_for() -> None:
     def drafter(**fields: Any) -> str:
         return drafter_of(DraftPick.model_validate(pick_json(2, "204", "WR", **fields)))
@@ -357,7 +452,7 @@ def test_the_pick_within_a_round_comes_from_the_size_of_the_draft(sleeper: FakeS
 
     assert slots() == [1, 2, 1, 2, 1]
     # Without the draft's own count of teams, the league's is used.
-    sleeper.routes[DRAFTS] = [draft_json(settings={})]
+    set_draft(sleeper, settings={})
     assert slots() == [1, 2, 1, 2, 1]
     # Without either, the rosters that picked are counted.
     set_league(sleeper, total_rosters=None)

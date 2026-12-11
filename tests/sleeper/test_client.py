@@ -110,6 +110,34 @@ def test_drafts(sleeper: FakeSleeper) -> None:
     assert first.settings.rounds is None
 
 
+def test_one_draft_says_which_roster_each_column_began_with(sleeper: FakeSleeper) -> None:
+    sleeper.routes["/draft/700000000000000001"] = {
+        "draft_id": "700000000000000001",
+        "type": "snake",
+        "status": "complete",
+        "draft_order": {USER_ID: 1},
+        "slot_to_roster_id": {"1": 1, "2": 2, "3": None},
+    }
+
+    draft = sleeper.client().draft("700000000000000001")
+
+    assert draft.is_complete
+    assert (draft.first_owner(1), draft.first_owner(2)) == (1, 2)
+    # A column without a roster, one the board does not have, and a pick without a column.
+    assert (draft.first_owner(3), draft.first_owner(9), draft.first_owner(None)) == (
+        None,
+        None,
+        None,
+    )
+
+
+def test_an_unknown_draft_is_not_found(sleeper: FakeSleeper) -> None:
+    sleeper.routes["/draft/1"] = None
+
+    with pytest.raises(SleeperNotFoundError, match="draft"):
+        sleeper.client().draft("1")
+
+
 def test_a_league_without_drafts(sleeper: FakeSleeper) -> None:
     sleeper.routes[f"/league/{LEAGUE_ID}/drafts"] = None
 

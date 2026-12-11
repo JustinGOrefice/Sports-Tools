@@ -12,7 +12,14 @@ from sports_tools.projections.models import Dataset, Schedule
 from sports_tools.review import draft_report
 from sports_tools.review.report import NOTES
 from tests.fakes import LEAGUE_ID, USER_ID, FakeSleeper, league_json, standard_dataset
-from tests.review.builders import draft_json, draft_sleeper, review_dataset, review_sleeper
+from tests.review.builders import (
+    DRAFT_ID,
+    draft_json,
+    draft_sleeper,
+    review_dataset,
+    review_sleeper,
+    traded_picks_json,
+)
 from tests.waivers.builders import waiver_dataset
 
 FOOTER = "\n".join(
@@ -295,6 +302,63 @@ def test_review_draft_shows_each_draft_of_a_league(
         "  Your team made 5 picks. "
     )
     assert "Commissioner Only" not in out
+
+
+def test_review_draft_shows_the_picks_traded_for_and_traded_away(
+    settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sleeper = draft_sleeper()
+    sleeper.routes[f"/draft/{DRAFT_ID}/picks"] = traded_picks_json()
+
+    code = main(
+        ["review", "draft", "--league", "synthetic"],
+        settings=settings,
+        client=sleeper.client(),
+        dataset=waiver_dataset(),
+    )
+
+    assert code == 0
+    header = (
+        "  Pick   Player                               Points  Games  Going rate  Against it"
+        "  Best still on the board at his position\n"
+    )
+    assert capsys.readouterr().out == (
+        "Review of your teams' picks in the 2026 drafts\n"
+        "Graded on weeks 1 to 14.\n"
+        "\n"
+        "Synthetic League (2026): Synthetic Squad\n"
+        "  A snake draft of 5 rounds and 2 teams.\n"
+        "  Your team made 5 picks. The 3 with a going rate have scored 658.00 points where "
+        "the going rate comes to 657.42, so they are 0.58 ahead of it. That is 1st of the 2 "
+        "teams.\n"
+        "  Your team made 1 of those picks with a pick it traded for, and traded 1 pick of its "
+        "own away.\n"
+        "  1 beat the going rate and 2 fell short of it. The best against it was Wire Wonder "
+        "in round 3 (+77.00), and the worst Flex Option in round 2 (-71.75).\n"
+        "  With the results in hand, 2 of your 5 graded picks were the best left at their "
+        "position, and a player of the same position still on the board outscored the other "
+        "3.\n"
+        "\n"
+        f"{header}"
+        "  1.01   Wade Receiver (WR)                   245.00     14      249.67       -4.67"
+        "  Sore Catcher 336.00, picked 1.02, and 1 other scored more too\n"
+        "  2.02   Flex Option (WR)                     147.00     14      218.75      -71.75"
+        "  Wire Wonder 266.00, picked 3.02\n"
+        "  3.01   Rush Carrier (RB)                     70.00     14                        "
+        "  Spare Back 126.00, picked 4.01\n"
+        "  3.02*  Wire Wonder (WR)                     266.00     14      189.00      +77.00"
+        "  nobody scored more\n"
+        "  4.02   Sam Signal (QB)                      207.20     14                        "
+        "  nobody scored more\n"
+        "  * made with a pick your team traded for.\n"
+        "\n"
+        "  Picks your team traded away, and what was taken with them\n"
+        f"{header}"
+        "  5.01   Last Man (WR)                         28.00     14      249.67     -221.67"
+        "  nobody scored more\n"
+        "\n"
+        f"{DRAFT_FOOTER}\n"
+    )
 
 
 def test_review_draft_takes_neither_a_week_nor_a_source(

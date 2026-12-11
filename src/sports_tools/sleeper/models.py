@@ -232,6 +232,16 @@ class Draft(SleeperModel):
     # When the draft began and when its last pick was made, in milliseconds since 1970.
     start_time: int | None = None
     last_picked: int | None = None
+    # The roster each column of the draft board began with, by the column's number. Only
+    # the call for one draft gives it. A pick made from a column by another roster was
+    # traded.
+    slot_to_roster_id: Annotated[dict[str, int | None], BeforeValidator(_none_to_empty_dict)] = (
+        Field(default_factory=dict)
+    )
+
+    def first_owner(self, slot: int | None) -> int | None:
+        """The roster a column of the board began with. None when Sleeper does not say."""
+        return None if slot is None else self.slot_to_roster_id.get(str(slot))
 
     @property
     def is_complete(self) -> bool:

@@ -167,6 +167,13 @@ def test_a_draft_knows_when_it_is_finished_and_how_it_was_run() -> None:
     assert (bare.is_complete, bare.is_auction, bare.settings.teams) == (False, False, None)
 
 
+def test_a_draft_in_a_list_does_not_say_who_began_where() -> None:
+    listed = Draft.model_validate({"draft_id": "1", "slot_to_roster_id": None})
+
+    assert listed.slot_to_roster_id == {}
+    assert listed.first_owner(1) is None
+
+
 def test_a_pick_tolerates_what_sleeper_leaves_out() -> None:
     pick = DraftPick.model_validate({"player_id": 103, "pick_no": 12, "round": 1, "metadata": None})
 
