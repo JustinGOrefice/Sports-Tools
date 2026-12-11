@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 from sports_tools.review.transactions import (
     involving,
+    later,
     league_transactions,
     let_go,
 )
@@ -117,6 +118,22 @@ def test_let_go_finds_the_week_the_roster_next_dropped_the_player() -> None:
     assert let_go(listed, "108", 1, got) == 8
     assert let_go(listed, "109", 1, got) is None
     assert let_go({}, "108", 1, got) is None
+
+
+def test_later_goes_by_the_date_and_then_the_week() -> None:
+    october = millis(datetime(2026, 10, 1, tzinfo=UTC))
+    dated = Transaction.model_validate(transaction_json("1", 4, status_updated=october))
+    next_day = Transaction.model_validate(
+        transaction_json("2", 4, status_updated=october + 86_400_000)
+    )
+    undated = Transaction.model_validate(transaction_json("3", 9))
+
+    assert later(next_day, dated)
+    assert not later(dated, next_day)
+    assert not later(dated, dated)
+    # Without a date a transaction counts as before every dated one, whatever its week.
+    assert later(dated, undated)
+    assert not later(undated, dated)
 
 
 def test_involving_keeps_the_transactions_of_one_roster() -> None:

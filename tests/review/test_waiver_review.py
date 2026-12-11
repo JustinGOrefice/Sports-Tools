@@ -1,6 +1,6 @@
 """A league's waiver moves, read from a stand-in for Sleeper and graded on made-up results."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -151,6 +151,53 @@ def test_credit_stops_where_the_team_let_the_player_go(sleeper: FakeSleeper) -> 
     (back,) = again.adds
     assert (back.started, back.rostered) == (0.0, 17.5)
     assert (back.weeks_started, back.weeks_rostered) == (0, 5)
+
+
+def test_a_player_a_rival_dropped_later_in_the_week_was_not_free(sleeper: FakeSleeper) -> None:
+    """Hot Hand is on the rival's roster until the rival drops him the day after the week 6
+    pickup. Week 6's list leaves him out, but he was not free when the pickup was made."""
+    for week in range(1, 6):
+        side = sleeper.routes[f"/league/{LEAGUE_ID}/matchups/{week}"][1]
+        side["players"].append("207")
+        side["players_points"]["207"] = 14.0
+    sleeper.routes[transactions_path(6)].append(
+        move_json(
+            transaction_id="610000000000000008",
+            status_updated=millis(MOVE_MADE + timedelta(days=1)),
+            roster_ids=[2],
+            adds=None,
+            drops={"207": 2},
+        )
+    )
+
+    _, move, _ = my_team(sleeper).moves
+
+    (back,) = move.adds
+    assert (back.outscored_by, back.best_available) == (0, None)
+
+
+def test_a_player_a_rival_added_later_in_the_week_was_free(sleeper: FakeSleeper) -> None:
+    """The rival signs Hot Hand the day after the week 6 pickup, so week 6's list has him on
+    a roster, but he was free when the pickup was made."""
+    for week in range(6, 15):
+        side = sleeper.routes[f"/league/{LEAGUE_ID}/matchups/{week}"][1]
+        side["players"].append("207")
+        side["players_points"]["207"] = 14.0
+    sleeper.routes[transactions_path(6)].append(
+        move_json(
+            transaction_id="610000000000000008",
+            status_updated=millis(MOVE_MADE + timedelta(days=1)),
+            roster_ids=[2],
+            adds={"207": 2},
+        )
+    )
+
+    _, move, _ = my_team(sleeper).moves
+
+    (back,) = move.adds
+    assert back.outscored_by == 1
+    assert back.best_available is not None
+    assert back.best_available.name == "Hot Hand"
 
 
 def test_a_dropped_player_is_listed_with_what_he_scored(sleeper: FakeSleeper) -> None:

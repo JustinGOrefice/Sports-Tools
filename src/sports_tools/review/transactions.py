@@ -36,6 +36,14 @@ def league_transactions(
     return listed
 
 
+def later(transaction: Transaction, than: Transaction) -> bool:
+    """Whether a transaction went through after another, by when Sleeper says they did.
+
+    One without a date counts as before every dated one.
+    """
+    return _order(transaction) > _order(than)
+
+
 def let_go(
     listed: Mapping[int, Sequence[Transaction]],
     player_id: str,
@@ -47,10 +55,9 @@ def let_go(
     None when it kept him through the weeks read. A team's lineup credit for a player it
     acquired stops there, so that getting him back later does not count the weeks twice.
     """
-    since = _order(after)
     for transaction in involving(listed, roster_id):
         if (
-            _order(transaction) > since
+            later(transaction, after)
             and transaction.is_complete
             and transaction.leg is not None
             and transaction.drops.get(player_id) == roster_id

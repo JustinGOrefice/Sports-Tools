@@ -27,7 +27,7 @@ from sports_tools.review.trade_review import (
     team_names,
     weeks_in_play,
 )
-from sports_tools.review.transactions import involving, league_transactions, let_go
+from sports_tools.review.transactions import involving, later, league_transactions, let_go
 from sports_tools.review.waivers import Dropped, Move, Pickup, WaiversSummary, summarize
 from sports_tools.sleeper import SleeperClient
 from sports_tools.sleeper.lineup import LeagueLineup, find_roster
@@ -84,11 +84,11 @@ def stashed_in(
     """
     claimed: set[str] = set()
     stashed: set[str] = set()
-    for later in sorted(number for number in lineups.matchups if number > week):
-        for transaction in listed.get(later, ()):
+    for following in sorted(number for number in lineups.matchups if number > week):
+        for transaction in listed.get(following, ()):
             if transaction.is_completed_move:
                 claimed.update(transaction.adds)
-        on_rosters = rostered_in(lineups, later)
+        on_rosters = rostered_in(lineups, following)
         if on_rosters is not None:
             stashed.update(on_rosters - claimed)
     return frozenset(stashed)
@@ -156,6 +156,31 @@ class LeagueContext:
         return self.lineups.last_week(self.roster_id)
 
 
+def free_agents_when(
+    transaction: Transaction,
+    week: int,
+    outcomes: Mapping[str, Outcome],
+    context: LeagueContext,
+) -> frozenset[str] | None:
+    """The free agents of the week as the move went through, or None when not known.
+
+    Everyone not on a roster in the week is free, counting the players stashed on reserve
+    or taxi lists, whom the week's lists leave out. The matchups show the rosters once the
+    week's moves were made, so the players this move dropped count as free and the ones it
+    added do not, and the moves that went through later in the week are undone: what they
+    added was still free, and what they dropped was still on a roster.
+    """
+    on_rosters = rostered_in(context.lineups, week)
+    if on_rosters is None:
+        return None
+    stashed = stashed_in(context.lineups, context.listed, week)
+    free = (frozenset(outcomes) - on_rosters - stashed) | frozenset(transaction.drops)
+    for other in context.listed.get(week, ()):
+        if other.is_completed_move and later(other, transaction):
+            free = (free | frozenset(other.adds)) - frozenset(other.drops)
+    return free
+
+
 def grade_move(transaction: Transaction, context: LeagueContext) -> Move:
     """One move, with what the players added and dropped did next."""
     league, players, results = context.league, context.players, context.results
@@ -163,16 +188,8 @@ def grade_move(transaction: Transaction, context: LeagueContext) -> Move:
     weeks = weeks_in_play(transaction.made, results, out_after)
     outcomes = season_outcomes(replace(results, weeks=weeks), league.scoring, players)
     failed = transaction.is_failed_claim
-    # The free agents of the week: everyone not on a roster in it, counting the players
-    # stashed on reserve or taxi lists, whom the week's lists leave out. The matchups show
-    # the rosters once the week's moves were made, so the players this move dropped count
-    # as free and the ones it added do not.
     week = transaction.leg or 0
-    on_rosters = rostered_in(context.lineups, week)
-    free = None
-    if on_rosters is not None:
-        stashed = stashed_in(context.lineups, context.listed, week)
-        free = frozenset(outcomes) - on_rosters - stashed | frozenset(transaction.drops)
+    free = free_agents_when(transaction, week, outcomes, context)
     adds = []
     for player_id in transaction.adds:
         name, position = describe(player_id, players)
