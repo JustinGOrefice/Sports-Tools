@@ -35,10 +35,10 @@ NOTES = (
     "`matchups` counts it. A starter on a bye, ruled out or without an NFL team is left out, "
     "and so is a game that is over.",
     "A league is left out for the reason `matchups` gives.",
-    "A bet counts on a game that kicks off on the bet's day when its game names one of the "
-    "teams. One on a game that is over, on another week or sport or on more than one game, "
-    "or logged without a kickoff, is listed apart. To win is the profit a bet pays, without "
-    "the stake back.",
+    "A bet counts on a game that kicks off on the bet's day when every team its game names "
+    "plays in it. One on a game that is over, on another week or sport or on more than one "
+    "game, or logged without a kickoff, is listed apart. To win is the profit a bet pays, "
+    "without the stake back.",
 )
 
 

@@ -7,9 +7,10 @@ the matchups as they stand. A starter who will not score as he stands, because h
 bye, ruled out or without an NFL team, rides on nothing and is left out, as is a game that
 is over.
 
-An open bet rides on the game it is on: an NFL game that kicks off on the bet's day and
-whose team the bet's game names. A bet on another sport, on more than one game or logged
-without a kickoff cannot be tied to one game, and is kept apart.
+An open bet rides on the game it is on: an NFL game that kicks off on the bet's day and in
+which every team the bet's game names plays. A bet on another sport, on more than one game,
+such as a parlay over games on different days, or logged without a kickoff cannot be tied
+to one game, and is kept apart.
 """
 
 from collections.abc import Iterator, Sequence
@@ -19,7 +20,7 @@ from datetime import date, datetime
 from sports_tools.bets.models import Bet
 from sports_tools.lineup.matchup import GAME_LENGTH, Basis, Side
 from sports_tools.lineup.matchup_report import MatchupReport
-from sports_tools.odds.teams import named_in
+from sports_tools.odds.teams import NFL_TEAMS, named_in
 from sports_tools.odds.the_odds_api import NFL
 from sports_tools.projections.models import Game, Schedule
 from sports_tools.projections.outlook import PlayerOutlook
@@ -132,16 +133,21 @@ def _day(moment: datetime) -> date:
 
 
 def game_of(bet: Bet, games: Sequence[Game]) -> Game | None:
-    """The game a bet is on, among `games`. None when it is on none of them, or on several."""
+    """The game a bet is on, among `games`. None when it is on none of them, or on several.
+
+    Every team the bet's game names must play in the one game, so a parlay with a leg in
+    another game is on more than one, whatever day that game is.
+    """
     kickoff = bet.kickoff
-    if bet.sport != NFL or kickoff is None:
+    named = {team for team in NFL_TEAMS if named_in(bet.event, team)}
+    if bet.sport != NFL or kickoff is None or not named:
         return None
     found = [
         game
         for game in games
         if game.kickoff is not None
         and _day(game.kickoff) == _day(kickoff)
-        and (named_in(bet.event, game.home) or named_in(bet.event, game.away))
+        and named <= {game.home, game.away}
     ]
     return found[0] if len(found) == 1 else None
 

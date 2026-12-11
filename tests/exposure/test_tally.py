@@ -170,8 +170,12 @@ def test_an_open_bet_rides_on_its_game() -> None:
 
 def test_a_bet_in_the_owners_words_is_tied_by_a_nickname_and_the_day() -> None:
     typed = wager(event="Cowboys @ Chiefs", kickoff="2026-12-20", event_id=None)
+    one_team = wager(event="Chiefs team total", kickoff="2026-12-20", market="team_totals")
+    same_game = wager(event="Same-game parlay: Chiefs and Cowboys", market="parlay", point=None)
 
     assert game_of(typed, GAMES) == KC_GAME
+    assert game_of(one_team, GAMES) == KC_GAME
+    assert game_of(same_game, GAMES) == KC_GAME
 
 
 @pytest.mark.parametrize(
@@ -185,6 +189,11 @@ def test_a_bet_in_the_owners_words_is_tied_by_a_nickname_and_the_day() -> None:
         {"kickoff": "2026-12-21"},
         # A parlay on two games of the same day.
         {"event": "Parlay: Chiefs and Dolphins", "market": "parlay", "point": None},
+        # A parlay with its legs on different days: the Chiefs on Sunday and the Jets, who
+        # played on Thursday.
+        {"event": "Parlay: Chiefs and Jets", "market": "parlay", "point": None},
+        # No NFL team at all.
+        {"event": "Made-up Bowl"},
         # A game nobody plays this week.
         {"event": "Arizona Cardinals at Denver Broncos"},
     ],

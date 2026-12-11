@@ -1305,9 +1305,10 @@ rough order of value for the effort:
      league that `matchups` skips is left out for the same reason. It reads them after
      the week's last kickoff too, so a Monday night game still counts while it is on. A
      starter who will not score as he stands, and a game that is over, ride on nothing.
-   - A bet is tied to a game by the day of its kickoff and a team's nickname in its game,
-     from a table of the NFL's teams in `src/sports_tools/odds/teams.py`. A bet that
-     cannot be tied to one game still to finish is listed apart.
+   - A bet is tied to a game by the day of its kickoff and the teams its game names, by
+     nickname, from a table of the NFL's teams in `src/sports_tools/odds/teams.py`: every
+     team named must play in that one game. A bet that cannot be tied to one game still to
+     finish, such as a parlay with legs in two games, is listed apart.
    - It shows where things ride and gives no advice on them: no hedge and no pick.
 
    Left out so far: player props, which the log holds only in the owner's words, with no

@@ -349,10 +349,10 @@ Leagues left out
   league that `matchups` skips is left out for the same reason.
 - **Players in more than one lineup** lists anyone who starts in two of the week's lineups
   or more, yours or your opponents', with the leagues he starts in for you and against you.
-- **Bets.** An open bet counts on a game that kicks off on the bet's day when its game names
-  one of the teams, by the team's nickname, such as "Chiefs". A bet logged with `bets add
+- **Bets.** An open bet counts on a game that kicks off on the bet's day when every team its
+  game names, by nickname such as "Chiefs", plays in that game. A bet logged with `bets add
   --game` always does. One logged without a kickoff, on another sport or on more than one
-  game, such as a parlay, is listed apart, and so is one on a game that is over and not
+  game, such as a parlay with legs in two games, is listed apart, and so is one on a game that is over and not
   yet settled. "Of your own money" leaves out bonus bets, which put none at risk; "to win"
   is the profit, without the stake back. The log is `SPORTS_TOOLS_BETS_FILE`, as for
   `bets`; without one, only the lineups count.
