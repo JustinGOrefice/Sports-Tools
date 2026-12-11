@@ -4,22 +4,25 @@ from typing import Any
 
 import pytest
 
-from sports_tools.projections.models import Dataset
+from sports_tools.projections.models import Dataset, Schedule
+from sports_tools.review.lineups import Idle
 from sports_tools.review.season import (
     BEST_BALL,
     NO_TEAM,
     NO_WEEKS,
     SeasonReview,
     counts,
+    idle_players,
     past_weeks,
-    played_by_week,
     review_season,
+    team_that_week,
 )
 from sports_tools.sleeper.lineup import fetch_leagues, fetch_lineups
-from tests.fakes import USER_ID, FakeSleeper, league_json, standard_dataset
+from tests.fakes import USER_ID, FakeSleeper, game, league_json, log, standard_dataset
 from tests.review.builders import (
     league,
     matchups_path,
+    people,
     review_dataset,
     review_sleeper,
     rival_json,
@@ -233,11 +236,118 @@ def test_a_week_without_players_never_counts() -> None:
     assert not counts(league("QB"), side(["0"], {}), 5)
 
 
-def test_the_players_with_statistics_in_each_week() -> None:
-    played = played_by_week(review_dataset(), 2026)
+def bye_dataset(week: int) -> Dataset:
+    """The review's dataset, with DET and GB on a bye in one week.
 
-    assert sorted(played) == list(range(1, 15))
-    assert "102" in played[13]
-    assert "102" not in played[14]
-    assert "101" in played[14]
-    assert played_by_week(review_dataset(), 2025) == {}
+    Tad Ender (106) plays for DET and Flex Option (108) for GB, and the two teams meet
+    every other week.
+    """
+    standard = review_dataset()
+    games = [
+        played
+        for played in standard.schedule.games
+        if not (played.week == week and played.home == "DET")
+    ]
+    logs = {
+        player_id: [
+            entry for entry in entries if entry.week != week or entry.team not in ("DET", "GB")
+        ]
+        for player_id, entries in standard.logs.items()
+    }
+    return Dataset(logs, standard.positions, Schedule(games))
+
+
+def test_a_starter_on_a_bye_is_not_one_who_did_not_play(sleeper: FakeSleeper) -> None:
+    sleeper.routes[matchups_path(5)] = [
+        week_json(
+            ["101", "102", "103", "106", "105"],
+            {
+                "101": 18.2,
+                "102": 5.0,
+                "103": 17.0,
+                "105": 14.8,
+                "106": 0.0,
+                "107": 9.1,
+                "108": 0.0,
+            },
+        )
+    ]
+
+    week = review(sleeper, bye_dataset(5)).teams[0].weeks[0]
+
+    # Flex Option is on the same bye, so the only player to bring in is Hurt Runner.
+    (swap,) = week.tool_swaps
+    assert swap.bye
+    assert not swap.absent
+    assert not swap.is_call
+    assert (swap.slot, swap.gain) == ("FLEX", 9.1)
+    assert swap.sit is not None
+    assert swap.sit.name == "Tad Ender"
+    assert swap.start is not None
+    assert swap.start.name == "Hurt Runner"
+    assert week.tool_points == 64.1
+
+
+def test_the_players_without_statistics_are_told_apart_by_whether_their_team_played() -> None:
+    matchup = side(
+        ["101", "102", "106", "DET"], dict.fromkeys(["101", "102", "106", "108", "DET"], 0.0)
+    )
+    players = people(**{"101": "QB", "102": "RB", "106": "TE", "108": "WR", "DET": "DEF"})
+
+    # Rush Carrier (102) has no statistics in week 14, when his team played.
+    assert idle_players(matchup, players, review_dataset(), 2026, 14) == Idle(
+        byes=set(), absent={"102"}
+    )
+    # Tad Ender (106) and Flex Option (108) are on a bye in week 5 here. The statistics
+    # do not follow a team defence, so it is in neither group.
+    assert idle_players(matchup, players, bye_dataset(5), 2026, 5) == Idle(
+        byes={"106", "108"}, absent=set()
+    )
+    # Everyone the statistics follow played in week 13.
+    assert idle_players(matchup, players, review_dataset(), 2026, 13) == Idle(
+        byes=set(), absent=set()
+    )
+
+
+def test_a_bye_in_a_player_s_first_week_is_read_from_his_next_game() -> None:
+    matchup = side(["106"], {"106": 0.0})
+
+    idle = idle_players(matchup, people(**{"106": "TE"}), bye_dataset(1), 2026, 1)
+
+    assert idle == Idle(byes={"106"}, absent=set())
+
+
+def test_the_team_a_player_was_on_in_a_week_without_statistics() -> None:
+    logs = [
+        log(3, "KC", "DAL", season=2025),
+        log(2, "DAL", "KC"),
+        log(4, "MIA", "BUF"),
+        log(9, "BUF", "MIA"),
+    ]
+
+    # His last game before the week that season, or else his first game after it.
+    assert team_that_week(logs, 2026, 6, "SEA") == "MIA"
+    assert team_that_week(logs, 2026, 3, "SEA") == "DAL"
+    assert team_that_week(logs, 2026, 1, "SEA") == "DAL"
+    assert team_that_week(logs, 2026, 12, "SEA") == "BUF"
+    # With no game that season, the team Sleeper lists him on, if any.
+    assert team_that_week(logs[:1], 2026, 6, "SEA") == "SEA"
+    assert team_that_week(logs[:1], 2026, 6, None) is None
+
+
+def test_a_player_out_all_season_is_placed_by_the_team_sleeper_lists() -> None:
+    everyone = ["out", "gone", "unlisted"]
+    dataset = Dataset(
+        {player_id: [log(3, "KC", "DAL", season=2025)] for player_id in everyone},
+        dict.fromkeys(everyone, "RB"),
+        Schedule([game(6, "KC", "DAL", played=True)]),
+    )
+    players = people(out="RB", gone="RB")
+    players["out"] = players["out"].model_copy(update={"team": "SEA"})
+    matchup = side(everyone, dict.fromkeys(everyone, 0.0))
+
+    idle = idle_players(matchup, players, dataset, 2026, 6)
+
+    # SEA has no game in week 6, so he is on a bye. A player without a team now, and one
+    # Sleeper no longer lists, cannot be placed, so they count as not having played.
+    assert idle == Idle(byes={"out"}, absent={"gone", "unlisted"})

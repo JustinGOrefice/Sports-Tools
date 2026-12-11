@@ -21,9 +21,10 @@ NOTES = (
     "A stated percentage is the probability the tool gave that its pick would outscore "
     "yours. One season of calls is too few to judge those figures by: `sports-tools "
     "backtest` checks them on many more.",
-    "A player did not play when nflverse has no statistics for him that week, which is "
-    "also true of a player who was on the field and recorded none. The replay sits such a "
-    "starter. The tool could only have sat him if Sleeper listed him as out before kickoff.",
+    "A player did not play when his team had a game and nflverse has no statistics for him "
+    "that week, which is also true of a player who was on the field and recorded none. The "
+    "replay sits such a starter. The tool could only have sat him if Sleeper listed him as "
+    "out before kickoff.",
     "The replay uses each game's betting line as it stood near kickoff, and each player's "
     "position as Sleeper lists it now.",
     "Sleeper's past weeks do not say who was on the reserve or taxi list, so every player "
@@ -64,6 +65,8 @@ def describe_swap(swap: Swap) -> str:
         change = f"{describe(swap.start)} at {swap.slot}"
     if swap.sit is None:
         change += ", which you left empty"
+    elif swap.bye:
+        change += f" in place of {describe(swap.sit, points=False)}, who was on a bye"
     elif swap.absent:
         change += f" in place of {describe(swap.sit, points=False)}, who did not play"
     else:
@@ -153,6 +156,12 @@ def breakdown(summary: Summary) -> list[str]:
     lines = []
     if summary.calls.count:
         lines.append(calls_line(summary.calls))
+    if summary.byes:
+        lines.append(
+            f"{summary.bye_points:+,.2f} from replacing {counted(summary.byes, 'starter')} "
+            f"of yours who {'was' if summary.byes == 1 else 'were'} on a bye. The schedule "
+            "says so before the week, and the tool never starts a player on a bye."
+        )
     if summary.absent:
         lines.append(
             f"{summary.absent_points:+,.2f} from replacing "

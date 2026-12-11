@@ -7,14 +7,13 @@ give the lineup the owner set each week and what every player on the team scored
 The command line calls this, and the web service can call the same function.
 """
 
-from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from sports_tools.backtest.replay import finished_weeks, replay_season
-from sports_tools.projections.models import Dataset
+from sports_tools.projections.models import Dataset, GameLog
 from sports_tools.projections.sources import source_factory
-from sports_tools.review.lineups import WeekReview, review_week
+from sports_tools.review.lineups import Idle, WeekReview, review_week
 from sports_tools.sleeper import SleeperClient
 from sports_tools.sleeper.lineup import LeagueLineup, find_roster
 from sports_tools.sleeper.models import League, Matchup, Player, User
@@ -45,14 +44,41 @@ class SeasonReview:
     teams: Sequence[TeamReview]
 
 
-def played_by_week(dataset: Dataset, season: int) -> dict[int, set[str]]:
-    """The players with statistics in each week of a season."""
-    played: dict[int, set[str]] = defaultdict(set)
-    for player_id, logs in dataset.logs.items():
-        for log in logs:
-            if log.season == season:
-                played[log.week].add(player_id)
-    return played
+def team_that_week(
+    logs: Sequence[GameLog], season: int, week: int, listed: str | None
+) -> str | None:
+    """The team a player was on in a week he has no statistics for.
+
+    The team of his last game before it that season, or else of his first game after it.
+    With no game that season, `listed`: the team Sleeper has him on now.
+    """
+    earlier = [log.team for log in logs if log.season == season and log.week < week]
+    if earlier:
+        return earlier[-1]
+    later = [log.team for log in logs if log.season == season and log.week > week]
+    return later[0] if later else listed
+
+
+def idle_players(
+    matchup: Matchup, players: Mapping[str, Player], dataset: Dataset, season: int, week: int
+) -> Idle:
+    """The players on a team with no statistics for a week, apart by whether their team played.
+
+    Only players the statistics follow are looked at, which leaves out team defences. A
+    bye is in the schedule before the week, where nothing here says beforehand that a
+    player whose team played would not.
+    """
+    byes: set[str] = set()
+    absent: set[str] = set()
+    for player_id in (*matchup.starters, *matchup.players):
+        logs = dataset.logs.get(player_id)
+        if logs is None or any(log.when == (season, week) for log in logs):
+            continue
+        listed = players[player_id].team if player_id in players else None
+        team = team_that_week(logs, season, week, listed)
+        on_bye = team is not None and dataset.schedule.game_for(season, week, team) is None
+        (byes if on_bye else absent).add(player_id)
+    return Idle(byes=byes, absent=absent)
 
 
 def counts(league: League, matchup: Matchup, week: int) -> bool:
@@ -125,7 +151,6 @@ def review_team(
     projected = {
         week.week: {player.player_id: player for player in week.players} for week in replayed
     }
-    played = played_by_week(dataset, season)
     reviews = []
     # Whether the team has had players in an earlier week.
     fielded = False
@@ -141,12 +166,6 @@ def review_team(
         fielded = fielded or (mine is not None and bool(mine.players))
         if mine is None or week not in past.weeks or not counts(league, mine, week):
             continue
-        # The statistics follow these players, and have nothing for them this week.
-        absent = {
-            player_id
-            for player_id in (*mine.starters, *mine.players)
-            if player_id in dataset.logs and player_id not in played[week]
-        }
         reviews.append(
             review_week(
                 league,
@@ -154,7 +173,7 @@ def review_team(
                 mine,
                 players,
                 projected.get(week, {}),
-                absent=absent,
+                idle=idle_players(mine, players, dataset, season, week),
                 opponent=_opponent(matchups, mine),
             )
         )

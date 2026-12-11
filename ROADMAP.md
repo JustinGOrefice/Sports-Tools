@@ -736,9 +736,12 @@ for the first kind:
 - Where the owner and the tool started different players who both played, the points
   they scored settle the call. A season's calls are counted with how often each side was
   ahead, the probability the tool stated for its picks and how many it rated coin flips.
-- A starter with no statistics for the week is sat, as the engine sits a player listed
-  as out, and what his replacement scored is counted apart from the calls. The replay
-  only knows afterwards that he did not play.
+- A starter whose team played and who has no statistics for the week is sat, as the
+  engine sits a player listed as out, and what his replacement scored is counted apart
+  from the calls. The replay only knows afterwards that he did not play.
+- A starter on a bye is sat as well, and counted on a line of his own, because the
+  schedule says so before the week and the tool never starts a player on a bye. His team
+  that week is the one he last played for.
 - The record is given as played, and with the tool's lineups and the best lineups
   against the same opponents' scores.
 - A week of the league's playoffs without a game is left out, and so is a best-ball

@@ -269,10 +269,14 @@ picks the tool's lineups with the [usage model](#a-second-source-the-usage-model
   gives the probability the tool stated for its picks and how many of those calls it
   rated a coin flip. One season is a few dozen calls at most, which is too few to judge
   the percentages by. The [backtest](#backtest) checks them on thousands.
-- **Starters who did not play** are counted apart. The replay sits a starter who has no
-  statistics for the week and starts the next player, as the tool does once Sleeper
-  lists a player as out. It only knows afterwards that he did not play, so treat that
-  line as what a check of your lineup before kickoff could have saved at most.
+- **Starters on a bye** are counted on a line of their own. The schedule says so before
+  the week and the tool never starts a player on a bye, so those points could have been
+  known in full.
+- **Starters who did not play** are counted apart as well. The replay sits a starter
+  whose team played and who has no statistics for the week, and starts the next player,
+  as the tool does once Sleeper lists a player as out. It only knows afterwards that he
+  did not play, so treat that line as what a check of your lineup before kickoff could
+  have saved at most.
 - **Record.** Your results in the weeks with an opponent, and what they would have been
   with the tool's lineups and with the best lineups against the same opponents' scores.
 - **Which weeks.** Every finished week in which your team had players. A week of the

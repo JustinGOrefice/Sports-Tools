@@ -6,6 +6,7 @@ from sports_tools.lineup.confidence import chance_to_outscore
 from sports_tools.review import lineups
 from sports_tools.review.lineups import (
     Calls,
+    Idle,
     Record,
     Scored,
     Swap,
@@ -116,7 +117,9 @@ def test_a_starter_with_no_statistics_is_sat_and_counted_apart() -> None:
     points = SCORED | {"rush": 0.0}
     projected = {key: player for key, player in PROJECTED.items() if key != "rush"}
 
-    week = review_week(LEAGUE, 5, side(STARTERS, points), PLAYERS, projected, absent={"rush"})
+    week = review_week(
+        LEAGUE, 5, side(STARTERS, points), PLAYERS, projected, idle=Idle(absent={"rush"})
+    )
 
     absent, call = week.tool_swaps
     assert (absent.slot, absent.start, absent.sit) == ("RB", scored("spare"), scored("rush", 0.0))
@@ -141,7 +144,7 @@ def test_an_absent_starter_nobody_can_replace_is_not_a_swap() -> None:
         side(["quinn", "rush"], points),
         PLAYERS,
         {"quinn": PROJECTED["quinn"], "wade": PROJECTED["wade"]},
-        absent={"rush"},
+        idle=Idle(absent={"rush"}),
     )
 
     assert week.tool_swaps == ()
@@ -152,7 +155,64 @@ def test_an_absent_player_on_the_bench_is_not_started() -> None:
     projected = {key: player for key, player in PROJECTED.items() if key != "tad"}
 
     week = review_week(
-        LEAGUE, 5, side(STARTERS, SCORED | {"tad": 0.0}), PLAYERS, projected, absent={"tad"}
+        LEAGUE,
+        5,
+        side(STARTERS, SCORED | {"tad": 0.0}),
+        PLAYERS,
+        projected,
+        idle=Idle(absent={"tad"}),
+    )
+
+    assert week.tool_swaps == ()
+
+
+def test_a_starter_on_a_bye_is_sat_and_counted_on_his_own() -> None:
+    points = SCORED | {"rush": 0.0}
+    projected = {key: player for key, player in PROJECTED.items() if key != "rush"}
+
+    week = review_week(
+        LEAGUE, 7, side(STARTERS, points), PLAYERS, projected, idle=Idle(byes={"rush"})
+    )
+
+    bye, call = week.tool_swaps
+    assert (bye.slot, bye.start, bye.sit) == ("RB", scored("spare"), scored("rush", 0.0))
+    assert bye.bye
+    # The schedule said so beforehand, so it is neither hindsight nor a call.
+    assert not bye.absent
+    assert not bye.is_call
+    assert bye.confidence is None
+    assert bye.gain == 14.0
+    assert call.is_call
+    assert week.tool_points == 45.0
+    assert week.best_swaps[0] == Swap("RB", scored("spare"), scored("rush", 0.0), bye=True)
+
+
+def test_a_starter_on_a_bye_nobody_can_replace_is_not_a_swap() -> None:
+    lone = league("QB", "RB", "BN")
+    points = {"quinn": 20.0, "rush": 0.0, "wade": 9.0}
+
+    week = review_week(
+        lone,
+        7,
+        side(["quinn", "rush"], points),
+        PLAYERS,
+        {"quinn": PROJECTED["quinn"], "wade": PROJECTED["wade"]},
+        idle=Idle(byes={"rush"}),
+    )
+
+    assert week.tool_swaps == ()
+
+
+def test_a_player_on_a_bye_is_not_brought_in_from_the_bench() -> None:
+    projected = {key: player for key, player in PROJECTED.items() if key != "tad"}
+
+    week = review_week(
+        LEAGUE,
+        7,
+        side(STARTERS, SCORED | {"tad": 0.0}),
+        PLAYERS,
+        projected,
+        idle=Idle(byes={"tad"}),
     )
 
     assert week.tool_swaps == ()
@@ -312,11 +372,12 @@ def test_a_season_is_added_up() -> None:
             2,
             points=90.0,
             best_points=120.0,
-            tool_points=101.0,
+            tool_points=108.0,
             tool_swaps=(
                 swap(3.0, 8.0, confidence=0.52),
                 swap(6.0, 6.0, confidence=0.6),
                 swap(12.0, 0.0, absent=True),
+                swap(7.0, 0.0, bye=True),
                 swap(4.0, None),
             ),
             score=95.0,
@@ -329,11 +390,11 @@ def test_a_season_is_added_up() -> None:
     summary = summarize(weeks)
 
     assert summary.weeks == 3
-    assert (summary.points, summary.best_points, summary.tool_points) == (290.0, 330.0, 307.0)
+    assert (summary.points, summary.best_points, summary.tool_points) == (290.0, 330.0, 314.0)
     assert summary.left_on_bench == 40.0
-    assert summary.tool_gain == 17.0
+    assert summary.tool_gain == 24.0
     assert summary.share == pytest.approx(290 / 330)
-    assert summary.tool_share == pytest.approx(307 / 330)
+    assert summary.tool_share == pytest.approx(314 / 330)
     assert summary.calls == Calls(
         count=3,
         points=1.0,
@@ -344,6 +405,7 @@ def test_a_season_is_added_up() -> None:
     )
     assert summary.calls.level == 1
     assert (summary.absent, summary.absent_points) == (1, 12.0)
+    assert (summary.byes, summary.bye_points) == (1, 7.0)
     assert (summary.empty, summary.empty_points) == (1, 4.0)
     # As played: a loss and a tie. The tool's lineups win both, and so do the best.
     assert summary.record == Record(0, 1, 1)

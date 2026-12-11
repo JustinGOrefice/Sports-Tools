@@ -62,6 +62,11 @@ def test_a_player_is_described_with_his_position_and_his_points() -> None:
             "Wade Receiver (WR, 6.00) at FLEX in place of Rush Carrier (RB), who did not play: "
             "+6.00",
         ),
+        (
+            swap(6.0, 0.0, bye=True),
+            "Wade Receiver (WR, 6.00) at FLEX in place of Rush Carrier (RB), who was on a bye: "
+            "+6.00",
+        ),
         (swap(6.0, None), "Wade Receiver (WR, 6.00) at FLEX, which you left empty: +6.00"),
         (swap(None, -2.0, "RB"), "Nobody at RB in place of Rush Carrier (RB, -2.00): +2.00"),
     ],
@@ -185,6 +190,7 @@ def test_the_difference_is_broken_down_by_kind() -> None:
                 tool_points=122.0,
                 tool_swaps=(
                     swap(10.0, 4.0, confidence=0.7),
+                    swap(7.0, 0.0, bye=True),
                     swap(12.0, 0.0, absent=True),
                     swap(4.0, None),
                 ),
@@ -192,9 +198,13 @@ def test_the_difference_is_broken_down_by_kind() -> None:
         ]
     )
 
-    calls, absent, empty = breakdown(season)
+    calls, byes, absent, empty = breakdown(season)
 
     assert calls.startswith("+6.00 from 1 call between two players who both played.")
+    assert byes == (
+        "+7.00 from replacing 1 starter of yours who was on a bye. The schedule says so "
+        "before the week, and the tool never starts a player on a bye."
+    )
     assert absent == (
         "+12.00 from replacing 1 starter of yours who did not play. The replay only knows "
         "that afterwards, where the tool sits a player once Sleeper lists him as out."
@@ -203,12 +213,14 @@ def test_the_difference_is_broken_down_by_kind() -> None:
     assert breakdown(summarize([week(1)])) == []
 
 
-def test_several_absent_starters_and_empty_slots() -> None:
+def test_several_starters_on_a_bye_or_absent_and_several_empty_slots() -> None:
     season = summarize(
         [
             week(
                 1,
                 tool_swaps=(
+                    swap(7.0, 0.0, bye=True),
+                    swap(2.5, 0.0, "WR", bye=True),
                     swap(12.0, 0.0, absent=True),
                     swap(3.0, 0.0, "RB", absent=True),
                     swap(4.0, None),
@@ -218,8 +230,9 @@ def test_several_absent_starters_and_empty_slots() -> None:
         ]
     )
 
-    absent, empty = breakdown(season)
+    byes, absent, empty = breakdown(season)
 
+    assert byes.startswith("+9.50 from replacing 2 starters of yours who were on a bye.")
     assert absent.startswith("+15.00 from replacing 2 starters of yours who did not play.")
     assert empty == "+5.50 from filling 2 slots you left empty."
 

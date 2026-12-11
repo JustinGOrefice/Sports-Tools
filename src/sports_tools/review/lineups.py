@@ -12,9 +12,11 @@ player scored under the league's rules. They do not say who was on the reserve o
 list that week, so every player who was not starting counts as bench.
 
 The replay knows who went on to play and not who was listed as injured beforehand. A
-player with no statistics for the week is sat, as the lineup engine sits a player listed
-as out. The tool could only have done that when his status said so before kickoff, so
-those swaps are counted apart from the calls between two players who both played.
+player whose team played and who has no statistics for the week is sat, as the lineup
+engine sits a player listed as out. The tool could only have done that when his status
+said so before kickoff, so those swaps are counted apart from the calls between two
+players who both played. A player on a bye is sat too, and counted on a line of his own:
+the schedule says so before the week, and the tool never starts a player on a bye.
 """
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -64,8 +66,11 @@ class Swap:
     # The tool's stated probability that `start` outscores `sit`. None for the best
     # lineup's swaps, and when either player had no projection.
     confidence: float | None = None
-    # Whether `sit` had no statistics that week: he did not play, or recorded nothing.
+    # Whether `sit` had no statistics that week though his team played: he did not play,
+    # or recorded nothing.
     absent: bool = False
+    # Whether `sit` was on a bye that week, which the schedule says beforehand.
+    bye: bool = False
 
     @property
     def gain(self) -> float:
@@ -81,7 +86,7 @@ class Swap:
     @property
     def is_call(self) -> bool:
         """Whether it sets one player against another who also played."""
-        return not self.absent and not self.fills_empty_slot
+        return not self.absent and not self.bye and not self.fills_empty_slot
 
     @property
     def coin_flip(self) -> bool:
@@ -156,8 +161,11 @@ class Summary:
     best_points: float
     tool_points: float
     calls: Calls
-    # The owner's starters with no statistics whom the tool replaced, and what their
-    # replacements scored.
+    # The owner's starters on a bye whom the tool replaced, and what their replacements
+    # scored.
+    byes: int
+    bye_points: float
+    # The same for the starters whose team played and who have no statistics.
     absent: int
     absent_points: float
     # The slots the owner left empty that the tool filled, and what those players scored.
@@ -219,15 +227,19 @@ def _hindsight(player: Scored) -> PlayerOutlook:
     )
 
 
-def _foresight(player: Scored, projected: GradedPlayer | None, absent: bool) -> PlayerOutlook:
+def _foresight(
+    player: Scored, projected: GradedPlayer | None, *, absent: bool, bye: bool
+) -> PlayerOutlook:
     """The player as the tool would have seen him before the week."""
     if projected is None:
-        # Without a projection the engine leaves a starter where he is, unless he is absent.
+        # Without a projection the engine leaves a starter where he is, unless he is on a
+        # bye or absent.
         return PlayerOutlook(
             player.player_id,
             player.name,
             player.position,
             injury_status=DID_NOT_PLAY if absent else None,
+            bye=bye,
         )
     return PlayerOutlook(
         player.player_id,
@@ -254,24 +266,37 @@ def _lineup_points(advice: Advice, scores: Mapping[str, Scored]) -> float:
     return _total(scores[call.player.player_id].points for call in advice.calls if call.player)
 
 
+@dataclass(frozen=True)
+class Idle:
+    """The players on the team with no statistics for the week, by why."""
+
+    # Their team had no game.
+    byes: Collection[str] = ()
+    # Their team played.
+    absent: Collection[str] = ()
+
+
 def _swaps(
-    advice: Advice, scores: Mapping[str, Scored], absent: Collection[str], *, stated: bool
+    advice: Advice, scores: Mapping[str, Scored], idle: Idle, *, stated: bool
 ) -> tuple[Swap, ...]:
     """How a lineup differs from the owner's: who comes in, and for whom."""
     swaps = []
     for change in advice.changes:
         start, sit = change.start, change.sit
-        missing = sit is not None and sit.player_id in absent
-        if start is None and missing:
+        bye = sit is not None and sit.player_id in idle.byes
+        absent = sit is not None and sit.player_id in idle.absent
+        if start is None and (bye or absent):
             continue  # nobody could take his place, and he scored nothing either way
-        confidence = _stated(start, sit) if stated and start and sit and not missing else None
+        played = not bye and not absent
+        confidence = _stated(start, sit) if stated and start and sit and played else None
         swaps.append(
             Swap(
                 slot=change.slot,
                 start=scores[start.player_id] if start else None,
                 sit=scores[sit.player_id] if sit else None,
                 confidence=confidence,
-                absent=missing,
+                absent=absent,
+                bye=bye,
             )
         )
     return tuple(swaps)
@@ -284,15 +309,16 @@ def review_week(  # noqa: PLR0913 - the optional arguments are named
     players: Mapping[str, Player],
     projected: Mapping[str, GradedPlayer],
     *,
-    absent: Collection[str] = (),
+    idle: Idle | None = None,
     opponent: Matchup | None = None,
 ) -> WeekReview:
     """Grade the lineup one team set in one finished week.
 
     `matchup` is the team's side of the week as Sleeper has it. `projected` holds what the
-    tool would have projected beforehand for each player who went on to play, and `absent`
+    tool would have projected beforehand for each player who went on to play, and `idle`
     the players the statistics follow who have none for the week.
     """
+    idle = idle or Idle()
     scores = _scores(matchup, players)
     roster = Roster(
         roster_id=matchup.roster_id, starters=list(matchup.starters), players=list(scores)
@@ -302,7 +328,9 @@ def review_week(  # noqa: PLR0913 - the optional arguments are named
     tool = advise(
         lineup,
         {
-            key: _foresight(player, projected.get(key), key in absent)
+            key: _foresight(
+                player, projected.get(key), absent=key in idle.absent, bye=key in idle.byes
+            )
             for key, player in scores.items()
         },
         _NOW,
@@ -313,9 +341,9 @@ def review_week(  # noqa: PLR0913 - the optional arguments are named
             scores[player_id].points for player_id in matchup.starters if player_id in scores
         ),
         best_points=_lineup_points(best, scores),
-        best_swaps=_swaps(best, scores, absent, stated=False),
+        best_swaps=_swaps(best, scores, idle, stated=False),
         tool_points=_lineup_points(tool, scores),
-        tool_swaps=_swaps(tool, scores, absent, stated=True),
+        tool_swaps=_swaps(tool, scores, idle, stated=True),
         score=official_points(matchup) if opponent else None,
         opponent_score=official_points(opponent) if opponent else None,
     )
@@ -347,6 +375,7 @@ def _calls(swaps: Sequence[Swap]) -> Calls:
 def summarize(weeks: Sequence[WeekReview]) -> Summary:
     """Add a team's reviewed weeks up."""
     swaps = [swap for week in weeks for swap in week.tool_swaps]
+    byes = [swap for swap in swaps if swap.bye]
     absent = [swap for swap in swaps if swap.absent]
     empty = [swap for swap in swaps if swap.fills_empty_slot]
     games = [week for week in weeks if week.score is not None and week.opponent_score is not None]
@@ -364,6 +393,8 @@ def summarize(weeks: Sequence[WeekReview]) -> Summary:
         best_points=_total(week.best_points for week in weeks),
         tool_points=_total(week.tool_points for week in weeks),
         calls=_calls(swaps),
+        byes=len(byes),
+        bye_points=_total(swap.gain for swap in byes),
         absent=len(absent),
         absent_points=_total(swap.gain for swap in absent),
         empty=len(empty),
