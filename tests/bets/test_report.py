@@ -196,6 +196,24 @@ def test_the_report_says_so_when_there_is_nothing_to_report_yet() -> None:
     assert "Open bets: 1, with $0.00 of your own money on them." in text
 
 
+def test_the_report_does_not_send_you_to_read_a_closing_price_no_open_bet_can_have() -> None:
+    # A prop gets no closing price, and neither does a bet logged in the owner's own words.
+    prop = bet(market="player_points", selection="Made-up Player 30+ points", point=None)
+    own_words = bet(id=2, event_id=None)
+    waiting = bet(id=3)
+
+    for unreadable in ([prop], [own_words], [prop, own_words], []):
+        text = render_report(unreadable, NOW)
+        assert (
+            "  No bet has a closing price, and no open bet can be given one: that takes a "
+            "moneyline, a spread or a total logged with --game."
+        ) in text
+        assert "Run `sports-tools bets close`" not in text
+    assert "  No bet has a closing price yet. Run `sports-tools bets close`" in render_report(
+        [prop, waiting], NOW
+    )
+
+
 def test_a_return_is_left_out_when_only_bonus_bets_have_settled() -> None:
     text = render_report([settled("won", bonus_bet=True, odds=150)], EVENING)
 

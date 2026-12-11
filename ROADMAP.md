@@ -14,9 +14,11 @@ performance review, which is outside the numbered phases, grades the owner's lin
 picks, trades and waiver moves. None of Phases 2 to 7 is marked done, because each section
 below still lists what is left. Most of that is running what is built. The Sleeper commands,
 the backtest and the performance review have been run on real data, and on 2026-12-11 so
-were `start-sit`, `waivers` and, with the example promotions, `promos`. The web app, the
-smart bets and the bet log are recorded here as run against made-up data only. The first
-of the extras, lineup alerts, is built as a command. Not built yet are hosting and a login
+were `start-sit`, `waivers`, `alerts`, `smart-bets`, the bet log with the owner's bankroll
+rules and a first real bet, the web app's service and, with the example promotions,
+`promos`. Still to come are a look at the web app in a browser and on a phone, the owner's
+own promotions, a settled bet and a closing price. The first of the extras, lineup alerts,
+is built as a command. Not built yet are hosting and a login
 for the web app, the scheduled jobs and notifications that wait for them, and the other
 extras.
 
@@ -288,6 +290,9 @@ two things:
   one labelled a coin flip and one not, because the label is decided before rounding.
   This is left as it is.
 
+It was run again that day once the changes were marked, and the two that were coin flips
+said so, on the command line and in the service's answer.
+
 Still to do: look at the page on a phone.
 
 ### Phase 3: Waiver wire
@@ -425,9 +430,16 @@ records and wait for the same; the bet log and the promotions in SQLite, which s
 their files while the command line writes them; and scheduled jobs, the weekly digest and
 the pre-kickoff alert.
 
-Still to do: look at it in a browser and on a phone, install it on a phone over https, and
-run it against the owner's leagues, promotions and bet log. It has only been tested
-against made-up data, by its own tests and by its pages drawn from the service's answers.
+On 2026-12-11 the service was built and run against the owner's leagues, the example
+promotions, his bet log and his bankroll rules. Every path under `/api` answered, and each
+answer said what the command line had just printed: the lineup's changes with their
+coin-flip marks, the note for the team that is out of its league in place of waiver
+targets, the promotions with their warnings from the prices last read, the smart bets, the
+bet log, the bankroll and the last backtest run. Opening the pages cost no credits. The
+built app carries the notice. No answer of that run is recorded here.
+
+Still to do: look at it in a browser and on a phone, and install it on a phone over https.
+That run asked the service for its answers and did not draw the pages.
 
 ### Phase 5: Odds and promotion maximizer
 
@@ -527,6 +539,13 @@ on that day:
   neither is held against a rule. A rules file or a bet log that cannot be read now stops
   `promos`, as it stops `smart-bets`.
 
+It was run again on 2026-12-11 with the three decisions built and the owner's bankroll
+rules set, still with the example promotions. The year showed on the expiries in 2030. A
+leg that two or three books priced carried its warning, and one that seven priced did not.
+A stake and a hedge over the rules were each marked with the rule that binds, a bonus
+bet's stake and a deposit match were not, and a hedge was held to what the budget left
+once the first bet was counted. The read cost three credits again.
+
 Still to do: run it with the owner's own promotions.
 
 ### Phase 6: Smart bets and tracking
@@ -567,8 +586,13 @@ show it:
 Left out so far: player props and other markets that are read one game at a time, and
 the chance of a push on a whole-number line. An open bet in the log lowers the bankroll
 and the room before the loss limit, but not the maximum stake on its own game, so the
-list can suggest a full stake on a game the owner has already bet. The stakes from the
-bankroll rules have only been run against synthetic prices and made-up bets.
+list can suggest a full stake on a game the owner has already bet.
+
+`smart-bets` was run against real prices on 2026-12-11, with the owner's bankroll rules
+set. No price at either book beat the fair price by 1% or more, across the games listed,
+which the report calls the usual result. It cost no credits, because the prices `promos`
+had read a minute before were reused. So a stake sized by the rules has still only been
+seen against synthetic prices: that waits for a day when a price does beat the fair one.
 
 The bet log was built on 2026-12-10 in `src/sports_tools/bets/`, with `sports-tools bets`
 to keep it:
@@ -598,8 +622,24 @@ year, and asks for detailed records of those costs. The log holds each of those 
 None of this is tax advice, and the books' own statements remain the supporting proof.
 
 Left out so far: closing prices are read only when the owner runs the command, and
-props, parlays and bets logged in the owner's own words get no closing price. The commands
-have only been run against synthetic prices and made-up bets.
+props, parlays and bets logged in the owner's own words get no closing price.
+
+The owner logged a first real bet on 2026-12-11 and set his bankroll rules the same day.
+The bet was a player prop in a sport other than the NFL, found with the free game lookup
+under `--sport`, which is the first use of the log outside the NFL. `bets list`, `bets report` and
+`bets bankroll` read it, and the bankroll held the open stake back from the budget and
+from the room before the loss limit. No figure from the log is recorded here. Two things
+came of it:
+
+- The first attempt left out `--sport`, and the lookup, which defaults to the NFL, said
+  that no listed game had the team. The README's example was an NFL bet and did not say
+  that another sport needs the option, or that a prop's pick should name the player. It
+  says both now.
+- With only a prop open, `bets report` still said to run `bets close` to read closing
+  prices, which no bet in the log could be given. The report now says that when no open
+  bet can have one, and what kind of bet can.
+
+Still to do: settle a bet, and read a closing price for a moneyline, a spread or a total.
 
 ### Phase 7: Model quality
 
@@ -1021,15 +1061,14 @@ is built:
 
 - **Now to early January 2027.** The fantasy regular season is ending, and most leagues play
   their playoffs in Weeks 15 to 17. The weekly commands exist in time for them, and
-  `start-sit` and `waivers` were run against the owner's leagues on 2026-12-11. What still
-  helps this season is the web app against those leagues, which Phase 4 lists, and the
-  first of the extras, lineup alerts, which was built on 2026-12-11 and has yet to be run
-  against them.
+  `start-sit`, `waivers` and the first of the extras, lineup alerts, were run against the
+  owner's leagues on 2026-12-11, and so was the web app's service. What still helps this
+  season is a look at the web app in a browser and on a phone, which Phase 4 lists.
 - **January and February 2027.** The NFL playoffs and the Super Bowl are a busy period for
   sportsbook promotions. The key for The Odds API exists, and `promos` has been run
-  against real prices with the example promotions. This is the time to run it with the
-  owner's own promotions, and `smart-bets` and the bet log against real prices, which
-  Phases 5 and 6 still list.
+  against real prices with the example promotions, as have `smart-bets` and the bet log.
+  This is the time to run `promos` with the owner's own promotions, to settle bets and to
+  read closing prices, which Phases 5 and 6 still list.
 - **March to July 2027.** The offseason work. Hosting and a login for the web app, with the
   scheduled jobs and notifications that wait for them. The confidence settings under other
   scoring ([#31](https://github.com/JustinGOrefice/Sports-Tools/issues/31)). The player
@@ -1064,7 +1103,13 @@ rough order of value for the effort:
 
    Left out so far: a notification sent to a phone, a run on a timer, a place in the web
    app, and an injury report fresher than Sleeper's daily list, which needs a documented
-   source of its own. It has not been run against the owner's leagues.
+   source of its own.
+
+   It was run against the owner's leagues on 2026-12-11. It flagged each questionable
+   starter with the bench players who fit his slot and could still play, left out a
+   bench player on injured reserve and one whose game had been played, skipped the team
+   that is out of its league, and said that the injury statuses were most of a day old.
+   No result of that run is recorded here.
 2. **Matchup win probability and playoff odds.** Simulating the week and the rest of the season
    also shows when to prefer a safe player over a volatile one.
 3. **Prop lines as projection input.** Player prop markets are a strong signal for the
