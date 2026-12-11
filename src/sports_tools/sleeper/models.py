@@ -30,6 +30,8 @@ AUCTION_DRAFT = "auction"
 # The type of a transaction in which teams swap players, picks or budget, and the status
 # of one that went through.
 TRADE = "trade"
+WAIVER = "waiver"
+FREE_AGENT = "free_agent"
 TRANSACTION_COMPLETE = "complete"
 
 # The positions each starting slot accepts. A slot that is not listed accepts only the
@@ -322,10 +324,18 @@ class Transaction(SleeperModel):
     transaction_id: str
     # "trade", "waiver" or "free_agent".
     type: str
-    # "complete" once it went through.
+    # "complete" once it went through, and "failed" for a waiver claim that did not.
     status: str | None = None
     # The week it was made in.
     leg: int | None = None
+    # A waiver claim's bid, as {"waiver_bid": 44}, in a league with a waiver budget.
+    settings: Annotated[dict[str, object], BeforeValidator(_none_to_empty_dict)] = Field(
+        default_factory=dict
+    )
+    # Sleeper's notes, such as why a claim did not go through.
+    metadata: Annotated[dict[str, object], BeforeValidator(_none_to_empty_dict)] = Field(
+        default_factory=dict
+    )
     # The rosters involved.
     roster_ids: Annotated[list[int], BeforeValidator(_none_to_empty_list)] = Field(
         default_factory=list
@@ -348,8 +358,32 @@ class Transaction(SleeperModel):
     status_updated: int | None = None
 
     @property
+    def is_complete(self) -> bool:
+        return self.status == TRANSACTION_COMPLETE
+
+    @property
     def is_completed_trade(self) -> bool:
-        return self.type == TRADE and self.status == TRANSACTION_COMPLETE
+        return self.type == TRADE and self.is_complete
+
+    @property
+    def is_completed_move(self) -> bool:
+        """A waiver claim or free-agent move that went through."""
+        return self.type in (WAIVER, FREE_AGENT) and self.is_complete
+
+    @property
+    def is_failed_claim(self) -> bool:
+        return self.type == WAIVER and not self.is_complete
+
+    @property
+    def bid(self) -> int | None:
+        """A waiver claim's bid, when the league has a waiver budget."""
+        bid = self.settings.get("waiver_bid")
+        return bid if isinstance(bid, int) and not isinstance(bid, bool) else None
+
+    @property
+    def notes(self) -> str | None:
+        notes = self.metadata.get("notes")
+        return notes if isinstance(notes, str) and notes else None
 
     @property
     def made(self) -> datetime | None:

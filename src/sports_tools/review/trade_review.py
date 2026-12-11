@@ -18,6 +18,7 @@ from sports_tools.review.draft import Outcome
 from sports_tools.review.draft_review import Results, season_outcomes, weeks_after
 from sports_tools.review.season import NO_TEAM, counts
 from sports_tools.review.trades import Moved, Released, Trade, TradesSummary, summarize
+from sports_tools.review.transactions import owner_transactions
 from sports_tools.sleeper import SleeperClient
 from sports_tools.sleeper.lineup import LeagueLineup, find_roster
 from sports_tools.sleeper.models import (
@@ -81,22 +82,9 @@ def member_names(client: SleeperClient, league: League) -> dict[str, str]:
 def owner_trades(
     client: SleeperClient, league: League, roster_id: int, weeks: Sequence[int]
 ) -> list[Transaction]:
-    """The completed trades the owner's roster was in, from week 1 to the last week given.
-
-    Sleeper lists a league's transactions week by week. A trade is kept once, however
-    many weeks list it.
-    """
-    found: dict[str, Transaction] = {}
-    for week in range(1, max(weeks, default=0) + 1):
-        for transaction in client.transactions(league.league_id, week):
-            if transaction.is_completed_trade and roster_id in transaction.roster_ids:
-                found.setdefault(transaction.transaction_id, transaction)
-
-    def order(transaction: Transaction) -> tuple[float, int]:
-        made = transaction.made
-        return (made.timestamp() if made else 0.0, transaction.leg or 0)
-
-    return sorted(found.values(), key=order)
+    """The completed trades the owner's roster was in, in the order they went through."""
+    found = owner_transactions(client, league, roster_id, weeks)
+    return [transaction for transaction in found if transaction.is_completed_trade]
 
 
 @dataclass(frozen=True)
@@ -119,10 +107,11 @@ class LeagueWeeks:
             mine = next(
                 (item for item in self.matchups[number] if item.roster_id == roster_id), None
             )
-            has_players = mine is not None and bool(mine.players)
-            if fielded and not has_players:
+            # A side with no players marks the team out. A week with no side for it, as
+            # Sleeper answers for a week it has nothing on, says nothing either way.
+            if mine is not None and fielded and not mine.players:
                 return None
-            fielded = fielded or has_players
+            fielded = fielded or (mine is not None and bool(mine.players))
             if number == week:
                 if mine is None or not counts(self.league, mine, week):
                     return None
@@ -130,26 +119,44 @@ class LeagueWeeks:
         return None
 
 
-def credit(moved: Moved, weeks: Sequence[int], lineups: LeagueWeeks) -> Moved:
-    """What a player gave the team that got him, in the weeks given."""
+@dataclass(frozen=True)
+class Credit:
+    """What a player gave a team's lineup in some weeks, and how many weeks he was there."""
+
+    started: float = 0.0
+    rostered: float = 0.0
+    weeks_started: int = 0
+    weeks_rostered: int = 0
+
+
+def lineup_credit(
+    player_id: str, roster_id: int, weeks: Sequence[int], lineups: LeagueWeeks
+) -> Credit:
+    """A player's points in a team's lineup and on its roster, in the weeks given."""
     started = rostered = 0.0
     weeks_started = weeks_rostered = 0
     for week in weeks:
-        side = lineups.side(moved.receiver, week)
-        if side is None or moved.player_id not in side.players:
+        side = lineups.side(roster_id, week)
+        if side is None or player_id not in side.players:
             continue
-        points = side.players_points.get(moved.player_id, 0.0)
+        points = side.players_points.get(player_id, 0.0)
         rostered += points
         weeks_rostered += 1
-        if moved.player_id in side.starters:
+        if player_id in side.starters:
             started += points
             weeks_started += 1
+    return Credit(round(started, 2), round(rostered, 2), weeks_started, weeks_rostered)
+
+
+def credit(moved: Moved, weeks: Sequence[int], lineups: LeagueWeeks) -> Moved:
+    """What a player gave the team that got him, in the weeks given."""
+    given = lineup_credit(moved.player_id, moved.receiver, weeks, lineups)
     return replace(
         moved,
-        started=round(started, 2),
-        rostered=round(rostered, 2),
-        weeks_started=weeks_started,
-        weeks_rostered=weeks_rostered,
+        started=given.started,
+        rostered=given.rostered,
+        weeks_started=given.weeks_started,
+        weeks_rostered=given.weeks_rostered,
     )
 
 

@@ -145,8 +145,37 @@ def test_transactions(sleeper: FakeSleeper) -> None:
     assert trade.made is not None
     assert trade.made.timestamp() == 1789000000
     assert not move.is_completed_trade
+    assert move.is_completed_move
+    assert not move.is_failed_claim
     assert (move.adds, move.drops) == ({"110": 1}, {"102": 1})
+    assert move.bid == 44
+    assert move.notes is None
     assert move.made is None
+    assert not trade.is_completed_move
+    assert trade.bid is None
+
+
+def test_a_failed_waiver_claim(sleeper: FakeSleeper) -> None:
+    sleeper.routes[f"/league/{LEAGUE_ID}/transactions/4"] = [
+        {
+            "type": "waiver",
+            "transaction_id": "1",
+            "status": "failed",
+            "settings": {"waiver_bid": True, "seq": 2},
+            "metadata": {"notes": "Another team bid more."},
+            "adds": {"110": 1},
+        },
+        {"type": "waiver", "transaction_id": "2", "status": "failed", "metadata": {"notes": ""}},
+    ]
+
+    claim, bare = sleeper.client().transactions(LEAGUE_ID, 4)
+
+    assert claim.is_failed_claim
+    assert not claim.is_completed_move
+    # A bid is a number, so a flag in its place is no bid.
+    assert claim.bid is None
+    assert claim.notes == "Another team bid more."
+    assert bare.notes is None
 
 
 def test_a_trade_is_dated_by_its_proposal_without_a_status_change(sleeper: FakeSleeper) -> None:

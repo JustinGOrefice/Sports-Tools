@@ -404,3 +404,7 @@ def test_league_weeks_gives_a_side_only_while_the_team_is_in() -> None:
     assert lineups.side(1, 7) is None
     # A week the matchups were not read for, in a league where nobody is out.
     assert LeagueWeeks(league, {2: weeks[2]}).side(1, 3) is None
+    # A week Sleeper has no side for does not put the team out.
+    gap = LeagueWeeks(league, {2: weeks[2], 3: [], 4: weeks[6]})
+    assert gap.side(1, 3) is None
+    assert gap.side(1, 4) is not None

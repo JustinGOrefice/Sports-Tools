@@ -1,1 +1,1 @@
-"""A look back at the decisions the owner made: the lineups he set, his picks and his trades."""
+"""A look back at the decisions the owner made: lineups, draft picks, trades and waiver moves."""

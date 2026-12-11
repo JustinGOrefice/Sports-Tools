@@ -860,7 +860,45 @@ Left out of the review of the trades:
 
 It has not been run against the owner's leagues yet.
 
-Still to do: waiver moves, the fourth kind in the issue.
+Built on 2026-12-11 in the same package, with `sports-tools review waivers` to show it,
+for the fourth kind:
+
+- The same transactions call supplies the waiver claims and free-agent moves, complete and
+  failed, with the players added and dropped, the bid in a league with a waiver budget,
+  and Sleeper's note on a claim that did not go through. The reviews of the trades and
+  the moves read the league's transactions through one shared function.
+- A pickup is graded three ways, all results. His points in the owner's lineup in the
+  weeks after the move, from Sleeper's matchups, by the same crediting as the trades. What
+  he scored since wherever he played, from nflverse under the league's rules, beside what
+  the player dropped for him scored. And who else was there: the free agents of his
+  position that week who went on to score more, with the best of them named. Who was free
+  is everyone not on a roster in that week's matchups, which show the rosters once the
+  week's moves were made, so the players the move dropped count as free and the ones it
+  added do not.
+- A claim that failed is listed with its bid, the completed claim of the same week that
+  took the player and its bid, Sleeper's note, and what the player scored since: what
+  was missed. Its would-be drop is listed too.
+- A league's moves are added up: the moves that went through, the players picked up and
+  dropped, the budget spent, the failed claims, the lineup points from the pickups, what
+  the pickups and the drops scored since, and how many pickups no free agent of the same
+  position went on to outscore.
+- Reading the matchups for the trades showed that a week Sleeper has no side for a team
+  in was being read as the team's elimination. Only a side with no players marks that
+  now, as the review of the lineups has always read it.
+
+Left out of the review of the waiver moves:
+
+- The tool's own call for a past week. The `waivers` command needs the projections over
+  the weeks ahead, the roster as it stood and the injury reports of the time, and the
+  backtest's replay does not keep those. So there is nothing of the tool's own to compare
+  yet; the backtest's walk-forward projections could supply it later, as the issue notes.
+- The reserve and taxi lists of past weeks, as for the lineups: a player on a roster that
+  week counts as taken, wherever he sat.
+- A page in the web app.
+
+It has not been run against the owner's leagues yet. With this, each of the four kinds in
+[#33](https://github.com/JustinGOrefice/Sports-Tools/issues/33) is built, and the last
+item there, draft day against today, waits on the player values of #1.
 
 A further feature, asked for by the owner on 2026-12-11 and not built:
 

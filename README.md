@@ -30,6 +30,7 @@ uv run sports-tools waivers       # the free agents worth picking up, and who to
 uv run sports-tools review        # how the lineups you set did, week by week
 uv run sports-tools review draft  # how the picks you drafted have turned out
 uv run sports-tools review trades # what each side of your trades got afterwards
+uv run sports-tools review waivers  # what the players you picked up and dropped did next
 uv run sports-tools promos        # the best play for each sportsbook promotion you have
 uv run sports-tools smart-bets    # the prices at your books that beat the fair price
 uv run sports-tools bets report   # the return and closing-line value of the bets you log
@@ -227,8 +228,9 @@ Synthetic League (2026), week 15: Synthetic Squad
 ## Review
 
 `sports-tools review` looks back at your own decisions: the lineups you set, with
-`review draft` the picks your team made in [the draft](#the-draft), and with
-`review trades` what each side of [your trades](#trades) got afterwards.
+`review draft` the picks your team made in [the draft](#the-draft), with `review trades`
+what each side of [your trades](#trades) got afterwards, and with `review waivers` what
+the players you [picked up and dropped](#waiver-moves) did next.
 
 For every finished week of the season it sets your lineup beside two others made from the
 same players: the best lineup there was, picked with the results in hand, and the lineup
@@ -294,7 +296,7 @@ What it cannot tell you: Sleeper's past weeks do not say who was on the reserve 
 list, so every player who was not starting counts as bench, and the best lineup can hold a
 player you could not have started without a roster move. Positions are the ones Sleeper
 lists now. The replay uses each game's betting line as it stood near kickoff, and knows
-nothing of the injury reports before a game. Waiver moves are not reviewed yet.
+nothing of the injury reports before a game.
 
 The output holds your real league data, like the other reports, so it should not be
 committed or posted anywhere.
@@ -408,6 +410,57 @@ Synthetic League (2026): Synthetic Squad
 - **What is read.** Sleeper's transactions, week by week from week 1 to the last
   finished week; only your team's completed trades are kept. Team defences and
   individual defenders have no statistics here, so they count only in the lineup.
+
+`--week` and `--source` belong to the review of the lineups and are refused here. The
+output holds your real league data, so it should not be committed or posted anywhere.
+
+### Waiver moves
+
+`sports-tools review waivers` grades each waiver claim and free-agent move your team made
+on what the players did next, and lists the claims that failed. With made-up players:
+
+```
+Review of your teams' waiver claims and free-agent moves in 2026
+Graded on weeks 1 to 14.
+
+Synthetic League (2026): Synthetic Squad
+  Your team made 2 moves that went through, picking up 2 players and dropping 1, for $15
+  of waiver budget. 1 claim failed.
+  The players you picked up scored 86.00 points in your lineup. Since the moves, wherever
+  they played, the players you picked up scored 123.00 and the players you dropped 0.00:
+  +123.00 to you.
+  With the results in hand, 1 of your 2 graded pickups was the best free agent at his
+  position, and a free agent of the same position outscored the other 1.
+
+  Week 6 free-agent move, graded on weeks 6 to 14.
+      Pickup                              In the lineup  Weeks started  Since the move  Best free agent at his position since
+      Spare Back (RB)                             72.00         8 of 9           81.00  Hot Hand 126.00
+
+  Week 9 waiver claim for $30 that failed. The winning bid was $35 by Rival Manager.
+    Sore Catcher (WR) scored 144.00 since.
+    You would have dropped Flex Option (WR), who scored 63.00 since.
+```
+
+- **In the lineup** is what a pickup scored in your lineup in the weeks after the move, as
+  Sleeper recorded it. Points on the bench, or after he was dropped or traded, gave your
+  team nothing.
+- **Since the move** is what a player scored in those weeks wherever he played, from
+  nflverse's statistics under the league's rules, for the pickups and for the players
+  dropped. It is hindsight: what you would have had if either had been started every
+  week. A pickup into an open spot drops nobody, so he counts in full.
+- **Best free agent** is the player of the same position who was on nobody's roster that
+  week and went on to score the most, if he scored more than your pickup. Who was free is
+  read from the rosters Sleeper shows for that week, once the week's moves were made.
+  Hindsight again.
+- **Failed claims** are listed with the bid, the bid that took the player where another
+  claim did and whose it was, Sleeper's note on why, and what the player scored since.
+- **Which weeks.** A week counts when its first game kicked off after the move went
+  through. A week of the playoffs without a game, and the weeks after your team was
+  eliminated, count for nothing.
+- **All three measures are results.** An injury after a pickup counts as much as a bad
+  choice does. The tool's own waiver call for a past week is not replayed, so there is
+  nothing of its own to compare. Team defences and individual defenders have no
+  statistics here, so they count only in the lineup.
 
 `--week` and `--source` belong to the review of the lineups and are refused here. The
 output holds your real league data, so it should not be committed or posted anywhere.
@@ -939,7 +992,7 @@ src/sports_tools/   the package
   lineup/           the lineup optimizer, the confidence in each call and the report
   waivers/          the free-agent pool, the ranked targets with drops and bids
   review/           past weeks' lineups against the best there were and the tool's own,
-                    the draft's picks against the going rate, and the trades
+                    the draft's picks against the going rate, the trades and the waiver moves
   odds/             odds maths, the client for The Odds API and the consensus fair chance
   promos/           promotion types, their valuation, the best-play search and the report
   smart_bets/       the prices that beat the fair price, their stakes and the list

@@ -1,0 +1,229 @@
+"""The waiver moves of the owner's leagues, read from Sleeper and graded on what followed.
+
+Sleeper's documented transactions call gives each week's waiver claims and free-agent
+moves, complete and failed, with the players added and dropped and the bid. Its matchups
+give what every player on a team scored each week and who was in its lineup, and which
+players were on a roster that week, so the free agents of the week are everyone else.
+nflverse's statistics give what a player scored wherever he played, under the league's
+own rules.
+
+The command line calls this, and the web service can call the same function.
+"""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
+
+from sports_tools.review.draft import Outcome
+from sports_tools.review.draft_review import Results, season_outcomes, weeks_after
+from sports_tools.review.season import NO_TEAM
+from sports_tools.review.trade_review import (
+    LeagueWeeks,
+    lineup_credit,
+    member_names,
+    outcome_of,
+    team_names,
+)
+from sports_tools.review.transactions import involving, league_transactions
+from sports_tools.review.waivers import Dropped, Move, Pickup, WaiversSummary, summarize
+from sports_tools.sleeper import SleeperClient
+from sports_tools.sleeper.lineup import LeagueLineup, find_roster
+from sports_tools.sleeper.models import League, Player, Transaction, User
+
+NO_MOVES = "Sleeper lists no waiver claim or free-agent move of your team's in the weeks read."
+
+
+@dataclass(frozen=True)
+class TeamWaivers:
+    entry: LeagueLineup
+    # The owner's roster. None when he has no team in the league.
+    roster: int | None = None
+    # His team's moves, complete and failed, in the order they went through.
+    moves: tuple[Move, ...] = ()
+    # The name of each team in the league, by roster.
+    names: Mapping[int, str] = field(default_factory=dict)
+    summary: WaiversSummary | None = None
+    # Why there is nothing to review, when there is not.
+    skipped: str | None = None
+
+
+@dataclass(frozen=True)
+class WaiversReview:
+    season: int
+    # The finished weeks the moves are graded on, in order. Empty when there is none.
+    weeks: Sequence[int]
+    teams: Sequence[TeamWaivers]
+
+
+def _describe(player_id: str, players: Mapping[str, Player]) -> tuple[str, str | None]:
+    listed = players.get(player_id)
+    if listed is None:
+        return f"Unknown player {player_id}", None
+    return listed.name, listed.position
+
+
+def rostered_in(lineups: LeagueWeeks, week: int) -> frozenset[str] | None:
+    """Every player on a roster in a week, as Sleeper's matchups show them.
+
+    None when the week's matchups were not read, or list no players.
+    """
+    sides = lineups.matchups.get(week)
+    if not sides:
+        return None
+    players = frozenset(player for side in sides for player in side.players)
+    return players or None
+
+
+def compare_to_free_agents(
+    pickup: Pickup, free: frozenset[str] | None, outcomes: Mapping[str, Outcome]
+) -> Pickup:
+    """Set a pickup against the free agents of his position that week, by what they scored.
+
+    `free` holds the players on nobody's roster that week, or None when that is not known.
+    """
+    if free is None or pickup.since is None:
+        return pickup
+    better = [
+        outcome
+        for player_id, outcome in outcomes.items()
+        if player_id in free
+        and player_id != pickup.player_id
+        and outcome.position == pickup.since.position
+        and outcome.points > pickup.since.points
+    ]
+    return replace(
+        pickup,
+        outscored_by=len(better),
+        best_available=max(better, key=lambda outcome: outcome.points, default=None),
+    )
+
+
+def winning_claim(
+    transaction: Transaction, listed: Mapping[int, Sequence[Transaction]]
+) -> Transaction | None:
+    """The claim that took a player this failed claim asked for, in the same week."""
+    week = transaction.leg
+    if week is None:
+        return None
+    wanted = set(transaction.adds)
+    return next(
+        (
+            other
+            for other in listed.get(week, [])
+            if other.type == transaction.type
+            and other.is_complete
+            and wanted & set(other.adds)
+            and other.transaction_id != transaction.transaction_id
+        ),
+        None,
+    )
+
+
+@dataclass(frozen=True)
+class LeagueContext:
+    """What every move of one league is graded with."""
+
+    league: League
+    roster_id: int
+    players: Mapping[str, Player]
+    results: Results
+    lineups: LeagueWeeks
+    listed: Mapping[int, Sequence[Transaction]]
+
+
+def grade_move(transaction: Transaction, context: LeagueContext) -> Move:
+    """One move, with what the players added and dropped did next."""
+    league, players, results = context.league, context.players, context.results
+    weeks = weeks_after(transaction.made, results)
+    outcomes = season_outcomes(replace(results, weeks=weeks), league.scoring, players)
+    failed = transaction.is_failed_claim
+    # The free agents of the week: everyone not on a roster in it. The matchups show the
+    # rosters once the week's moves were made, so the players this move dropped count as
+    # free and the ones it added do not.
+    on_rosters = rostered_in(context.lineups, transaction.leg or 0)
+    free = None
+    if on_rosters is not None:
+        free = frozenset(outcomes) - on_rosters | frozenset(transaction.drops)
+    adds = []
+    for player_id in transaction.adds:
+        name, position = _describe(player_id, players)
+        pickup = Pickup(player_id, name, position, outcome_of(player_id, name, position, outcomes))
+        if not failed:
+            given = lineup_credit(player_id, context.roster_id, weeks, context.lineups)
+            pickup = replace(
+                pickup,
+                started=given.started,
+                rostered=given.rostered,
+                weeks_started=given.weeks_started,
+                weeks_rostered=given.weeks_rostered,
+            )
+            pickup = compare_to_free_agents(pickup, free, outcomes)
+        adds.append(pickup)
+    drops = []
+    for player_id in transaction.drops:
+        name, position = _describe(player_id, players)
+        since = outcome_of(player_id, name, position, outcomes)
+        drops.append(Dropped(player_id, name, position, since))
+    winner = winning_claim(transaction, context.listed) if failed else None
+    return Move(
+        transaction_id=transaction.transaction_id,
+        kind=transaction.type,
+        week=transaction.leg,
+        made=transaction.made,
+        weeks=tuple(weeks),
+        adds=tuple(adds),
+        drops=tuple(drops),
+        bid=transaction.bid,
+        failed=failed,
+        notes=transaction.notes if failed else None,
+        winning_bid=winner.bid if winner else None,
+        winner=winner.roster_ids[0] if winner and winner.roster_ids else None,
+    )
+
+
+def review_team(
+    client: SleeperClient,
+    user: User,
+    entry: LeagueLineup,
+    players: Mapping[str, Player],
+    results: Results,
+) -> TeamWaivers:
+    """The owner's waiver claims and free-agent moves in one league."""
+    league = entry.league
+    rosters = client.rosters(league.league_id)
+    roster = find_roster(rosters, user.user_id)
+    if entry.lineup is None or roster is None:
+        return TeamWaivers(entry, skipped=NO_TEAM)
+    listed = league_transactions(client, league, results.weeks)
+    found = [
+        transaction
+        for transaction in involving(listed, roster.roster_id)
+        if transaction.is_completed_move or transaction.is_failed_claim
+    ]
+    if not found:
+        return TeamWaivers(entry, roster.roster_id, skipped=NO_MOVES)
+    lineups = LeagueWeeks(
+        league, {week: client.matchups(league.league_id, week) for week in results.weeks}
+    )
+    context = LeagueContext(league, roster.roster_id, players, results, lineups, listed)
+    moves = tuple(grade_move(transaction, context) for transaction in found)
+    return TeamWaivers(
+        entry,
+        roster.roster_id,
+        moves,
+        team_names(rosters, member_names(client, league), roster.roster_id),
+        summarize(moves),
+    )
+
+
+def review_waivers(
+    client: SleeperClient, user: User, lineups: Sequence[LeagueLineup], results: Results
+) -> WaiversReview:
+    """Review the players the owner's team picked up and dropped in each league.
+
+    With no finished week to grade them on, no move is reviewed.
+    """
+    if not results.weeks:
+        return WaiversReview(results.season, results.weeks, [])
+    players = client.players()
+    teams = [review_team(client, user, entry, players, results) for entry in lineups]
+    return WaiversReview(results.season, results.weeks, teams)
