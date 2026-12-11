@@ -1,1 +1,1 @@
-"""A look back at the decisions the owner made: so far, the lineup set each week."""
+"""A look back at the decisions the owner made: the lineups he set, his picks and his trades."""

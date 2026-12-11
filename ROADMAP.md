@@ -808,8 +808,8 @@ Left out of the review of the draft:
 - Auction drafts, which are named and not graded.
 - What a pick is worth beyond this season, in a keeper or dynasty league. That needs the
   player values of [#1](https://github.com/JustinGOrefice/Sports-Tools/issues/1).
-- What a pick was traded for. The review of trades, the third kind in the issue, is to
-  set the players and picks that changed hands against each other.
+- What a pick was traded for. The review of trades, below, sets the players and picks
+  that changed hands against each other.
 - Who was managing a team. A pick counts for the team it was made for, whoever entered
   it, so the picks of a manager the owner took over from count as the owner's.
 - Team defences and individual defenders, which the statistics do not follow.
@@ -818,7 +818,49 @@ Left out of the review of the draft:
 It was run against the owner's leagues on 2026-12-11: two snake drafts and a dynasty
 league's rookie draft. No result of that run is recorded here either.
 
-Still to do: trades and waiver moves, the other two kinds in the issue.
+Built on 2026-12-11 in the same package, with `sports-tools review trades` to show it,
+for the third kind:
+
+- Sleeper's documentation was read first. Its transactions call answers for one week of
+  a league with every trade, waiver claim and free-agent move: the type and status of
+  each, the rosters in it, the players added and dropped with the roster each went to or
+  left, the picks that changed hands with the roster each began with and the one that
+  gave it up, and any waiver budget sent. The call was added to the client, and the
+  review reads it for every week from the first to the last finished one, keeping only
+  the completed trades the owner's roster was in.
+- Each trade is graded two ways, and both are results. What each side got in its lineup
+  is a player's points in the lineup of the team that got him, in the weeks after the
+  trade, from Sleeper's matchups: points on the bench, or after he was traded on or
+  dropped, gave that team nothing. What the players scored since, wherever they played,
+  comes from nflverse's statistics under the league's rules, and is hindsight: what a
+  team would have had if a player had stayed. A player released to make room counts
+  among what that team gave up there.
+- A week counts when its first game kicked off after the trade went through, which is
+  the rule the draft review uses for a draft held in season, and the two now share it.
+  A week of the playoffs without a game, and the weeks after a team was eliminated, count
+  for nobody, by the same reading of Sleeper's matchups as the review of the lineups.
+- A pick of this season's draft is followed to the player taken with it, through the
+  draft board's columns as the draft review reads them, and he counts from the later of
+  the trade and the draft. Any other pick is listed and not valued, because that needs
+  the player values of [#1](https://github.com/JustinGOrefice/Sports-Tools/issues/1).
+  Waiver budget that changed hands is listed too.
+- A league's trades are added up by the lineup measure, with how many the owner came out
+  ahead in, behind in and level in.
+
+Left out of the review of the trades:
+
+- The decision as it stood on the day. Both measures are results, and the tool gave no
+  advice on the trade, so it has nothing of its own to compare. The trade analyzer in
+  "Other features worth building" would supply one.
+- A value for a pick that has not been used, and for a player beyond this season in a
+  keeper or dynasty league.
+- Team defences and individual defenders, which have no statistics here and so count
+  only in the lineup.
+- A page in the web app.
+
+It has not been run against the owner's leagues yet.
+
+Still to do: waiver moves, the fourth kind in the issue.
 
 A further feature, asked for by the owner on 2026-12-11 and not built:
 

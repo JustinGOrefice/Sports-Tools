@@ -27,6 +27,11 @@ DYNASTY_LEAGUE_TYPE = 2
 DRAFT_COMPLETE = "complete"
 AUCTION_DRAFT = "auction"
 
+# The type of a transaction in which teams swap players, picks or budget, and the status
+# of one that went through.
+TRADE = "trade"
+TRANSACTION_COMPLETE = "complete"
+
 # The positions each starting slot accepts. A slot that is not listed accepts only the
 # position of the same name.
 SLOT_ELIGIBILITY: Mapping[str, frozenset[str]] = {
@@ -288,6 +293,69 @@ class DraftPick(SleeperModel):
     metadata: Annotated[PickMetadata, BeforeValidator(_none_to_empty_dict)] = Field(
         default_factory=PickMetadata
     )
+
+
+class TradedPick(SleeperModel):
+    """A future draft pick that changed hands."""
+
+    # The season of the draft the pick belongs to, and its round.
+    season: str
+    round: int
+    # The roster the pick began with: it is that team's place in each round.
+    roster_id: int
+    # The roster that gave it up in this trade, and the one that got it.
+    previous_owner_id: int | None = None
+    owner_id: int | None = None
+
+
+class BudgetMove(SleeperModel):
+    """Waiver budget sent from one roster to another in a trade."""
+
+    sender: int
+    receiver: int
+    amount: int
+
+
+class Transaction(SleeperModel):
+    """A trade, a waiver claim or a free-agent move."""
+
+    transaction_id: str
+    # "trade", "waiver" or "free_agent".
+    type: str
+    # "complete" once it went through.
+    status: str | None = None
+    # The week it was made in.
+    leg: int | None = None
+    # The rosters involved.
+    roster_ids: Annotated[list[int], BeforeValidator(_none_to_empty_list)] = Field(
+        default_factory=list
+    )
+    # The players added and dropped, each with the roster he went to or left.
+    adds: Annotated[dict[str, int], BeforeValidator(_none_to_empty_dict)] = Field(
+        default_factory=dict
+    )
+    drops: Annotated[dict[str, int], BeforeValidator(_none_to_empty_dict)] = Field(
+        default_factory=dict
+    )
+    draft_picks: Annotated[list[TradedPick], BeforeValidator(_none_to_empty_list)] = Field(
+        default_factory=list
+    )
+    waiver_budget: Annotated[list[BudgetMove], BeforeValidator(_none_to_empty_list)] = Field(
+        default_factory=list
+    )
+    # When it was proposed and when its status last changed, in milliseconds since 1970.
+    created: int | None = None
+    status_updated: int | None = None
+
+    @property
+    def is_completed_trade(self) -> bool:
+        return self.type == TRADE and self.status == TRANSACTION_COMPLETE
+
+    @property
+    def made(self) -> datetime | None:
+        """When it went through, or else when it was proposed. None without either."""
+        moment = self.status_updated or self.created
+        return datetime.fromtimestamp(moment / 1000, UTC) if moment else None
 
 
 class NflState(SleeperModel):
