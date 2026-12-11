@@ -15,7 +15,7 @@ from sports_tools.projections.models import Dataset, GameLog
 from sports_tools.projections.sources import source_factory
 from sports_tools.review.lineups import Idle, WeekReview, review_week
 from sports_tools.sleeper import SleeperClient
-from sports_tools.sleeper.lineup import LeagueLineup, find_roster
+from sports_tools.sleeper.lineup import LeagueLineup, find_opponent, find_roster
 from sports_tools.sleeper.models import League, Matchup, Player, User
 
 NO_TEAM = "You have no team in this league."
@@ -105,20 +105,6 @@ def counts(league: League, matchup: Matchup, week: int) -> bool:
     return matchup.matchup_id is not None or not in_playoffs
 
 
-def _opponent(matchups: Sequence[Matchup], mine: Matchup) -> Matchup | None:
-    """The other roster in the same game. None when the week has no opponent."""
-    if mine.matchup_id is None:
-        return None
-    return next(
-        (
-            other
-            for other in matchups
-            if other.matchup_id == mine.matchup_id and other.roster_id != mine.roster_id
-        ),
-        None,
-    )
-
-
 @dataclass(frozen=True)
 class Past:
     """The finished weeks to review, and what replaying them takes."""
@@ -182,7 +168,7 @@ def review_team(
                 players,
                 projected.get(week, {}),
                 idle=idle_players(mine, players, dataset, season, week),
-                opponent=_opponent(matchups, mine),
+                opponent=find_opponent(matchups, mine),
             )
         )
     return TeamReview(entry, tuple(reviews), None if reviews else NO_WEEKS)

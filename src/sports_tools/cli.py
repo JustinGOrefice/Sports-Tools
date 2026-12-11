@@ -25,6 +25,7 @@ from sports_tools.betting import (
 from sports_tools.config import Settings, load_settings
 from sports_tools.lineup import alerts
 from sports_tools.lineup.alerts import GameWeek
+from sports_tools.lineup.matchup_report import render_text as render_matchups
 from sports_tools.lineup.report import Report, render_html, render_text
 from sports_tools.odds import OddsError, OddsSource, TheOddsApiClient
 from sports_tools.odds.models import FEATURED_MARKETS
@@ -65,6 +66,7 @@ from sports_tools.waivers.report import WaiverReport
 from sports_tools.weekly import (
     Week,
     lineup_alerts,
+    matchup_chances,
     places,
     roster_outlooks,
     start_sit,
@@ -133,7 +135,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="flag starters on a bye, ruled out or questionable, and empty slots, before kickoff",
     )
     alerts_command.add_argument("--week", type=int, help="week to check (default: the current one)")
-    for weekly in (projections, start_sit, waivers):
+    matchups = commands.add_parser(
+        "matchups",
+        parents=[shared, one_league],
+        help="the chance to win this week's matchup in each league, as set and with the "
+        "start/sit changes",
+    )
+    for weekly in (projections, start_sit, waivers, matchups):
         weekly.add_argument("--week", type=int, help="week to project (default: the current one)")
         weekly.add_argument(
             "--source",
@@ -344,10 +352,13 @@ def show_alerts(  # noqa: PLR0913, PLR0917 - what `run` has gathered, passed on 
 
 
 def run_week(args: argparse.Namespace, context: Week, lineups: Sequence[LeagueLineup]) -> int:
-    """The commands that look at one week: projections, start-sit and waivers."""
+    """The commands that look at one week: projections, start-sit, waivers and matchups."""
     if args.command == "projections":
         outlooks = [roster_outlooks(context, entry) for entry in lineups]
         return show_projections(lineups, outlooks, context.week)
+    if args.command == "matchups":
+        print(render_matchups(matchup_chances(context, lineups)))
+        return 0
     return show_week(args.command, context, lineups, args.html)
 
 

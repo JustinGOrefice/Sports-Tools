@@ -1,5 +1,5 @@
-"""One week's work for a set of leagues: the outlooks, the start/sit calls, the waiver targets
-and the alerts on the lineups as they are set.
+"""One week's work for a set of leagues: the outlooks, the start/sit calls, the waiver targets,
+the alerts on the lineups as they are set and the chance to win each matchup.
 
 The command line and the web service both call these, so each shows the same answers.
 """
@@ -8,13 +8,16 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
+from sports_tools.lineup import matchup_report
 from sports_tools.lineup.advice import advise
 from sports_tools.lineup.alerts import AlertReport, GameWeek, team_alerts
+from sports_tools.lineup.matchup import assess, side
+from sports_tools.lineup.matchup_report import MatchupReport, TeamMatchup
 from sports_tools.lineup.report import Report, TeamAdvice, notes_for
 from sports_tools.projections.outlook import PlayerOutlook, Projector
 from sports_tools.sleeper import SleeperClient
-from sports_tools.sleeper.lineup import LeagueLineup, find_roster
-from sports_tools.sleeper.models import Player, User
+from sports_tools.sleeper.lineup import UNKNOWN_SLOT, LeagueLineup, find_opponent, find_roster
+from sports_tools.sleeper.models import EMPTY_SLOT, League, Matchup, Player, Roster, User
 from sports_tools.waivers.pool import budget_left, free_agents, open_spots
 from sports_tools.waivers.report import TeamWaivers, WaiverReport
 from sports_tools.waivers.targets import (
@@ -144,3 +147,94 @@ def lineup_alerts(
             )
         teams.append(team_alerts(entry, matchup, context))
     return AlertReport(context, teams, client.players_as_of)
+
+
+def team_name(
+    client: SleeperClient, league: League, rosters: Sequence[Roster], roster_id: int
+) -> str:
+    """The name a roster's owner gives his team, or his name, or the roster's number."""
+    roster = next((roster for roster in rosters if roster.roster_id == roster_id), None)
+    owner = roster.owner_id if roster else None
+    if owner is not None:
+        for member in client.league_users(league.league_id):
+            if member.user_id == owner:
+                return member.team_name or member.display_name or f"Team {roster_id}"
+    return f"Team {roster_id}"
+
+
+def _opponent_starters(league: League, theirs: Matchup) -> list[tuple[str, str | None]]:
+    """The opponent's starters by slot, with None for an empty slot."""
+    slots = league.roster_slots.starting
+    starters: list[tuple[str, str | None]] = [
+        (slots[index] if index < len(slots) else UNKNOWN_SLOT, None if pid == EMPTY_SLOT else pid)
+        for index, pid in enumerate(theirs.starters)
+    ]
+    starters += [(slot, None) for slot in slots[len(theirs.starters) :]]
+    return starters
+
+
+def _no_matchup(context: Week, entry: LeagueLineup) -> str | None:
+    """Why a team's matchup is not worth judging, before anything is read for it."""
+    if entry.lineup is None:
+        return matchup_report.NO_TEAM
+    if entry.league.settings.best_ball:
+        return matchup_report.BEST_BALL
+    if not has_players(entry.lineup):
+        return matchup_report.NO_PLAYERS
+    schedule = context.projector.dataset.schedule
+    if not GameWeek(schedule, context.season, context.week, context.now).games_to_come():
+        return matchup_report.LOCKED
+    return None
+
+
+def team_matchup(context: Week, entry: LeagueLineup) -> TeamMatchup:
+    """The chance to win a team's matchup this week, or why there is none."""
+    league, lineup = entry.league, entry.lineup
+    skipped = _no_matchup(context, entry)
+    if skipped is not None or lineup is None:
+        return TeamMatchup(entry, skipped=skipped)
+    rosters = context.client.rosters(league.league_id)
+    roster = find_roster(rosters, context.user.user_id)
+    sides = context.client.matchups(league.league_id, context.week)
+    mine = next((item for item in sides if roster and item.roster_id == roster.roster_id), None)
+    theirs = find_opponent(sides, mine) if mine else None
+    if mine is None or theirs is None:
+        return TeamMatchup(entry, skipped=matchup_report.NO_OPPONENT)
+    starters = _opponent_starters(league, theirs)
+    their_ids = [player_id for _, player_id in starters if player_id is not None]
+    if not their_ids:
+        return TeamMatchup(entry, skipped=matchup_report.NO_STARTERS)
+    # One run of the projections for both teams, because each run projects every player.
+    outlooks = {
+        outlook.player_id: outlook
+        for outlook in context.projector.outlooks(
+            league, [*places(entry), *their_ids], context.players, context.season, context.week
+        )
+    }
+    scored = {**theirs.players_points, **mine.players_points}
+    now = context.now
+    ours = side(
+        lineup.team_name,
+        [
+            (item.slot, outlooks[item.player.player_id] if item.player else None)
+            for item in lineup.starters
+        ],
+        now,
+        scored,
+    )
+    rival = side(
+        team_name(context.client, league, rosters, theirs.roster_id),
+        [(slot, outlooks[player_id] if player_id else None) for slot, player_id in starters],
+        now,
+        scored,
+    )
+    mine_only = {player_id: outlooks[player_id] for player_id in places(entry)}
+    outlook = assess(ours, advise(lineup, mine_only, now), rival, now, scored)
+    return TeamMatchup(entry, outlook, median=bool(league.settings.league_average_match))
+
+
+def matchup_chances(context: Week, lineups: Sequence[LeagueLineup]) -> MatchupReport:
+    """The chance to win each team's matchup this week."""
+    teams = [team_matchup(context, entry) for entry in lineups]
+    source_note = notes_for(context.projector.source)[-1]
+    return MatchupReport(context.season, context.week, context.now, teams, source_note)

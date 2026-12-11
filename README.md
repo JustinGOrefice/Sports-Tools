@@ -6,7 +6,8 @@ So far it reads your Sleeper leagues, projects each of your players' points unde
 league's scoring, recommends who to start, with a confidence for each call, and ranks the
 free agents worth picking up, with a drop for each. It flags what a change before kickoff
 can still fix in the lineups you have set: a starter on a bye, ruled out or questionable,
-and an empty slot. It looks back as well, and grades the lineups you set, the picks you
+and an empty slot. It gives the chance to win each week's matchup, as you have set the
+lineup and with the start/sit changes. It looks back as well, and grades the lineups you set, the picks you
 drafted, the trades you made and the players you picked up and dropped. It also values the
 sportsbook promotions you enter and picks the best play for each, lists the prices at your
 books that beat the fair price, and keeps a log of your bets with their return and
@@ -30,6 +31,7 @@ uv run sports-tools lineup    # your current lineup and bench in every league
 uv run sports-tools projections   # projected points this week for each of your players
 uv run sports-tools start-sit     # who to start in each league, and what to change
 uv run sports-tools alerts        # starters on a bye, hurt or missing in the lineups you have set
+uv run sports-tools matchups      # the chance to win this week's matchup in each league
 uv run sports-tools waivers       # the free agents worth picking up, and who to drop
 uv run sports-tools review        # how the lineups you set did, week by week
 uv run sports-tools review draft  # how the picks you drafted have turned out
@@ -43,8 +45,8 @@ scripts/serve.sh                  # the web app at http://127.0.0.1:8000 (needs 
 ```
 
 `--league <id or part of the name>` shows one league, `--season 2025` looks at another
-season, and `--username` overrides the setting. `--week 15` on `projections`, `start-sit`
-and `waivers` looks at another week, and on `review` at that week alone.
+season, and `--username` overrides the setting. `--week 15` on `projections`, `start-sit`,
+`waivers`, `alerts` and `matchups` looks at another week, and on `review` at that week alone.
 `uv run sports-tools --help` lists everything.
 
 ## Sleeper
@@ -234,6 +236,68 @@ Synthetic League (2026): Synthetic Squad
   before kickoff.
 - Players on your reserve and taxi lists are not named as options, because starting one
   takes a roster move first.
+
+## Matchups
+
+`sports-tools matchups` gives the chance to win this week's matchup in each league, with
+the lineup you have set and with the changes `start-sit` recommends. With made-up players,
+on a Saturday:
+
+```
+Synthetic League (2026), week 15: Synthetic Squad against Rival Squad
+  Chance to win: 20% with your lineup as set, 35% with the start/sit changes.
+  Projected score: 51.3 ± 15.5 as set and 60.7 ± 17.0 with the changes, against 69.6 ± 15.5.
+  The start/sit changes
+    Start Spare Back (RB, KC) at FLEX in place of Hurt Runner (RB, SEA) [Out] (+9.4)
+  A riskier or steadier choice
+    No bench player raises the chance to win by 0.5 percentage points or more, so the lineup with the most expected points also gives the best chance.
+  Your starters as set
+    Slot        Player                                      Opp   Points   +/-
+    QB          Quinn Backer (QB, KC)                       DAL     19.6   8.3
+    RB          Rush Carrier (RB, DAL)                      @KC     11.2   8.4
+    WR          Wade Receiver (WR, MIA)                     BUF     12.4   8.0
+    TE          Tad Ender (TE, DET)                         GB       8.1   6.0
+    FLEX        Hurt Runner (RB, SEA) [Out]                 NYJ      0.0        ruled out
+  Starters for Rival Squad
+    Slot        Player                                      Opp   Points   +/-
+    QB          Other Passer (QB, BUF)                      @MIA    18.2   8.3
+    RB          Rival Back (RB, GB)                         @DET    13.0   8.4
+    WR          Rival Wideout (WR, NYJ)                     @SEA    14.1   8.0
+    TE          Rival Tight (TE, LAR)                       @SF      6.9   6.0
+    FLEX        Early Bird (WR, NE)                         MIN     17.4        scored
+```
+
+- Each starter's score is treated as the start/sit calls treat it: spread normally around
+  his projection, with the projection's spread as one standard deviation. A team's score
+  is the sum of its starters', so the gap between the two scores is normal too, and the
+  chance to win is the chance the gap is above zero. Nothing is simulated: under these
+  assumptions the figure is exact. Two players in one game, on either team, are linked by
+  the same setting as the start/sit calls, which the backtest measured at 0.
+- Your opponent's lineup counts as it is set now. When it has a slot that will not score as
+  it stands, the report says they may still change it.
+- A starter whose game is over counts at his points in Sleeper. One whose game is on counts
+  at his points so far and the share of his projection for the time left on the clock,
+  taking a game to last three and a half hours and to score at an even rate. That is
+  rough, so the report names those games and asks you to run it again once they end.
+- A starter on a bye, without an NFL team or ruled out counts as 0, as does a starter with
+  no projection, such as a team defence. The report names each one without a projection,
+  on either team. A questionable starter counts in full, as in `start-sit`.
+- **A riskier or steadier choice.** The lineup with the most expected points does not
+  always give the best chance to win: a team expected to lose needs a score that can swing
+  high, and one expected to win a steady one. For each bench player, the report checks
+  starting him in place of the starter `start-sit` would take out, and lists each swap
+  that raises the chance to win by half a percentage point or more. The spreads depend
+  only on a player's position and projection size, so two players seldom differ enough in
+  risk to make up for fewer points, and most weeks the report says the recommended lineup
+  is also the best chance.
+- A best-ball league is skipped, and so is a team with no opponent this week: a bye or an
+  exit in the league's playoffs, or a league without head-to-head games. So is everything
+  once the week's last game has kicked off. A league that also plays each team against the
+  median score says that game is left out.
+- `--league` looks at one league, `--week` at another week and `--source model` uses the
+  usage model's projections.
+- The backtest checks the start/sit calls against past seasons, not this chance to win.
+  The output is real league data, opponents included, so it stays out of the repository.
 
 ## Waivers
 
@@ -1107,8 +1171,8 @@ file, because the action runs only the copy on `main`.
 src/sports_tools/   the package
   sleeper/          the Sleeper client, its models and the lineup view
   projections/      past results from nflverse, the baseline, the usage model and the spread
-  lineup/           the lineup optimizer, the confidence in each call, the report and the
-                    alerts on the lineup as it is set
+  lineup/           the lineup optimizer, the confidence in each call, the report, the
+                    alerts on the lineup as it is set and the chance to win the matchup
   waivers/          the free-agent pool, the ranked targets with drops and bids
   review/           past weeks' lineups against the best there were and the tool's own,
                     the draft's picks against the going rate, the trades and the waiver moves
@@ -1119,7 +1183,8 @@ src/sports_tools/   the package
   backtest/         past weeks replayed to grade the projections, the confidence figures and one
                     projection source against another
   api/              the FastAPI service behind the web app, and the `serve` command
-  weekly.py         one week's lineup, waiver and alert work, shared by the CLI and the service
+  weekly.py         one week's lineup, waiver, alert and matchup work, shared by the CLI and
+                    the service
   betting.py        the promotions and smart bets work, shared the same way
   store.py          the SQLite file that keeps backtest runs for the web app
   cli.py            the command line
