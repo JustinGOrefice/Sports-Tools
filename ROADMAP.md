@@ -3,13 +3,22 @@
 Sports Tools is a personal fantasy football and sports betting assistant. It reads the owner's
 Sleeper leagues and recommends who to start, who to sit and who to pick up, each with a
 confidence figure. It also works out the best use of FanDuel and DraftKings promotions and
-finds bets priced better than the market. It runs as one web app that installs on a phone.
+finds bets priced better than the market. It runs from the command line and as one web app
+that installs on a phone.
 
-**Status:** Phases 0 and 1 are done, and Phase 2, the start/sit engine, is under way: its
-projections, its lineup optimizer and its report are built, and the report has yet to be
-run against the owner's leagues. Phase 3, the waiver targets, is built and has yet to be
-run against them too. On
-2026-12-10 the template was initialized as `sports-tools`, and the facts the first draft
+**Status on 2026-12-11:** Phases 0 and 1 are done. Phases 2 to 7 each have a first version
+built and merged: the projections and the start/sit engine, the waiver targets, the web app
+on the owner's computer, the odds client and the promotion maximizer, the smart bets and
+the bet log, and the backtest with a second projection source beside the baseline. The
+performance review, which is outside the numbered phases, grades the owner's lineups, draft
+picks, trades and waiver moves. None of Phases 2 to 7 is marked done, because each section
+below still lists what is left. Most of that is running what is built: the weekly reports,
+the web app and the betting commands are recorded here as run against made-up data only,
+where the Sleeper commands, the backtest and the performance review have been run on real
+data. Not built yet are hosting and a login for the web app, the scheduled jobs and alerts
+that wait for them, and the extras.
+
+On 2026-12-10 the template was initialized as `sports-tools`, and the facts the first draft
 could not check were read from the providers' own pages. The owner chose the projection
 source and the odds provider, accepted the reading of Sleeper's terms and read the
 sportsbooks' Pennsylvania terms. The repository's settings and rulesets were applied, and the
@@ -115,8 +124,8 @@ Sizes are rough, for part-time work: S is a few days, M is one to two weeks, L i
 | 3 | Waiver wire | S | Each league gets ranked pickups with a drop for each, or "no move this week" | [#5](https://github.com/JustinGOrefice/Sports-Tools/issues/5) | In progress |
 | 4 | Web app | L | The same reports are usable from a phone browser and install to the home screen | [#6](https://github.com/JustinGOrefice/Sports-Tools/issues/6) | In progress |
 | 5 | Odds and promotion maximizer | M | Each active promotion gets a recommended play and its expected value in dollars | [#7](https://github.com/JustinGOrefice/Sports-Tools/issues/7) | In progress |
-| 6 | Smart bets and tracking | M | A list of bets priced better than fair value, with stakes, and a log that scores past bets | [#8](https://github.com/JustinGOrefice/Sports-Tools/issues/8) |In progress |
-| 7 | Model quality | L | Confidence figures are calibrated against past seasons and the results are published in the app | [#9](https://github.com/JustinGOrefice/Sports-Tools/issues/9) |In progress |
+| 6 | Smart bets and tracking | M | A list of bets priced better than fair value, with stakes, and a log that scores past bets | [#8](https://github.com/JustinGOrefice/Sports-Tools/issues/8) | In progress |
+| 7 | Model quality | L | Confidence figures are calibrated against past seasons and the results are published in the app | [#9](https://github.com/JustinGOrefice/Sports-Tools/issues/9) | In progress |
 | 8 | Extras | — | See "Other features worth building" | [#10](https://github.com/JustinGOrefice/Sports-Tools/issues/10) | |
 
 Phases 1 to 3 build on each other. Phases 5 and 6 depend only on Phase 0, so they can start
@@ -338,8 +347,9 @@ to build and run it:
 - It runs on the owner's computer only. The service has no login, so it listens on
   `127.0.0.1` unless told otherwise, refuses requests for any other host name, and warns
   when it is opened to a network. The pages load nothing from outside the service.
-- The service only reads Sleeper and nflverse. It stores nothing of its own yet, so there
-  is no database.
+- At this point the service only read Sleeper and nflverse and stored nothing of its own,
+  so there was no database. The second part, below, added the betting pages and a SQLite
+  file for the backtest's runs.
 - CI lints, type-checks, tests, builds and audits the web app inside the two jobs the
   ruleset already requires, and Dependabot watches `web/package-lock.json`.
 
@@ -434,8 +444,9 @@ the `integration` marker check the first once `ODDS_API_KEY` is set.
 
 Built on 2026-12-10 in `src/sports_tools/promos/`, with `sports-tools promos` to show it:
 
-- Promotions are entered in `promos.toml`, which git ignores, in place of a form until
-  the web app exists. `promos.example.toml` shows every kind with made-up offers.
+- Promotions are entered in `promos.toml`, which git ignores, in place of a form. The
+  form waits for the web app's login, as Phase 4 records. `promos.example.toml` shows
+  every kind with made-up offers.
 - Each kind in the table above is valued, with parlay boosts and parlay insurance as two
   kinds. The fair chance of a bet is the consensus of up to ten books in one region,
   which costs the same credits as two, with each book's margin removed by the power
@@ -518,7 +529,8 @@ year, and asks for detailed records of those costs. The log holds each of those 
 None of this is tax advice, and the books' own statements remain the supporting proof.
 
 Left out so far: closing prices are read only when the owner runs the command, and
-props, parlays and bets logged in the owner's own words get no closing price. The commands have only been run against synthetic prices and made-up bets.
+props, parlays and bets logged in the owner's own words get no closing price. The commands
+have only been run against synthetic prices and made-up bets.
 
 ### Phase 7: Model quality
 
@@ -858,7 +870,8 @@ Left out of the review of the trades:
   only in the lineup.
 - A page in the web app.
 
-It has not been run against the owner's leagues yet.
+It was run against the owner's leagues later the same day, with the review of the waiver
+moves. What that showed is below.
 
 Built on 2026-12-11 in the same package, with `sports-tools review waivers` to show it,
 for the fourth kind:
@@ -897,7 +910,7 @@ Left out of the review of the waiver moves:
 - A page in the web app.
 
 The owner ran the reviews of the trades and the moves against his leagues of 2025 and 2026
-on 2026-12-11. The trade's sums held. The moves showed three things, fixed the same day:
+on 2026-12-11. The trades' sums held. The moves showed three things, fixed the same day:
 a claim that failed because the owner's other claim for the same player went through was
 told that its "winning bid" was the owner's own, and a claim that failed for roster size
 was told it was outbid by a lower bid, so a failed claim now says whose claim took the
@@ -910,7 +923,8 @@ Sleeper's list of a week's roster leaves out the reserve and taxi lists, as the 
 the lineups had found. The reports and the README now say that a week on IR counts as a
 week off the roster. The same gap would have made another team's IR and taxi players free
 agents of the week, so a player a later week lists on a roster, with no claim or free-agent
-move putting him there, now counts as rostered in the weeks between. No result of those runs is recorded here.
+move putting him there, now counts as rostered in the weeks between. No result of those
+runs is recorded here.
 
 With this, each of the four kinds in
 [#33](https://github.com/JustinGOrefice/Sports-Tools/issues/33) is built, and the last
@@ -930,15 +944,25 @@ A further feature, asked for by the owner on 2026-12-11 and not built:
 
 ## Suggested order against the calendar
 
+The first plan expected Phases 0 to 2 to be a tight target for this season, and left the
+web app and the model to the offseason. A first version of every numbered phase was built
+on 2026-12-10 and 2026-12-11, so the order now is mostly about running and checking what
+is built:
+
 - **Now to early January 2027.** The fantasy regular season is ending, and most leagues play
-  their playoffs in Weeks 15 to 17. Phases 0 to 2 are the only work that can help this season,
-  and that is a tight target. Building the baseline projection in Phase 2 makes it unlikely
-  that the engine is ready for this season's playoffs. Phase 3 can slip to the offseason
-  without blocking anything.
+  their playoffs in Weeks 15 to 17. The weekly commands exist in time for them. What helps
+  this season is running `start-sit`, `waivers` and the web app against the owner's leagues,
+  which Phases 2 to 4 still list, and the first of the extras, lineup alerts.
 - **January and February 2027.** The NFL playoffs and the Super Bowl are a busy period for
-  sportsbook promotions, so Phases 5 and 6 are the most useful work, starting with the CLI.
-- **March to July 2027.** Phase 4 and Phase 7. The offseason is the time to build the web app
-  and test the model against the 2026 season.
+  sportsbook promotions. This is the time to create the key for The Odds API and run
+  `promos`, `smart-bets` and the bet log against real prices, which Phases 5 and 6 still
+  list.
+- **March to July 2027.** The offseason work. Hosting and a login for the web app, with the
+  scheduled jobs and alerts that wait for them. The confidence settings under other scoring
+  ([#31](https://github.com/JustinGOrefice/Sports-Tools/issues/31)). The player values of
+  [#1](https://github.com/JustinGOrefice/Sports-Tools/issues/1), which the trade analyzer
+  and "draft day against today" wait for. Week 1 of a season, which the baseline cannot
+  project yet. And the owner's decision on making the usage model the default.
 - **August 2027.** Draft tools from the extras list.
 - **September 2027.** The first full season on the complete tool.
 
@@ -952,7 +976,9 @@ rough order of value for the effort:
 2. **Matchup win probability and playoff odds.** Simulating the week and the rest of the season
    also shows when to prefer a safe player over a volatile one.
 3. **Prop lines as projection input.** Player prop markets are a strong signal for the
-   start/sit engine, and Phase 5 already fetches them.
+   start/sit engine. The Phase 5 client can read them, one game at a time, and nothing
+   does yet: reading them every day is one of the points where "Decisions" moves the odds
+   data off its free plan.
 4. **Exposure view.** How much rides on one player or one game across every league and every
    open bet.
 5. **Trade analyzer.** Rest-of-season value for both sides, set against each roster's needs.
@@ -976,21 +1002,26 @@ src/sports_tools/
   lineup/        lineup optimizer and start/sit confidence
   waivers/       free-agent ranking, drop candidates, bid suggestions
   review/        past lineups graded against the best there were and the tool's own,
-                 and the draft's picks against the going rate
+                 the draft's picks against the going rate, the trades and the waiver moves
   odds/          odds provider client and odds maths
   promos/        promotion types and the optimizer for each
   smart_bets/    prices that beat the fair price, and the stake for each
   backtest/      past weeks replayed to grade the projections and the confidence
   bets/          bet log, bankroll rules, closing-line value
   api/           FastAPI service
-  cli.py
+  cli.py         the command line
+  config.py      settings from the environment and `.env`
+  weekly.py      one week's lineup and waiver work, shared by the CLI and the service
+  betting.py     the promotions and smart bets work, shared the same way
+  store.py       SQLite, for the backtest runs the web app shows
 web/             React and TypeScript PWA
 ```
 
 - The engine is a library of typed, tested functions. The CLI, the API and the web app are
   thin layers over it.
 - Every outside data source sits behind an adapter, so a provider can be replaced.
-- Tests never call a live service.
+- Tests never call a live service, apart from the few behind the `integration` marker,
+  which run only when asked for.
 - Responses are cached, because odds providers charge by request.
 
 ## Phase 0 findings
@@ -1170,7 +1201,7 @@ When to move a service off its free tier:
 | Confidence figures look precise but are miscalibrated | Measure their calibration in the Phase 7 backtest, say in each report what it checks and what it does not, and run it again as seasons are added |
 | Sportsbooks limit accounts that mostly play promotions | Show unhedged options and leave the choice to the owner |
 | Store review rejects or restricts the app | The PWA needs no review; treat native as optional |
-| The fantasy season ends before the engine is ready | Build against 2026 data in the offseason and target the 2027 draft |
+| The fantasy season ends before the engine has been run on the owner's leagues | It was built in time for the 2026 playoffs. Failing that, check it against 2026 data in the offseason, as the backtest and the performance review already do, and target the 2027 draft |
 
 ## Sources
 
