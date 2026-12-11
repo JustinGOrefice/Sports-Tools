@@ -5,13 +5,15 @@ import pytest
 
 from sports_tools.projections.models import Schedule
 from sports_tools.projections.outlook import PlayerOutlook
-from sports_tools.sleeper.lineup import TeamLineup
+from sports_tools.sleeper.lineup import LineupPlayer, TeamLineup
 from sports_tools.waivers.targets import (
     MAX_TARGETS,
     MAX_WATCHED,
+    NO_PLAYERS,
     WaiverAdvice,
     WeekOutlooks,
     find_targets,
+    has_players,
     horizon,
     suggested_bid,
 )
@@ -159,6 +161,36 @@ def test_a_free_agent_can_fill_an_empty_slot() -> None:
     assert advice.targets[0].reasons[0] == (
         "Week 15: starts at WR for a projected 15.0 points, in a slot that would be empty (+15.0)."
     )
+
+
+def test_a_team_with_no_players_gets_no_targets_and_is_told_why() -> None:
+    wire = player("Wire", "WR", 15.0)
+    nobody = team_lineup([("QB", None), ("WR", None)])
+
+    advice = find_targets(
+        nobody,
+        ["Wire"],
+        weeks([wire], [next_week(wire)]),
+        BEFORE,
+        open_spots=2,
+        trending={"Wire": 9},
+    )
+
+    assert advice.targets == ()
+    assert advice.watched == ()
+    assert advice.weeks == (15, 16)
+    assert advice.note == NO_PLAYERS
+
+
+def test_a_player_on_any_list_makes_a_team_one_with_players() -> None:
+    nobody = team_lineup([("WR", None)])
+    stash = (LineupPlayer("Stash", "Stash", "WR", "KC"),)
+
+    assert not has_players(nobody)
+    assert has_players(team_lineup([("WR", player("Starter", "WR", 8.0))]))
+    assert has_players(team_lineup([("WR", None)], [player("Spare", "WR", 5.0)]))
+    assert has_players(replace(nobody, reserve=stash))
+    assert has_players(replace(nobody, taxi=stash))
 
 
 def test_a_free_agent_who_would_only_sit_is_not_a_target() -> None:

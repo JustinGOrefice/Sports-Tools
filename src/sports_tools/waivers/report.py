@@ -117,7 +117,7 @@ def _text_team(team: TeamWaivers, week: int) -> str:
     if advice is None:
         return "\n".join([*lines, "  You have no team in this league."])
     if not advice.targets:
-        lines.append(f"  {NO_MOVE}")
+        lines.append(f"  {advice.note or NO_MOVE}")
     else:
         lines.append(f"  {_heading(advice)}")
         for rank, target in enumerate(advice.targets, start=1):
@@ -163,7 +163,7 @@ def html_section(league: League, advice: WaiverAdvice) -> str:
     """A team's waiver targets, to go under its lineup on the HTML page."""
     parts = [f"<h3>{_heading(advice)}</h3>"]
     if not advice.targets:
-        parts.append(f"<p>{NO_MOVE}</p>")
+        parts.append(f"<p>{escape(advice.note or NO_MOVE)}</p>")
     else:
         parts.append(
             '<p class="soft">The points each move adds to your best lineup, and the '

@@ -248,6 +248,19 @@ def test_waivers_with_no_move_worth_making(recorder: Recorder, client: TestClien
     assert waivers["no_move"] == "No move this week: nobody available clearly beats your bench."
 
 
+def test_waivers_for_a_team_without_players_say_why_there_are_none(
+    recorder: Recorder, client: TestClient
+) -> None:
+    roster = recorder.sleeper.routes[f"/league/{LEAGUE_ID}/rosters"][0]
+    roster.update(starters=None, players=None, reserve=None)
+
+    waivers = client.get(WAIVERS).json()["waivers"]
+
+    assert waivers["targets"] == []
+    assert waivers["watched"] == []
+    assert waivers["no_move"].startswith("This team has no players, so no pickup is suggested.")
+
+
 def test_waivers_warn_about_drops_in_a_keeper_league(
     recorder: Recorder, client: TestClient
 ) -> None:

@@ -284,7 +284,7 @@ def bets_page(bets: Sequence[Bet], now: datetime, notice: str | None = None) -> 
             BetItemOut(
                 id=bet.id,
                 open=bet.is_open,
-                item=outline(bets_report.bet_lines(bet, now.tzinfo))[0],
+                item=outline(bets_report.bet_lines(bet, now))[0],
             )
             for bet in bets_report.newest_first(bets)
         ],

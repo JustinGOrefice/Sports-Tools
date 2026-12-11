@@ -225,6 +225,8 @@ Synthetic League (2026), week 15: Synthetic Squad
 - Each target is judged alone, against your roster as it is now. A dropped player's worth
   as cover for an injury, and his worth next season in a keeper or dynasty league, are
   not counted, so look at the drop before you make it.
+- A team with no players gets no targets. In a league that drops a team each week, Sleeper
+  shows a team that is out without players, and such a team can claim nobody.
 
 `--html FILE` writes the same page as `start-sit --html`. The trending data is Sleeper's.
 

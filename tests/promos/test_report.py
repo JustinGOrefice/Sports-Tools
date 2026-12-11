@@ -68,6 +68,18 @@ def test_when_shows_a_time_in_the_zone_asked_for() -> None:
     assert when(datetime(2026, 7, 4, 16, 30, tzinfo=UTC), EASTERN) == "Sat Jul 4, 12:30 PM EDT"
 
 
+def test_a_time_in_another_year_than_now_carries_its_year() -> None:
+    far_off = datetime(2030, 1, 7, 4, 59, tzinfo=UTC)
+
+    assert when(far_off, EASTERN) == "Sun Jan 6, 11:59 PM EST"
+    assert when(far_off, EASTERN, LOCAL_NOW) == "Sun Jan 6 2030, 11:59 PM EST"
+    assert when(KICKOFF, EASTERN, LOCAL_NOW) == when(KICKOFF, EASTERN)
+    # The year is judged in the zone shown: 03:00 UTC on New Year's Day is still 2026 there.
+    assert when(datetime(2027, 1, 1, 3, tzinfo=UTC), EASTERN, LOCAL_NOW) == (
+        "Thu Dec 31, 10:00 PM EST"
+    )
+
+
 @pytest.mark.parametrize(
     ("elapsed", "text"),
     [
@@ -364,3 +376,11 @@ def test_render_list_shows_the_file_as_it_was_read() -> None:
         "  Expired: it is left out of the recommendations.",
     ]
     assert render_list([], LOCAL_NOW) == "The promotions file has no promotions."
+
+
+def test_an_expiry_in_another_year_shows_the_year() -> None:
+    far_off = promotion("bonus_bet", name="Later", amount=25, expires=NOW.replace(year=2030))
+
+    assert render_list([far_off], LOCAL_NOW).splitlines()[1] == (
+        "  Expires Tue Dec 10 2030, 4:00 PM EST"
+    )

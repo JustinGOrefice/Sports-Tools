@@ -18,7 +18,7 @@ from sports_tools.bets.report import (
     tally,
 )
 from sports_tools.odds.models import Usage
-from tests.bets.builders import KICKOFF, NOW, bet, settled
+from tests.bets.builders import KICKOFF, NOW, PLACED, bet, settled
 
 SEEN = KICKOFF - timedelta(minutes=20)
 EVENING = NOW.replace(hour=20, minute=0)
@@ -138,6 +138,20 @@ def test_the_list_shows_every_bet_newest_first() -> None:
         "    Closing line: -6.5 at -110, seen 20 min before kickoff. Your price pays 4.8% more.",
     ]
     assert render_list([], NOW) == "No bets to show."
+
+
+def test_a_bet_from_another_year_shows_the_year() -> None:
+    last_year = settled(
+        "won",
+        placed=PLACED.replace(year=2025),
+        kickoff=KICKOFF.replace(year=2025),
+        settled=KICKOFF.replace(year=2025, hour=16),
+    )
+
+    assert render_list([last_year], NOW).splitlines()[1] == (
+        "    Dallas Cowboys at Kansas City Chiefs, Sat Dec 13 2025, 1:00 PM EST. "
+        "Placed Wed Dec 10 2025, 4:00 PM EST."
+    )
 
 
 def test_the_report_gives_the_return_and_the_closing_line_value() -> None:
