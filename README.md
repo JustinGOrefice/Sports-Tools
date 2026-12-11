@@ -920,6 +920,10 @@ code the command line runs, so the two cannot disagree:
   (never the key itself), the version, the data credits and how to install the app. It is
   read-only: settings still live in `.env`.
 
+Under every page is the notice at the top of this README: a personal project, affiliated
+with nobody, not betting advice, for people aged 21 and over, with the 1-800-GAMBLER
+helpline. Its words are the service's, and a test holds them to this file's.
+
 The leagues and league pages have a **week picker**. It lists the weeks of the season that
 have games and marks the current one, and the week you pick stays in the address as you
 move between pages.
@@ -979,6 +983,7 @@ under `/api`, described at `/api/openapi.json`:
 |------|-----------------|
 | `/api/health` | That the service is up, and its version |
 | `/api/settings` | The settings page |
+| `/api/notice` | The notice under every page |
 | `/api/overview` | The dashboard |
 | `/api/leagues/{league_id}/lineup` | One league's recommended lineup |
 | `/api/leagues/{league_id}/waivers` | One league's waiver targets |

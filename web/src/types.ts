@@ -131,6 +131,11 @@ export interface Settings {
   credits: string[];
 }
 
+/** What the app says under every page: whose project it is and where to get help. */
+export interface Notice {
+  lines: string[];
+}
+
 /** A line of a report, with the lines the command line indents under it. */
 export interface Item {
   text: string;

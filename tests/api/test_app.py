@@ -15,6 +15,9 @@ from sports_tools.waivers import report as waiver_report
 from tests.api.builders import Recorder, make_client, make_engine, make_settings
 from tests.fakes import LEAGUE_ID, OTHER_LEAGUE_ID, USER_ID, league_json
 
+# The repository, where the README is.
+ROOT = Path(__file__).parents[2]
+
 LINEUP = f"/api/leagues/{LEAGUE_ID}/lineup"
 WAIVERS = f"/api/leagues/{LEAGUE_ID}/waivers"
 
@@ -386,12 +389,41 @@ def test_every_host_can_be_allowed(engine: Engine) -> None:
     assert TestClient(app, base_url="http://192.0.2.10:8000").get("/api/health").is_success
 
 
+def test_the_notice_says_whose_project_this_is_and_where_to_get_help(client: TestClient) -> None:
+    lines = client.get("/api/notice").json()["lines"]
+
+    text = " ".join(lines)
+    assert "personal project" in text
+    for name in ("Sleeper", "FanDuel", "DraftKings", "the NFL", "nflverse"):
+        assert name in text
+    assert "not affiliated" in text
+    assert "nothing in it is betting advice" in text
+    assert "aged 21 and over" in text
+    assert "1-800-GAMBLER" in text
+
+
+def test_the_notice_is_the_one_at_the_top_of_the_readme(client: TestClient) -> None:
+    readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+
+    for line in client.get("/api/notice").json()["lines"]:
+        assert line in readme
+
+
+def test_the_notice_is_served_when_the_betting_pages_are_off(
+    recorder: Recorder, tmp_path: Path
+) -> None:
+    client = make_client(make_engine(recorder, make_settings(tmp_path)), betting=False)
+
+    assert client.get("/api/notice").status_code == 200
+
+
 def test_the_openapi_description_lists_the_reports(client: TestClient) -> None:
     paths = client.get("/api/openapi.json").json()["paths"]
 
     assert set(paths) == {
         "/api/health",
         "/api/settings",
+        "/api/notice",
         "/api/overview",
         "/api/leagues/{league_id}/lineup",
         "/api/leagues/{league_id}/waivers",

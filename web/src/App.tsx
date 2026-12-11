@@ -1,3 +1,4 @@
+import { paths } from "./api";
 import { BacktestPage } from "./BacktestPage";
 import { BetsPage } from "./BetsPage";
 import { Dashboard } from "./Dashboard";
@@ -7,6 +8,8 @@ import { links, parse, useHash } from "./router";
 import type { Route } from "./router";
 import { SettingsPage } from "./SettingsPage";
 import { SmartBetsPage } from "./SmartBetsPage";
+import type { Notice } from "./types";
+import { useReport } from "./useReport";
 
 function Page({ route }: { route: Route }) {
   switch (route.page) {
@@ -44,6 +47,22 @@ function Page({ route }: { route: Route }) {
   }
 }
 
+/**
+ * The notice under every page. Its words are the service's, and it is asked for once,
+ * when the app opens. Until the service answers there is nothing to show.
+ */
+function NoticeFooter() {
+  const { report } = useReport<Notice>(paths.notice);
+  if (report.status !== "ready") return null;
+  return (
+    <footer className="notice soft">
+      {report.data.lines.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+    </footer>
+  );
+}
+
 export function App() {
   const route = parse(useHash());
   // A week chosen on a league's page is kept on the way back to the leagues.
@@ -71,6 +90,7 @@ export function App() {
         </nav>
       </header>
       <Page route={route} />
+      <NoticeFooter />
     </>
   );
 }

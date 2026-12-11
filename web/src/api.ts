@@ -73,6 +73,7 @@ export function post<T>(path: string): Promise<T> {
 export const paths = {
   overview: "/api/overview",
   settings: "/api/settings",
+  notice: "/api/notice",
   lineup: (leagueId: string) => `/api/leagues/${encodeURIComponent(leagueId)}/lineup`,
   waivers: (leagueId: string) => `/api/leagues/${encodeURIComponent(leagueId)}/waivers`,
   promos: "/api/promos",

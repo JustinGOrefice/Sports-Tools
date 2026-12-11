@@ -1,9 +1,9 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { lineupPage, noMovePage, overview, settings, waiversPage } from "./fixtures";
+import { lineupPage, noMovePage, notice, overview, settings, waiversPage } from "./fixtures";
 import { links } from "./router";
-import { follow, open, serve } from "./testing";
+import { follow, open, Refusal, serve } from "./testing";
 
 const LEAGUE = "800000000000000001";
 
@@ -433,5 +433,40 @@ describe("the main links", () => {
     await waitFor(() => {
       expect(screen.getByRole("alert")).toBeTruthy();
     });
+  });
+});
+
+describe("the notice under every page", () => {
+  it("is the service's, and stays from one page to the next", async () => {
+    const asked = serve({ "/api/overview": overview, "/api/settings": settings });
+
+    open("");
+
+    const footer = await screen.findByRole("contentinfo");
+    expect(within(footer).getAllByRole("paragraph").map((line) => line.textContent)).toEqual(
+      notice.lines,
+    );
+    follow(links.settings);
+    expect(await screen.findByText("test_manager")).toBeTruthy();
+    expect(screen.getByRole("contentinfo").textContent).toContain("1-800-GAMBLER");
+    // The harness answers the notice and leaves it out of the record.
+    expect(asked).toEqual(["/api/overview", "/api/settings"]);
+  });
+
+  it("is asked for once, and is not made up when the service does not answer", async () => {
+    const asked = serve({
+      "/api/overview": overview,
+      "/api/settings": settings,
+      "/api/notice": new Refusal(500, "The notice could not be read."),
+    });
+
+    open("");
+    await screen.findByRole("link", { name: /Synthetic League/ });
+    follow(links.settings);
+    await screen.findByText("test_manager");
+
+    expect(asked.filter((address) => address === "/api/notice")).toHaveLength(1);
+    expect(screen.queryByRole("contentinfo")).toBeNull();
+    expect(screen.queryByText(/GAMBLER/)).toBeNull();
   });
 });

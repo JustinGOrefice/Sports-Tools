@@ -400,6 +400,16 @@ A second part followed on 2026-12-11:
 - With no login, the betting pages are off whenever the service listens beyond the
   owner's computer, unless `--betting-on-network` is passed.
 
+A notice followed on 2026-12-11, which
+[#11](https://github.com/JustinGOrefice/Sports-Tools/issues/11) asks for before this phase:
+under every page the app says that this is a personal project, that it is not affiliated
+with Sleeper, FanDuel, DraftKings, the NFL or nflverse, that nothing in it is betting
+advice, that sports betting is for people aged 21 and over, and where to call for help.
+The README has carried the same notice since Phase 0. The words are the service's, at
+`/api/notice`, so the front end makes none up, and a test holds them to the README's. The
+app asks for them once, when it opens, and shows no notice of its own if the service does
+not answer.
+
 Left out so far: hosting, the login and a deployed copy, which wait for the owner's choice
 of host; settings that can be changed in the app, which would let a service with no login
 rewrite `.env`, so they wait for the login; adding, settling and closing bets in the app,
