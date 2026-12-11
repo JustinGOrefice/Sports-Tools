@@ -13,8 +13,8 @@ sportsbook promotions you enter and picks the best play for each, lists the pric
 books that beat the fair price, and keeps a log of your bets with their return and
 closing-line value. A backtest replays past seasons to check the projections and the
 confidence figures. A web app shows most of it in a browser on your own computer: the
-lineup and waiver calls, the chance to win each matchup, the promotions, the smart bets,
-the bet log and the backtest.
+lineup and waiver calls, the chance to win each matchup, what rides on each game, the
+promotions, the smart bets, the bet log and the backtest.
 [ROADMAP.md](ROADMAP.md) has the plan, the
 phases and the legal and compliance rules that all work here follows.
 
@@ -33,6 +33,7 @@ uv run sports-tools projections   # projected points this week for each of your 
 uv run sports-tools start-sit     # who to start in each league, and what to change
 uv run sports-tools alerts        # starters on a bye, hurt or missing in the lineups you have set
 uv run sports-tools matchups      # the chance to win this week's matchup in each league
+uv run sports-tools exposure      # what rides on each game: your starters, your opponents' and your bets
 uv run sports-tools waivers       # the free agents worth picking up, and who to drop
 uv run sports-tools review        # how the lineups you set did, week by week
 uv run sports-tools review draft  # how the picks you drafted have turned out
@@ -47,7 +48,8 @@ scripts/serve.sh                  # the web app at http://127.0.0.1:8000 (needs 
 
 `--league <id or part of the name>` shows one league, `--season 2025` looks at another
 season, and `--username` overrides the setting. `--week 15` on `projections`, `start-sit`,
-`waivers`, `alerts` and `matchups` looks at another week, and on `review` at that week alone.
+`waivers`, `alerts`, `matchups` and `exposure` looks at another week, and on `review` at that
+week alone.
 `uv run sports-tools --help` lists everything.
 
 ## Sleeper
@@ -300,6 +302,62 @@ Synthetic League (2026), week 15: Synthetic Squad against Rival Squad
 - The backtest checks the start/sit calls against past seasons, not this chance to win.
   The output is real league data, opponents included, so it stays out of the repository.
 - The web app's league page shows the same figures and words on its Matchup tab.
+
+## Exposure
+
+`sports-tools exposure` shows what rides on each NFL game this week, across every league
+and your open bets: your starters in it, your opponents' starters in it, and the bets in
+your log on it. With made-up players and bets, on a Thursday:
+
+```
+Exposure in week 15 of 2026: what rides on each game, as the lineups are set and the bets stand
+
+Open bets: 3, with $25.00 of your own money on them.
+
+Games still to finish
+  DAL at KC, Sun Dec 20, 1:00 PM EST
+    For you: 37.5 points to come
+      Quinn Backer (QB, KC): 19.5 in Synthetic League and 18.0 in Second League
+      Kick Booter (K, KC): no projection in Synthetic League
+    Against you: 12.0 points to come
+      Rival Back (RB, KC): 12.0 in Synthetic League
+    Open bets: $20.00 of your own money, to win $18.18
+      #1 Kansas City Chiefs -6.5 -110 at FanDuel, $20.00
+  BUF at MIA, Sun Dec 20, 4:25 PM EST
+    For you: 9.0 points to come
+      Wade Receiver (WR, MIA): 9.0 in Synthetic League
+    Against you: 7.0 points to come
+      Rival Wideout (WR, MIA): 7.0 in Second League
+    Open bets: $0.00 of your own money, to win $15.00
+      #2 Miami Dolphins moneyline +150 at FanDuel, $10.00 bonus bet
+
+Players in more than one lineup
+  Quinn Backer (QB, KC): for you in Synthetic League (19.5) and Second League (18.0)
+
+Open bets on no game above
+  #3 open: Chiefs ML + Dolphins ML (parlay) +250 at FanDuel, $5.00
+      Parlay: Chiefs and Dolphins, Sun Dec 20, 1:00 PM EST. Placed Thu Dec 10, 4:00 PM EST.
+
+Leagues left out
+  Third League: Sleeper lists no opponent for this team this week.
+```
+
+- Each starter counts for the points he still has to score under that league's scoring,
+  as `matchups` counts them: his projection, or in a game that is on, the share of it for
+  the time left. Both lineups count as they are set now. A starter on a bye, ruled out or
+  without an NFL team rides on nothing and is left out, as is a game that is over. A
+  league that `matchups` skips is left out for the same reason.
+- **Players in more than one lineup** lists anyone who starts in two of the week's lineups
+  or more, yours or your opponents', with the leagues he starts in for you and against you.
+- **Bets.** An open bet counts on a game that kicks off on the bet's day when its game names
+  one of the teams, by the team's nickname, such as "Chiefs". A bet logged with `bets add
+  --game` always does. One logged without a kickoff, on another sport or on more than one
+  game, such as a parlay, is listed apart, and so is one on a game that is over and not
+  yet settled. "Of your own money" leaves out bonus bets, which put none at risk; "to win"
+  is the profit, without the stake back. The log is `SPORTS_TOOLS_BETS_FILE`, as for
+  `bets`; without one, only the lineups count.
+- It shows what rides where and gives no advice on it. The output is real league and bet
+  data, so it stays out of the repository.
 
 ## Waivers
 
@@ -1023,6 +1081,10 @@ code the command line runs, so the two cannot disagree:
 
 - **Leagues.** Every league for `SLEEPER_USERNAME`, with your team, its record, the
   lineup's summary line, how many changes it asks for and how many calls are coin flips.
+- **Exposure.** What `exposure` prints: each game still to finish with your starters,
+  your opponents' starters and your open bets on it, the players in more than one lineup,
+  and the bets on no one game. When the betting pages are off, the bets are left out and
+  the page says so.
 - **League page.** Three tabs. Lineup has the recommended lineup with a confidence for
   each call and the reasons behind it, and the bench with the chance each player outscores
   a starter. Matchup has what `matchups` prints: the chance to win the week's matchup as
@@ -1046,9 +1108,9 @@ Under every page is the notice at the top of this README: a personal project, af
 with nobody, not betting advice, for people aged 21 and over, with the 1-800-GAMBLER
 helpline. Its words are the service's, and a test holds them to this file's.
 
-The leagues and league pages have a **week picker**. It lists the weeks of the season that
-have games and marks the current one, and the week you pick stays in the address as you
-move between pages.
+The leagues, league and exposure pages have a **week picker**. It lists the weeks of the
+season that have games and marks the current one, and the week you pick stays in the
+address as you move between pages.
 
 "Refresh from Sleeper" on a page asks Sleeper again instead of using the cached answers.
 The first page after the service starts takes longer, because it loads past results and
@@ -1178,17 +1240,19 @@ src/sports_tools/   the package
   lineup/           the lineup optimizer, the confidence in each call, the report, the
                     alerts on the lineup as it is set and the chance to win the matchup
   waivers/          the free-agent pool, the ranked targets with drops and bids
+  exposure/         what rides on each game across the leagues and the open bets
   review/           past weeks' lineups against the best there were and the tool's own,
                     the draft's picks against the going rate, the trades and the waiver moves
-  odds/             odds maths, the client for The Odds API and the consensus fair chance
+  odds/             odds maths, the client for The Odds API, the consensus fair chance and
+                    the NFL's team names
   promos/           promotion types, their valuation, the best-play search and the report
   smart_bets/       the prices that beat the fair price, their stakes and the list
   bets/             the bet log, closing-line value, bankroll rules and the year-end summary
   backtest/         past weeks replayed to grade the projections, the confidence figures and one
                     projection source against another
   api/              the FastAPI service behind the web app, and the `serve` command
-  weekly.py         one week's lineup, waiver, alert and matchup work, shared by the CLI and
-                    the service
+  weekly.py         one week's lineup, waiver, alert, matchup and exposure work, shared by
+                    the CLI and the service
   betting.py        the promotions and smart bets work, shared the same way
   store.py          the SQLite file that keeps backtest runs for the web app
   cli.py            the command line

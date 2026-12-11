@@ -198,6 +198,25 @@ export interface Item {
   items: Item[];
 }
 
+/** A part of a report under its own title, as the command line prints it. */
+export interface Section {
+  title: string;
+  items: Item[];
+}
+
+/** What rides on each NFL game in a week, across every league and every open bet. */
+export interface ExposurePage {
+  season: number;
+  week: number;
+  weeks: number[];
+  current_week: number;
+  generated: string;
+  heading: string;
+  remarks: string[];
+  sections: Section[];
+  notes: string[];
+}
+
 /** Where the page's prices stand. Opening a page never reads prices; only the button does. */
 export interface Prices {
   /** Whether the page holds prices. */

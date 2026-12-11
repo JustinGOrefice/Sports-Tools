@@ -8,12 +8,17 @@ from fastapi.testclient import TestClient
 from sports_tools import __version__
 from sports_tools.api.app import create_app
 from sports_tools.api.engine import Engine
+from sports_tools.api.reports import BETS_OFF
+from sports_tools.bets.bankroll import HELPLINE
+from sports_tools.bets.log import write_log
 from sports_tools.config import Settings
+from sports_tools.exposure import report as exposure_report
 from sports_tools.lineup import matchup_report
 from sports_tools.projections.models import Dataset
 from sports_tools.projections.nflverse import ATTRIBUTION, NflverseError
 from sports_tools.waivers import report as waiver_report
 from tests.api.builders import Recorder, make_client, make_engine, make_settings
+from tests.bets.builders import bet
 from tests.fakes import LEAGUE_ID, OTHER_LEAGUE_ID, USER_ID, league_json
 
 # The repository, where the README is.
@@ -22,6 +27,10 @@ ROOT = Path(__file__).parents[2]
 LINEUP = f"/api/leagues/{LEAGUE_ID}/lineup"
 WAIVERS = f"/api/leagues/{LEAGUE_ID}/waivers"
 MATCHUP = f"/api/leagues/{LEAGUE_ID}/matchup"
+EXPOSURE = "/api/exposure"
+
+# An open bet on the made-up week 15's game of KC and DAL, which kicks off at 18:00 UTC.
+ON_KC = bet(id=1, kickoff="2026-12-20T18:00:00+00:00", point=-3.5)
 
 # The rival's lineup in week 15, from players nobody in the made-up league has: nobody at
 # QB, two players with a past and a kicker without one.
@@ -392,6 +401,85 @@ def test_matchup_for_a_league_without_a_team(client: TestClient) -> None:
     assert (body["matchup"], body["skipped"]) == (None, matchup_report.NO_TEAM)
 
 
+def item(text: str, *children: dict[str, Any]) -> dict[str, Any]:
+    return {"text": text, "items": list(children)}
+
+
+def test_exposure_lists_each_game_with_the_starters_and_bets_on_it(
+    recorder: Recorder, client: TestClient, tmp_path: Path
+) -> None:
+    with_rival(recorder)
+    write_log(make_settings(tmp_path).bets_file, [ON_KC])
+
+    body = client.get(EXPOSURE).json()
+
+    assert (body["season"], body["week"], body["current_week"]) == (2026, 15, 15)
+    assert body["heading"].startswith("Exposure in week 15 of 2026: what rides on each game")
+    assert body["remarks"] == ["Open bets: 1, with $20.00 of your own money on them."]
+    games, left_out = body["sections"]
+    assert games["title"] == exposure_report.GAMES
+    first, *_ = games["items"]
+    # The made-up rival starts a kicker, who has no projection.
+    assert first == item(
+        "DAL at KC, Sun Dec 20, 6:00 PM UTC",
+        item(
+            "For you: 23.1 points to come",
+            item("Quinn Backer (QB, KC): 18.2 in Synthetic League"),
+            item("Rush Carrier (RB, DAL): 5.0 in Synthetic League"),
+        ),
+        item(
+            "Against you: 0.0 points to come",
+            item("Kick Booter (K, KC): no projection in Synthetic League"),
+        ),
+        item(
+            "Open bets: $20.00 of your own money, to win $18.18",
+            item("#1 Kansas City Chiefs -3.5 -110 at FanDuel, $20.00"),
+        ),
+    )
+    assert left_out == {
+        "title": exposure_report.LEFT_OUT,
+        "items": [item("Commissioner Only: You have no team in this league.")],
+    }
+    assert body["notes"][: len(exposure_report.NOTES)] == list(exposure_report.NOTES)
+    assert body["notes"][-1] == HELPLINE
+
+
+def test_exposure_leaves_the_bets_out_when_the_betting_pages_are_off(
+    recorder: Recorder, tmp_path: Path
+) -> None:
+    with_rival(recorder)
+    settings = make_settings(tmp_path)
+    write_log(settings.bets_file, [ON_KC])
+    client = make_client(make_engine(recorder, settings), betting=False)
+
+    body = client.get(EXPOSURE).json()
+
+    assert body["remarks"] == [BETS_OFF]
+    assert "Open bets" not in str(body["sections"])
+    assert HELPLINE not in body["notes"]
+
+
+def test_exposure_without_a_bet_log_says_no_bet_is_open(
+    recorder: Recorder, client: TestClient
+) -> None:
+    with_rival(recorder)
+
+    body = client.get(EXPOSURE).json()
+
+    assert body["remarks"] == [exposure_report.NO_BETS]
+
+
+def test_exposure_refuses_a_bet_log_it_cannot_read(recorder: Recorder, tmp_path: Path) -> None:
+    settings = make_settings(tmp_path)
+    settings.bets_file.write_text("not,a,bet,log\n1,2,3,4\n")
+    client = make_client(make_engine(recorder, settings))
+
+    response = client.get(EXPOSURE)
+
+    assert response.status_code >= 400
+    assert "bet log" in response.json()["detail"]
+
+
 def test_an_unknown_league_is_not_found(client: TestClient) -> None:
     response = client.get("/api/leagues/123/lineup")
 
@@ -417,7 +505,7 @@ def test_the_week_can_be_chosen(client: TestClient) -> None:
     assert client.get("/api/overview", params={"week": 17}).json()["week"] == 17
 
 
-@pytest.mark.parametrize("path", ["/api/overview", LINEUP, WAIVERS, MATCHUP])
+@pytest.mark.parametrize("path", ["/api/overview", LINEUP, WAIVERS, MATCHUP, EXPOSURE])
 def test_every_weekly_page_lists_the_weeks_to_pick_from(
     recorder: Recorder, client: TestClient, path: str
 ) -> None:
@@ -542,6 +630,7 @@ def test_the_openapi_description_lists_the_reports(client: TestClient) -> None:
         "/api/leagues/{league_id}/lineup",
         "/api/leagues/{league_id}/waivers",
         "/api/leagues/{league_id}/matchup",
+        "/api/exposure",
         "/api/promos",
         "/api/promos/prices",
         "/api/smart-bets",

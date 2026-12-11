@@ -205,7 +205,7 @@ def _add_backtest_routes(app: FastAPI, engine: Engine) -> None:
         return engine.run_backtest()
 
 
-def _add_routes(app: FastAPI, engine: Engine) -> None:
+def _add_routes(app: FastAPI, engine: Engine, betting: bool) -> None:
     @app.get("/api/health")
     def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
@@ -247,6 +247,15 @@ def _add_routes(app: FastAPI, engine: Engine) -> None:
         """The chance to win one league's matchup, as set and with the start/sit changes."""
         found = engine.matchup(league_id, week, refresh=refresh)
         return schemas.matchup_page(found.report, found.weeks)
+
+    @app.get("/api/exposure")
+    def exposure(week: Week = None, refresh: Refresh = False) -> reports.ExposurePage:
+        """What rides on each game across every league, and on the open bets.
+
+        The bets are left out while the betting pages are off.
+        """
+        found = engine.exposure(week, refresh=refresh, bets=betting)
+        return reports.exposure_page(found.report, found.weeks, bets_off=not betting)
 
 
 def _add_unknown_route(app: FastAPI) -> None:
@@ -293,7 +302,7 @@ def create_app(
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
     _add_headers(app)
     _add_error_handlers(app)
-    _add_routes(app, engine)
+    _add_routes(app, engine, betting)
     _add_betting_routes(app, engine, betting)
     _add_backtest_routes(app, engine)
     # Last, so that it only catches what none of the above is.

@@ -5,6 +5,7 @@ import type {
   BacktestPage,
   BankrollPage,
   BetsPage,
+  ExposurePage,
   Item,
   LineupPage,
   MatchupPage,
@@ -542,3 +543,66 @@ export const backtestPage: BacktestPage = {
 };
 
 export const noBacktestPage: BacktestPage = { run: null, running: false, how: backtestPage.how };
+
+/** What rides on each game in the made-up week: one game, one player twice, one bet apart. */
+export const exposurePage: ExposurePage = {
+  season: 2026,
+  week: 15,
+  ...weeks,
+  generated: "2026-12-17T12:00:00Z",
+  heading:
+    "Exposure in week 15 of 2026: what rides on each game, as the lineups are set and the " +
+    "bets stand",
+  remarks: ["Open bets: 2, with $30.00 of your own money on them."],
+  sections: [
+    {
+      title: "Games still to finish",
+      items: [
+        item(
+          "DAL at KC, Sun Dec 20, 1:00 PM EST",
+          item(
+            "For you: 37.5 points to come",
+            "Quinn Backer (QB, KC): 19.5 in Synthetic League and 18.0 in Second League",
+          ),
+          item("Against you: 12.0 points to come", "Rival Back (RB, KC): 12.0 in Synthetic League"),
+          item(
+            "Open bets: $20.00 of your own money, to win $18.18",
+            "#1 Kansas City Chiefs -3.5 -110 at FanDuel, $20.00",
+          ),
+        ),
+        item(
+          "BUF at MIA, on now",
+          item(
+            "For you: 7.5 points to come",
+            "Late Show (WR, MIA): 4.2 scored and 7.5 to come in Synthetic League",
+          ),
+        ),
+      ],
+    },
+    {
+      title: "Players in more than one lineup",
+      items: [
+        item(
+          "Quinn Backer (QB, KC): for you in Synthetic League (19.5) and Second League (18.0)",
+        ),
+      ],
+    },
+    {
+      title: "Open bets on no game above",
+      items: [
+        item(
+          "#2 open: Chiefs ML + Bills ML (parlay) +250 at DraftKings, $10.00",
+          "Parlay: Chiefs and Bills. Placed Thu Dec 17, 7:00 AM EST.",
+        ),
+      ],
+    },
+    {
+      title: "Leagues left out",
+      items: [item("Commissioner Only: You have no team in this league.")],
+    },
+  ],
+  notes: [
+    "Your lineups and your opponents' count as they are set now. `start-sit` may change yours.",
+    "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess.",
+  ],
+};

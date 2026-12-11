@@ -48,6 +48,7 @@ from sports_tools.betting import (
     stake_plan,
 )
 from sports_tools.config import Settings
+from sports_tools.exposure.tally import Exposure
 from sports_tools.lineup.matchup_report import MatchupReport
 from sports_tools.lineup.report import Report
 from sports_tools.odds import KeptPrices, OddsNotKeptError, OddsSource, TheOddsApiClient
@@ -71,7 +72,7 @@ from sports_tools.sleeper.lineup import LeagueLineup, fetch_leagues, fetch_lineu
 from sports_tools.sleeper.models import User
 from sports_tools.sleeper.ratelimit import RateLimiter
 from sports_tools.waivers.report import WaiverReport
-from sports_tools.weekly import Week, matchup_chances, start_sit, waiver_targets
+from sports_tools.weekly import Week, exposure, matchup_chances, start_sit, waiver_targets
 
 # Opens a Sleeper client for one request. The argument is whether to skip the cache.
 ClientFactory = Callable[[bool], AbstractContextManager[SleeperClient]]
@@ -139,6 +140,14 @@ class MatchupWeek:
     """The chance to win a week's matchup."""
 
     report: MatchupReport
+    weeks: Weeks
+
+
+@dataclass(frozen=True)
+class ExposureWeek:
+    """What rides on each game in a week."""
+
+    report: Exposure
     weeks: Weeks
 
 
@@ -238,6 +247,14 @@ class Engine:
         """The chance to win one league's matchup."""
         with self._week(week, refresh, league_id) as (context, lineups, weeks):
             return MatchupWeek(matchup_chances(context, lineups), weeks)
+
+    def exposure(
+        self, week: int | None = None, *, refresh: bool = False, bets: bool = True
+    ) -> ExposureWeek:
+        """What rides on each game across every league, and on the open bets when `bets`."""
+        with self._week(week, refresh) as (context, lineups, weeks):
+            log = read_log(self.settings.bets_file, missing_ok=True) if bets else None
+            return ExposureWeek(exposure(context, lineups, log), weeks)
 
     def promos(self) -> reports.PromosPage:
         """The best use of each active promotion, from the prices already kept.
