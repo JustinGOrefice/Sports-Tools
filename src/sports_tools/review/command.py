@@ -37,7 +37,7 @@ def add_review_command(
         choices=(LINEUPS, DRAFT),
         default=LINEUPS,
         help=f"what to review: {LINEUPS}, the lineup you set each week against the best there "
-        f"was and the tool's own, or {DRAFT}, each pick you made against the going rate and "
+        f"was and the tool's own, or {DRAFT}, each pick your team made against the going rate and "
         "what was still on the board (default: %(default)s)",
     )
     review.add_argument(

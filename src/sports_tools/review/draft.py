@@ -51,7 +51,7 @@ class Pick:
     round: int
     # The pick within its round, from 1.
     slot: int
-    # Who made it: a user's id, or a name for the roster when Sleeper gives no user.
+    # The team it was made for, by a name that is the same for each of its picks.
     drafter: str
     name: str
     position: str | None

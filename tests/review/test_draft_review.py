@@ -261,7 +261,7 @@ def test_every_finished_draft_of_a_league_is_reviewed(sleeper: FakeSleeper) -> N
     assert len(first.picks) == 5
 
 
-def test_a_draft_the_owner_made_no_pick_in(sleeper: FakeSleeper) -> None:
+def test_a_draft_the_owner_s_team_made_no_pick_in(sleeper: FakeSleeper) -> None:
     sleeper.routes[PICKS] = [
         pick | {"picked_by": "900000000000000007", "roster_id": 7} for pick in draft_picks_json()
     ]
@@ -271,22 +271,69 @@ def test_a_draft_the_owner_made_no_pick_in(sleeper: FakeSleeper) -> None:
     assert (draft.skipped, draft.picks, draft.summary) == (NO_PICKS, (), None)
 
 
-def test_picks_without_a_user_go_by_the_roster(sleeper: FakeSleeper) -> None:
-    sleeper.routes[PICKS] = [pick | {"picked_by": ""} for pick in draft_picks_json()]
+def test_a_pick_counts_for_the_team_whoever_entered_it(sleeper: FakeSleeper) -> None:
+    # The test manager co-owns the team, and its owner made every pick.
+    primary = "900000000000000003"
+    rosters = sleeper.routes[f"/league/{LEAGUE_ID}/rosters"]
+    rosters[0] = rosters[0] | {"owner_id": primary, "co_owners": [USER_ID]}
+    sleeper.routes[PICKS] = [
+        pick | {"picked_by": primary} if pick["roster_id"] == 1 else pick
+        for pick in draft_picks_json()
+    ]
+
+    draft = review(sleeper).teams[0].drafts[0]
+
+    assert draft.skipped is None
+    assert [pick.pick.name for pick in draft.picks] == [
+        "Wade Receiver",
+        "Flex Option",
+        "Rush Carrier",
+        "Sam Signal",
+        "Last Man",
+    ]
+    assert draft.summary is not None
+    assert (draft.summary.picks, draft.summary.rank, draft.summary.drafters) == (5, 2, 2)
+
+
+def test_a_team_s_picks_are_one_drafter_s_however_many_users_entered_them(
+    sleeper: FakeSleeper,
+) -> None:
+    # The commissioner entered one of the team's picks, and nobody is named for another.
+    picks = draft_picks_json()
+    picks[0] = picks[0] | {"picked_by": RIVAL_ID}
+    picks[3] = picks[3] | {"picked_by": ""}
+    sleeper.routes[PICKS] = picks
+
+    draft = review(sleeper).teams[0].drafts[0]
+
+    assert {pick.pick.drafter for pick in draft.picks} == {"roster 1"}
+    assert draft.summary is not None
+    assert (draft.summary.picks, draft.summary.drafters) == (5, 2)
+
+
+def test_picks_that_name_no_roster_go_by_the_user(sleeper: FakeSleeper) -> None:
+    sleeper.routes[PICKS] = [pick | {"roster_id": None} for pick in draft_picks_json()]
 
     draft = review(sleeper).teams[0].drafts[0]
 
     assert [pick.pick.name for pick in draft.picks][:2] == ["Wade Receiver", "Flex Option"]
-    assert {pick.pick.drafter for pick in draft.picks} == {"roster 1"}
+    assert {pick.pick.drafter for pick in draft.picks} == {USER_ID}
     assert draft.summary is not None
     assert draft.summary.rank == 2
 
 
-def test_who_made_a_pick() -> None:
-    assert drafter_of(DraftPick.model_validate(pick_json(1, "103", "WR"))) == USER_ID
-    assert drafter_of(DraftPick.model_validate(pick_json(2, "204", "WR"))) == RIVAL_ID
-    no_user = pick_json(2, "204", "WR", picked_by=None)
-    assert drafter_of(DraftPick.model_validate(no_user)) == "roster 2"
+def test_the_team_a_pick_was_made_for() -> None:
+    def drafter(**fields: Any) -> str:
+        return drafter_of(DraftPick.model_validate(pick_json(2, "204", "WR", **fields)))
+
+    # The roster the pick went to, whoever entered it.
+    assert drafter() == "roster 2"
+    assert drafter(picked_by=USER_ID) == "roster 2"
+    assert drafter(picked_by="") == "roster 2"
+    # The user only stands in when the pick names no roster.
+    assert drafter(roster_id=None) == RIVAL_ID
+    assert drafter(roster_id=None, picked_by="") == "nobody"
+    assert drafter(roster_id=None, picked_by=None) == "nobody"
 
 
 def test_a_keeper_is_shown_and_not_graded(sleeper: FakeSleeper) -> None:
@@ -327,7 +374,7 @@ def test_a_pick_keeps_the_position_he_was_drafted_at() -> None:
 
     pick = board_pick(drafted_as_te, 2, players(), scored)
 
-    assert (pick.pick_no, pick.round, pick.slot, pick.drafter) == (4, 2, 2, USER_ID)
+    assert (pick.pick_no, pick.round, pick.slot, pick.drafter) == (4, 2, 2, "roster 1")
     assert pick.position == "TE"
     assert pick.outcome == Outcome("103", "Wade Receiver", "TE", 245.0, 14)
 

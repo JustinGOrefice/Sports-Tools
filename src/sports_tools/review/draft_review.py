@@ -37,14 +37,15 @@ from sports_tools.sleeper.models import (
 NO_DRAFT = "Sleeper lists no draft for this league."
 UNFINISHED = "This draft has not finished."
 AUCTION = "This was an auction draft. Prices are not reviewed yet."
-NO_PICKS = "You made no pick in this draft."
+NO_PICKS = "Your team made no pick in this draft."
 NO_WEEKS_SINCE = "No week has finished since this draft, so there is nothing to grade it on."
 
 
 @dataclass(frozen=True)
 class DraftReview:
     draft: Draft
-    # The owner's picks, in the order he made them. Empty when the draft is not reviewed.
+    # The picks of the owner's team, in the order they were made. Empty when the draft is
+    # not reviewed.
     picks: tuple[GradedPick, ...] = ()
     # None when the draft is not reviewed.
     summary: DraftSummary | None = None
@@ -128,9 +129,21 @@ def season_outcomes(
     return outcomes
 
 
+def roster_name(roster_id: int) -> str:
+    """The name a team's picks go under."""
+    return f"roster {roster_id}"
+
+
 def drafter_of(pick: DraftPick) -> str:
-    """Who made a pick: the user, or a name for the roster when Sleeper gives no user."""
-    return pick.picked_by or f"roster {pick.roster_id}"
+    """The team a pick was made for.
+
+    A pick counts for the roster it went to. Sleeper also gives the user who entered it,
+    who can be a co-owner or the commissioner, so that only stands in when the pick names
+    no roster.
+    """
+    if pick.roster_id is not None:
+        return roster_name(pick.roster_id)
+    return pick.picked_by or "nobody"
 
 
 def board_pick(
@@ -195,8 +208,8 @@ def review_draft(
 ) -> DraftReview:
     """Grade one finished draft and pick out the owner's part of it.
 
-    `owner` holds the names the owner's picks can go under: his user id, and the name of
-    his roster for a draft in which Sleeper gives no user.
+    `owner` holds the names the owner's picks can go under: the name of his roster, and
+    his user id for a draft whose picks name no roster.
     """
     carried_over = carries_rosters_over(league)
     teams = _teams(draft, league, picks)
@@ -236,7 +249,7 @@ def review_team(
     drafts = client.drafts(league.league_id)
     if not drafts:
         return TeamDrafts(entry, skipped=NO_DRAFT)
-    owner = (user.user_id, f"roster {roster.roster_id}")
+    owner = (roster_name(roster.roster_id), user.user_id)
     reviews = []
     for draft in drafts:
         weeks = weeks_since(draft, results)

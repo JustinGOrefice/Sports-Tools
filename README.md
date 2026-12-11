@@ -226,7 +226,7 @@ Synthetic League (2026), week 15: Synthetic Squad
 ## Review
 
 `sports-tools review` looks back at your own decisions: the lineups you set, and with
-`review draft` the picks you made in [the draft](#the-draft).
+`review draft` the picks your team made in [the draft](#the-draft).
 
 For every finished week of the season it sets your lineup beside two others made from the
 same players: the best lineup there was, picked with the results in hand, and the lineup
@@ -300,16 +300,16 @@ committed or posted anywhere.
 
 ### The draft
 
-`sports-tools review draft` grades the picks you made in each league's draft on what the
-players have scored since. With made-up players, and some rows left out:
+`sports-tools review draft` grades the picks your team made in each league's draft on what
+the players have scored since. With made-up players, and some rows left out:
 
 ```
-Review of the picks you made in the 2026 drafts
+Review of your teams' picks in the 2026 drafts
 Graded on weeks 1 to 14.
 
 Synthetic League (2026): Synthetic Squad
   A snake draft of 5 rounds and 2 teams.
-  You made 5 picks. The 3 with a going rate have scored 420.00 points where the going rate comes to 718.09, so they are 298.09 behind it. That is 2nd of the 2 teams.
+  Your team made 5 picks. The 3 with a going rate have scored 420.00 points where the going rate comes to 718.09, so they are 298.09 behind it. That is 2nd of the 2 teams.
   0 beat the going rate and 3 fell short of it. The best against it was Wade Receiver in round 1 (-4.67), and the worst Last Man in round 5 (-221.67).
   With the results in hand, 2 of your 5 graded picks were the best left at their position, and a player of the same position still on the board outscored the other 3.
 
@@ -330,7 +330,8 @@ Synthetic League (2026): Synthetic Squad
   picks in the draft to have one. The first players picked at a position have nobody
   before them, which flatters them a little.
 - **Your place** is among the teams that drafted, by the points their picks are ahead of
-  or behind their going rates.
+  or behind their going rates. A pick counts for the team it was made for, whoever
+  entered it: you, a co-owner, the commissioner or the manager before you.
 - **Best still on the board** is hindsight: the player of the same position who was
   picked later, or not drafted at all, and has scored the most, if he has scored more
   than your pick.

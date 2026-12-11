@@ -799,7 +799,9 @@ Left out of the review of the draft:
 - Auction drafts, which are named and not graded.
 - What a pick is worth beyond this season, in a keeper or dynasty league. That needs the
   player values of [#1](https://github.com/JustinGOrefice/Sports-Tools/issues/1).
-- Traded picks. A pick counts for whoever made it.
+- Traded picks, and who was managing a team. A pick counts for the team it was made
+  for, whoever entered it, so the picks of a manager the owner took over from count as
+  the owner's.
 - Team defences and individual defenders, which the statistics do not follow.
 - A page in the web app.
 

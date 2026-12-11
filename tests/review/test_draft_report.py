@@ -77,9 +77,7 @@ def draft(**fields: Any) -> Draft:
 
 
 def test_the_title_names_the_season() -> None:
-    assert (
-        title(DraftsReview(2026, [1, 2], [])) == "Review of the picks you made in the 2026 drafts"
-    )
+    assert title(DraftsReview(2026, [1, 2], [])) == "Review of your teams' picks in the 2026 drafts"
 
 
 @pytest.mark.parametrize(
@@ -116,11 +114,11 @@ def test_a_draft_is_described_by_its_kind_and_size() -> None:
 
 def test_the_picks_against_their_going_rates() -> None:
     assert rate_line(summary()) == (
-        "You made 14 picks. They have scored 1,490.42 points where the going rate comes to "
+        "Your team made 14 picks. They have scored 1,490.42 points where the going rate comes to "
         "1,663.34, so they are 172.92 behind it. That is 10th of the 12 teams."
     )
     assert rate_line(summary(rated=12, points=1700.0, rank=1)) == (
-        "You made 14 picks. The 12 with a going rate have scored 1,700.00 points where the "
+        "Your team made 14 picks. The 12 with a going rate have scored 1,700.00 points where the "
         "going rate comes to 1,663.34, so they are 36.66 ahead of it. That is 1st of the 12 "
         "teams."
     )
@@ -132,17 +130,17 @@ def test_the_picks_against_their_going_rates() -> None:
 
 def test_one_rated_pick_is_spoken_of_as_one() -> None:
     assert rate_line(summary(rated=1, points=50.0, going_rate=38.0, rank=3, drafters=8)) == (
-        "You made 14 picks. The one with a going rate has scored 50.00 points where the "
+        "Your team made 14 picks. The one with a going rate has scored 50.00 points where the "
         "going rate is 38.00, so it is 12.00 ahead of it. That is 3rd of the 8 teams."
     )
     assert rate_line(summary(picks=1, rated=1, points=50.0, going_rate=38.0)).startswith(
-        "You made 1 pick. It has scored 50.00 points where the going rate is 38.00, so it is "
+        "Your team made 1 pick. It has scored 50.00 points where the going rate is 38.00, so it is "
     )
 
 
 def test_picks_without_a_going_rate_or_a_league_to_be_placed_in() -> None:
     assert rate_line(summary(rated=0, rank=None)) == (
-        "You made 14 picks. None has a going rate to be set against."
+        "Your team made 14 picks. None has a going rate to be set against."
     )
     # A place among one drafter says nothing.
     assert rate_line(summary(rank=1, drafters=1)).endswith("so they are 172.92 behind it.")
@@ -193,7 +191,7 @@ def test_a_draft_in_a_few_sentences() -> None:
     lines = summary_lines(review)
 
     assert lines[0] == "A snake draft of 14 rounds and 12 teams."
-    assert lines[1].startswith("You made 14 picks.")
+    assert lines[1].startswith("Your team made 14 picks.")
     assert lines[2].startswith("7 beat the going rate")
     assert lines[3].startswith("With the results in hand,")
     assert len(lines) == 4

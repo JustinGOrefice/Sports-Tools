@@ -214,12 +214,12 @@ def test_review_draft_grades_the_picks_made_in_every_league(
     captured = capsys.readouterr()
     assert captured.err == ""
     assert captured.out == (
-        "Review of the picks you made in the 2026 drafts\n"
+        "Review of your teams' picks in the 2026 drafts\n"
         "Graded on weeks 1 to 14.\n"
         "\n"
         "Synthetic League (2026): Synthetic Squad\n"
         "  A snake draft of 5 rounds and 2 teams.\n"
-        "  You made 5 picks. The 3 with a going rate have scored 420.00 points where the "
+        "  Your team made 5 picks. The 3 with a going rate have scored 420.00 points where the "
         "going rate comes to 718.09, so they are 298.09 behind it. That is 2nd of the 2 "
         "teams.\n"
         "  0 beat the going rate and 3 fell short of it. The best against it was Wade "
@@ -284,7 +284,7 @@ def test_review_draft_shows_each_draft_of_a_league(
     assert code == 0
     out = capsys.readouterr().out
     assert out.startswith(
-        "Review of the picks you made in the 2026 drafts\n"
+        "Review of your teams' picks in the 2026 drafts\n"
         "Graded on weeks 1 to 14.\n"
         "\n"
         "Synthetic League (2026): Synthetic Squad\n"
@@ -292,7 +292,7 @@ def test_review_draft_shows_each_draft_of_a_league(
         "  This was an auction draft. Prices are not reviewed yet.\n"
         "\n"
         "  A snake draft of 5 rounds and 2 teams.\n"
-        "  You made 5 picks. "
+        "  Your team made 5 picks. "
     )
     assert "Commissioner Only" not in out
 

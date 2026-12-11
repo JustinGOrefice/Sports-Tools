@@ -48,7 +48,7 @@ HEADER = (
 
 
 def title(report: DraftsReview) -> str:
-    return f"Review of the picks you made in the {report.season} drafts"
+    return f"Review of your teams' picks in the {report.season} drafts"
 
 
 def ordinal(number: int) -> str:
@@ -79,8 +79,8 @@ def describe_draft(review: DraftReview) -> str:
 
 
 def rate_line(summary: DraftSummary) -> str:
-    """The owner's picks against their going rates, and his place among the drafters."""
-    made = f"You made {counted(summary.picks, 'pick')}."
+    """The team's picks against their going rates, and its place among the teams."""
+    made = f"Your team made {counted(summary.picks, 'pick')}."
     if not summary.rated:
         return f"{made} None has a going rate to be set against."
     one = summary.rated == 1
