@@ -15,6 +15,8 @@ export class Refusal {
   constructor(
     readonly status: number,
     readonly detail: string,
+    /** Anything else the service sends with the error, such as a link to a review. */
+    readonly extra: Record<string, unknown> = {},
   ) {}
 }
 
@@ -46,7 +48,9 @@ export function serve(answers: Record<string, unknown>): string[] {
     }
     if (body instanceof Refusal) {
       return Promise.resolve(
-        new Response(JSON.stringify({ detail: body.detail }), { status: body.status }),
+        new Response(JSON.stringify({ detail: body.detail, ...body.extra }), {
+          status: body.status,
+        }),
       );
     }
     return Promise.resolve(new Response(JSON.stringify(body)));

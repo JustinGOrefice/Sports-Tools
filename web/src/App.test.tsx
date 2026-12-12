@@ -648,13 +648,14 @@ describe("the week picker", () => {
     );
   });
 
-  it("shows the command that grades a week that is over as code", async () => {
+  it("links a week that is over to its review, with the command as code", async () => {
     serve({
       [`/api/leagues/${LEAGUE}/lineup?week=8`]: new Refusal(
         404,
         "Week 8 of 2026 is over. Each lineup is read as it is set now, so only week 15 and " +
           "later can be looked at. `sports-tools review --week 8` grades the lineup you set " +
           "in week 8.",
+        { review: { season: 2026, week: 8, text: "Review the lineup you set in week 8" } },
       ),
     });
 
@@ -666,7 +667,25 @@ describe("the week picker", () => {
       "Week 8 of 2026 is over. Each lineup is read as it is set now, so only week 15 and later " +
         "can be looked at. sports-tools review --week 8 grades the lineup you set in week 8.",
     );
+    expect(
+      screen.getByRole("link", { name: "Review the lineup you set in week 8" }).getAttribute("href"),
+    ).toBe("#/review?season=2026&week=8");
     expect(screen.getByRole("link", { name: "Show this week" })).toBeTruthy();
+  });
+
+  it("links a season that is over to the review of the whole of it", async () => {
+    serve({
+      "/api/overview": new Refusal(404, "The 2025 season is over.", {
+        review: { season: 2025, week: null, text: "Review the lineups you set in 2025" },
+      }),
+    });
+
+    open("");
+
+    await screen.findByRole("alert");
+    expect(
+      screen.getByRole("link", { name: "Review the lineups you set in 2025" }).getAttribute("href"),
+    ).toBe("#/review?season=2025");
   });
 
   it("offers no way back when no week was chosen", async () => {
@@ -696,6 +715,7 @@ describe("the main links", () => {
       ["Promotions", "#/promos"],
       ["Smart bets", "#/smart-bets"],
       ["Bets", "#/bets"],
+      ["Review", "#/review"],
       ["Backtest", "#/backtest"],
       ["Settings", "#/settings"],
     ]);

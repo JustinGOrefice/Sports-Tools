@@ -52,6 +52,29 @@ describe("get", () => {
 
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ status: 503, message: "No Sleeper username is set." });
+    expect(error).toHaveProperty("review", null);
+  });
+
+  it("keeps the link to a review the service gives with an error", async () => {
+    const review = { season: 2026, week: 8, text: "Review the lineup you set in week 8" };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(answer({ detail: "Week 8 is over.", review }, 404));
+
+    const error = await get(paths.overview).catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({ status: 404, message: "Week 8 is over.", review });
+  });
+
+  it.each([
+    ["a season that is not a number", { season: "2026", week: 8, text: "Review" }],
+    ["a week that is not a number", { season: 2026, week: "8", text: "Review" }],
+    ["no text", { season: 2026, week: null }],
+    ["not an object", "Review"],
+  ])("leaves out a review link with %s", async (_, review) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(answer({ detail: "Week 8 is over.", review }, 404));
+
+    const error = await get(paths.overview).catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({ message: "Week 8 is over.", review: null });
   });
 
   it.each([

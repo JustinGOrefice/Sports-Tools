@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { details, plural, points } from "./format";
-import { go } from "./router";
+import { go, links } from "./router";
 import type { Item, Player, Prices, Table } from "./types";
 import type { Report } from "./useReport";
 
@@ -144,6 +144,13 @@ export function Loaded<T>({
         <p className="error" role="alert">
           <Prose text={report.message} />
         </p>
+        {report.review !== null && (
+          <p>
+            <a href={links.review(report.review.season, report.review.week ?? undefined)}>
+              {report.review.text}
+            </a>
+          </p>
+        )}
         {back && (
           <p>
             <a href={back.href}>{back.text}</a>
