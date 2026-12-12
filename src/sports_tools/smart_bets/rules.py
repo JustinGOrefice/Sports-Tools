@@ -9,6 +9,7 @@ list never suggests a stake beyond the rules.
 from dataclasses import dataclass
 
 from sports_tools.bets.bankroll import BUDGET, Standing
+from sports_tools.bets.models import Bet
 from sports_tools.smart_bets.finder import StakeLimits
 
 NO_BUDGET = "nothing is left of your budget"
@@ -27,6 +28,9 @@ class StakePlan:
     withheld: str | None = None
     # Whether the limits come from the bankroll rules and the bet log.
     from_rules: bool = False
+    # The open bets of the owner's own money that name no game at the odds provider,
+    # because they were logged in the owner's words. No game's maximum stake counts them.
+    unmatched: tuple[Bet, ...] = ()
 
 
 def plan_from_rules(
@@ -44,7 +48,18 @@ def plan_from_rules(
     # The loss limit holds the stakes of the whole list, and so each one of them.
     if min(most, standing.loss_room) <= 0.0:
         return StakePlan(withheld=why_no_stake(standing), from_rules=True)
-    return StakePlan(StakeLimits(bankroll, most, standing.loss_room), from_rules=True)
+    # A bonus bet puts none of the owner's money on its game, so it takes no room there.
+    on_games: dict[str, float] = {}
+    unmatched = []
+    for bet in standing.open_bets:
+        if bet.cash_staked <= 0.0:
+            continue
+        if bet.event_id is None:
+            unmatched.append(bet)
+        else:
+            on_games[bet.event_id] = on_games.get(bet.event_id, 0.0) + bet.cash_staked
+    limits = StakeLimits(bankroll, most, standing.loss_room, on_games)
+    return StakePlan(limits, from_rules=True, unmatched=tuple(unmatched))
 
 
 def why_no_stake(standing: Standing) -> str:

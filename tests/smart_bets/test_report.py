@@ -162,6 +162,59 @@ def test_a_stake_held_by_the_rules_says_which_one() -> None:
     ]
 
 
+def test_a_stake_held_by_open_bets_on_its_game_says_how_much_is_on_it() -> None:
+    limits = StakeLimits(budget=440.0, max_stake=25.0, on_games={"game-1": 18.5, "game-3": 30.0})
+    bets = [
+        replace(bet(+100, 0.60), stake=Stake(6.5, 30.0, "game")),
+        replace(bet(+100, 0.56, "game-2"), stake=Stake(0.0, 20.0, "game")),
+        replace(bet(+100, 0.55, "game-3"), stake=Stake(0.0, 15.0, "game")),
+    ]
+
+    out = render_text(SmartBetReport(THURSDAY, bets, games=3, limits=limits, from_rules=True))
+
+    stakes = [line.strip() for line in out.splitlines() if line.strip().startswith("Stake:")]
+    assert stakes == [
+        (
+            "Stake: $6.50, because bets on one game share one maximum stake, and you have "
+            "$18.50 on this game in open bets. 25% of the Kelly amount would be $30.00."
+        ),
+        (
+            "Stake: nothing, because bets on one game share one maximum stake. "
+            "25% of the Kelly amount would be $20.00."
+        ),
+        (
+            "Stake: nothing, because bets on one game share one maximum stake, and you have "
+            "$30.00 on this game in open bets. 25% of the Kelly amount would be $15.00."
+        ),
+    ]
+    assert "your open bets on a game count toward its maximum stake" in RULES_NOTE
+
+
+def test_open_bets_logged_in_words_are_named_as_not_counted() -> None:
+    limits = StakeLimits(budget=440.0, max_stake=25.0)
+    report = one_bet_report(limits=limits, from_rules=True)
+    report = replace(report, bets=size_stakes(report.bets, limits))
+
+    one = render_text(replace(report, uncounted=[4])).splitlines()
+    two = render_text(replace(report, uncounted=[4, 7])).splitlines()
+
+    assert one[3] == (
+        "1 open bet (number 4) was logged in your own words, with no game at the odds "
+        "provider, so it is not counted toward any game's maximum stake. If it is on a game "
+        "listed here, the stakes shown for that game do not allow for it. A bet logged with "
+        "--game is matched to its game."
+    )
+    assert two[3] == (
+        "2 open bets (numbers 4, 7) were logged in your own words, with no game at the odds "
+        "provider, so they are not counted toward any game's maximum stake. If one is on a "
+        "game listed here, the stakes shown for that game do not allow for it. A bet logged "
+        "with --game is matched to its game."
+    )
+    # Without stakes, or without a bet listed, there is nothing for them to be counted in.
+    assert "own words" not in render_text(replace(report, limits=None, uncounted=[4]))
+    assert "own words" not in render_text(replace(report, bets=[], uncounted=[4]))
+
+
 def test_when_the_rules_allow_no_stake_the_prices_are_listed_without_one() -> None:
     report = one_bet_report(withheld="your loss limit is reached", from_rules=True)
 

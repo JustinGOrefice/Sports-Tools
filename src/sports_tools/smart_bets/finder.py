@@ -15,7 +15,7 @@ every bet by hand.
 
 import math
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Literal
 
@@ -65,13 +65,16 @@ class StakeLimits:
     which the stakes of one list never add up to more than. `max_stake` is the most to
     put on one bet, and on one game. `loss_room` is what a loss limit still allows to be
     lost, which the stakes of one list never add up to more than either; it is None when
-    there is no loss limit. `smart_bets/rules.py` builds one of these from the bankroll
-    rules of the bet log; nothing here reads a file or a setting.
+    there is no loss limit. `on_games` is the owner's own money already on open bets, by
+    the odds provider's id for each game, which counts toward that game's maximum stake.
+    `smart_bets/rules.py` builds one of these from the bankroll rules of the bet log;
+    nothing here reads a file or a setting.
     """
 
     budget: float
     max_stake: float
     loss_room: float | None = None
+    on_games: Mapping[str, float] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         amounts = [("budget", self.budget), ("maximum stake", self.max_stake)]
@@ -80,11 +83,18 @@ class StakeLimits:
         for name, amount in amounts:
             if not math.isfinite(amount) or amount <= 0.0:
                 raise ValueError(f"a {name} is an amount above zero, not {amount!r}")
+        for game, amount in self.on_games.items():
+            if not math.isfinite(amount) or amount < 0.0:
+                raise ValueError(f"the money on game {game} is zero or more, not {amount!r}")
 
     @classmethod
     def for_budget(cls, budget: float, max_stake: float | None = None) -> StakeLimits:
         """The limits for a budget, with the default maximum stake when none is given."""
         return cls(budget, budget * DEFAULT_MAX_STAKE_SHARE if max_stake is None else max_stake)
+
+    def on_game(self, game: str) -> float:
+        """The owner's own money already on open bets on a game."""
+        return self.on_games.get(game, 0.0)
 
 
 @dataclass(frozen=True)
@@ -172,7 +182,8 @@ def size_stakes(
 
     The bets are taken in the order given, which is largest edge first from `find_bets`.
     No bet is staked more than the maximum stake. Bets on one game tend to win or lose
-    together, so between them they share one maximum stake. The stakes of the whole list
+    together, so between them they share one maximum stake, and the owner's open bets on
+    the game count toward it. The stakes of the whole list
     never add up to more than the budget, or than the room before a loss limit: if every
     bet on the list lost, the limit would still hold. A bet that a limit leaves nothing
     for keeps its place with a stake of zero.
@@ -183,7 +194,7 @@ def size_stakes(
     sized = []
     for bet in bets:
         game = bet.leg.event.event_id
-        game_left = left_by_game.get(game, limits.max_stake)
+        game_left = left_by_game.get(game, max(limits.max_stake - limits.on_game(game), 0.0))
         wanted = kelly_stake(limits.budget, bet.leg.price, bet.leg.probability, fraction=fraction)
         amount, held_by = wanted, None
         ceilings: tuple[tuple[float, Limit], ...] = (

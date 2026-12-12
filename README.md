@@ -882,8 +882,12 @@ Stakes are 25% of the Kelly amount on a budget of $2,000.00, with at most $40.00
   budget, plus or minus your settled bets, less your own money on open bets. The maximum
   stake is the one in the rules. The stakes of a list also never add up to more than what
   is left before your loss limit, so the limit holds even if every bet on the list loses.
-  When the budget is spent or the loss limit is reached, the prices are still listed, with
-  no stake and the reason. `--bankroll` and `--max-stake` can lower a figure for one run
+  Your own money on open bets counts toward the maximum stake on their game, so the list
+  never takes a game past it. A bet logged with `--game` is matched to its game. One logged
+  in your own words with `--event` names no game, so the list names it and says it is not
+  counted. A bonus bet counts toward no game, because none of your money is on it. When the
+  budget is spent or the loss limit is reached, the prices are still listed, with no stake
+  and the reason. `--bankroll` and `--max-stake` can lower a figure for one run
   and never raise it. A rules file or a bet log that cannot be read stops the command.
 - `--min-edge 2` lists only edges of 2% or more. `--markets h2h` reads only moneylines:
   each market read costs one credit, and prices are reused for ten minutes unless you

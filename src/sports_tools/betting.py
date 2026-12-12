@@ -189,6 +189,12 @@ def smart_bet_report(
     if plan.limits is not None:
         bets = size_stakes(bets, plan.limits, choices.kelly)
     games = sum(1 for event in events if event.books and not event.started(now))
+    # An open bet with no game id could be on any game still to come in the sport.
+    uncounted = tuple(
+        bet.id
+        for bet in plan.unmatched
+        if bet.sport == choices.sport and (bet.kickoff is None or bet.kickoff > now)
+    )
     return SmartBetReport(
         now,
         bets,
@@ -199,6 +205,7 @@ def smart_bet_report(
         source.usage(),
         plan.withheld,
         plan.from_rules,
+        uncounted,
     )
 
 

@@ -99,6 +99,8 @@ class Standing:
     # has a loss of zero.
     period_start: datetime
     period_loss: float
+    # The bets still open that the sums count, in the order of the log.
+    open_bets: tuple[Bet, ...] = ()
 
     @property
     def available(self) -> float:
@@ -186,15 +188,17 @@ def standing(rules: BankrollRules, bets: Iterable[Bet], now: datetime) -> Standi
     """Where the bankroll stands now, from the rules and the bets in the log."""
     start = period_start(now, rules.loss_period)
     settled_profit = at_risk = period_profit = 0.0
+    still_open: list[Bet] = []
     for bet in bets:
         if rules.since is not None and bet.placed < rules.since:
             continue
         profit = bet.profit
         if profit is None:
             at_risk += bet.cash_staked
+            still_open.append(bet)
             continue
         settled_profit += profit
         if bet.counted_on >= start:
             period_profit += profit
     period_loss = -period_profit if period_profit < 0.0 else 0.0
-    return Standing(rules, settled_profit, at_risk, start, period_loss)
+    return Standing(rules, settled_profit, at_risk, start, period_loss, tuple(still_open))
