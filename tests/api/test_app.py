@@ -17,7 +17,7 @@ from sports_tools.exposure import report as exposure_report
 from sports_tools.lineup import alerts, matchup_report, playoffs_report
 from sports_tools.projections.models import Dataset
 from sports_tools.projections.nflverse import ATTRIBUTION, NflverseError
-from sports_tools.sleeper.models import RESEEDED
+from sports_tools.sleeper.models import RESEEDED, TWO_WEEK_FINAL
 from sports_tools.waivers import report as waiver_report
 from tests.api.builders import NOW, Recorder, make_client, make_engine, make_settings
 from tests.bets.builders import bet
@@ -390,6 +390,50 @@ def test_matchup_with_the_start_sit_changes(recorder: Recorder, client: TestClie
         "spread": None,
         "label": "",
     }
+
+
+def in_a_two_week_final(recorder: Recorder, week_16: list[dict[str, Any]]) -> None:
+    """The made-up league in a final over weeks 15 and 16, with Sleeper's games for week 16."""
+    routes = recorder.sleeper.routes
+    final = league_json(settings={"playoff_week_start": 15, "playoff_round_type": TWO_WEEK_FINAL})
+    routes[f"/user/{USER_ID}/leagues/nfl/2026"] = [final]
+    routes[f"/league/{LEAGUE_ID}"] = final
+    routes[f"/league/{LEAGUE_ID}/winners_bracket"] = [{"r": 1, "m": 1, "t1": 1, "t2": 2, "p": 1}]
+    routes[f"/league/{LEAGUE_ID}/matchups/16"] = week_16
+
+
+def test_matchup_in_a_two_week_round_is_for_the_round(
+    recorder: Recorder, client: TestClient
+) -> None:
+    with_rival(recorder)
+    in_a_two_week_final(recorder, recorder.sleeper.routes[f"/league/{LEAGUE_ID}/matchups/15"])
+
+    matchup = client.get(MATCHUP).json()["matchup"]
+
+    assert matchup["headline"][0] == (
+        f"Chance to win the round of weeks 15 and 16: {matchup['chance_text']} with your lineup "
+        "as set."
+    )
+    assert matchup["headline"][1].startswith("Projected score in week 15: ")
+    assert matchup["headline"][2].startswith(
+        "Projected score in week 16, with the lineup the start/sit engine would set"
+    )
+    assert matchup_report.ROUND in matchup["cautions"]
+
+
+def test_matchup_in_a_round_sleeper_does_not_pair_says_so(
+    recorder: Recorder, client: TestClient
+) -> None:
+    with_rival(recorder)
+    in_a_two_week_final(recorder, [])
+
+    matchup = client.get(MATCHUP).json()["matchup"]
+
+    assert matchup["headline"][0].startswith("Chance to win: ")
+    assert matchup["cautions"][-1] == (
+        "This playoff round lasts two weeks, but Sleeper does not pair the same two teams in "
+        "week 16, so the chance is for this week alone."
+    )
 
 
 def test_matchup_says_why_there_is_no_chance_to_win(client: TestClient) -> None:
