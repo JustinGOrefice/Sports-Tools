@@ -1,18 +1,25 @@
 import math
+from typing import Any
 
 import pytest
 
+from sports_tools.lineup.playoffs import title_odds, title_path
 from sports_tools.lineup.race import (
     UNSETTLED,
     Game,
+    RaceOdds,
     RaceWeek,
     Record,
     Score,
     games_left,
     race_odds,
+    reseed,
+    seeded_in_order,
+    seeded_title,
     seeds,
     settled,
 )
+from sports_tools.sleeper.models import BracketMatch
 
 # Few runs keep the tests quick. A chance near one half is then within about three
 # percentage points, nineteen times in twenty.
@@ -158,3 +165,108 @@ def test_the_same_standings_give_the_same_chances() -> None:
     weeks = [week([(1, 2)], even(1, 2, 3)), week([(2, 3)], even(1, 2, 3), number=15)]
 
     assert race_odds(records, weeks, 1, runs=RUNS) == race_odds(records, weeks, 1, runs=RUNS)
+
+
+def test_each_run_s_seeding_is_counted() -> None:
+    records = {1: Record(9, 4, 0, 1400.0), 2: Record(7, 6, 0, 1300.0), 3: Record(7, 6, 0, 1300.0)}
+    scores = {1: Score(100.0, 0.0), 2: Score(90.0, 0.0), 3: Score(110.0, 0.0)}
+
+    odds = race_odds(records, [week([(2, 3)], scores)], 2, runs=RUNS)
+
+    assert odds.seedings == {(1, 3): 1.0}
+
+
+def bracket(*matches: dict[str, Any]) -> list[BracketMatch]:
+    return [BracketMatch.model_validate(match) for match in matches]
+
+
+# Six made-up teams seeded 11 to 16, as Sleeper lays out six: the third seed plays the sixth
+# and the fourth the fifth, and the two best wait for the winners.
+SIX = bracket(
+    {"r": 1, "m": 1, "t1": 14, "t2": 15},
+    {"r": 1, "m": 2, "t1": 16, "t2": 13},
+    {"r": 2, "m": 3, "t1": 11, "t2_from": {"w": 1}},
+    {"r": 2, "m": 4, "t1": 12, "t2_from": {"w": 2}},
+    {"r": 2, "m": 5, "t1_from": {"l": 1}, "t2_from": {"l": 2}},
+    {"r": 3, "m": 6, "t1_from": {"w": 3}, "t2_from": {"w": 4}},
+)
+SIX_ORDER = [11, 12, 13, 14, 15, 16]
+
+
+def test_a_bracket_seeded_in_order_pairs_its_teams_as_the_seeds_say() -> None:
+    assert seeded_in_order(SIX, SIX_ORDER)
+    # The first and second seeds the other way round wait for the wrong winners.
+    assert not seeded_in_order(SIX, [12, 11, 13, 14, 15, 16])
+    # The third and fourth seeds the other way round pair up wrongly in the first round.
+    assert not seeded_in_order(SIX, [11, 12, 14, 13, 15, 16])
+    # A match for a lower place, with one team set and the other a loser, is no bye.
+    lower = bracket({"r": 2, "m": 7, "t1": 16, "t2_from": {"l": 1}})
+    assert seeded_in_order([*SIX, *lower], SIX_ORDER)
+
+
+def test_reseeding_puts_each_team_in_its_seed_s_place() -> None:
+    path = title_path(SIX)
+    slots = {team: SIX_ORDER.index(team) for team in SIX_ORDER}
+
+    moved = reseed(path, slots, [21, 22, 23, 24, 25, 26])
+
+    assert [(match.number, match.team1, match.team2) for match in moved] == [
+        (1, 24, 25),
+        (2, 26, 23),
+        (3, 21, None),
+        (4, 22, None),
+        (6, None, None),
+    ]
+
+
+def better(weeks: tuple[int, ...], first: int, second: int) -> float:
+    """The lower roster id wins three times in four."""
+    del weeks
+    return 0.75 if first < second else 0.25
+
+
+WEEKS = {1: (15,), 2: (16,), 3: (17,)}
+
+
+def test_one_sure_seeding_gives_the_title_chance_through_its_bracket() -> None:
+    path = title_path(SIX)
+    slots = {team: SIX_ORDER.index(team) for team in SIX_ORDER}
+    odds = RaceOdds(dict.fromkeys(SIX_ORDER, 1.0), {}, {tuple(SIX_ORDER): 1.0})
+
+    seeded = seeded_title(path, slots, odds, WEEKS, better)
+
+    exact = title_odds(path, WEEKS, better)
+    assert seeded.title == pytest.approx({team: exact.title(team) for team in SIX_ORDER})
+    assert seeded.final == pytest.approx({team: exact.reach_final(team) for team in SIX_ORDER})
+    assert seeded.contenders() == exact.contenders()
+
+
+def test_the_title_chance_weighs_each_seeding_by_how_often_it_comes() -> None:
+    path = title_path(SIX)
+    slots = {team: SIX_ORDER.index(team) for team in SIX_ORDER}
+    # Team 17 takes the sixth place in a quarter of the runs; team 18 never makes it.
+    other = (11, 12, 13, 14, 15, 17)
+    made = dict.fromkeys(SIX_ORDER, 1.0) | {16: 0.75, 17: 0.25, 18: 0.0}
+    odds = RaceOdds(made, {}, {tuple(SIX_ORDER): 0.75, other: 0.25})
+
+    seeded = seeded_title(path, slots, odds, WEEKS, better)
+
+    alone = title_odds(path, WEEKS, better)
+    swapped = title_odds(reseed(path, slots, other), WEEKS, better)
+    assert seeded.title[11] == pytest.approx(0.75 * alone.title(11) + 0.25 * swapped.title(11))
+    assert seeded.title[17] == pytest.approx(0.25 * swapped.title(17))
+    assert seeded.title[18] == 0.0
+    assert 18 not in seeded.contenders()
+    assert sum(seeded.title.values()) == pytest.approx(1.0)
+    assert sum(seeded.final.values()) == pytest.approx(2.0)
+
+
+def test_a_team_no_run_seeds_still_has_a_chance_while_its_wins_allow_one() -> None:
+    path = title_path(SIX)
+    slots = {team: SIX_ORDER.index(team) for team in SIX_ORDER}
+    made = dict.fromkeys(SIX_ORDER, 1.0) | {17: UNSETTLED}
+    odds = RaceOdds(made, {}, {tuple(SIX_ORDER): 1.0})
+
+    seeded = seeded_title(path, slots, odds, WEEKS, better)
+
+    assert (seeded.title[17], seeded.final[17]) == (UNSETTLED, UNSETTLED)

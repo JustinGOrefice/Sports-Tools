@@ -17,7 +17,10 @@ import math
 import random
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from sports_tools.lineup.playoffs import Duel, title_odds
+from sports_tools.sleeper.models import BracketMatch
 
 # How many times the rest of the season is played out. A chance near one half is then
 # within about one percentage point, nineteen times in twenty.
@@ -87,6 +90,22 @@ class RaceOdds:
     made: Mapping[int, float]
     # Empty when the bracket has no byes.
     bye: Mapping[int, float]
+    # Each order the playoff teams may finish in, best seed first, with the share of the
+    # runs that end in it.
+    seedings: Mapping[tuple[int, ...], float] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class SeededTitle:
+    """The chance to reach the final and to win the title, over the seedings to come."""
+
+    final: Mapping[int, float]
+    title: Mapping[int, float]
+
+    def contenders(self) -> list[int]:
+        """The teams that can still win the title, the likeliest first."""
+        teams = [team for team, chance in self.title.items() if chance > 0]
+        return sorted(teams, key=lambda team: (-self.title[team], -self.final[team], team))
 
 
 def seeds(records: Mapping[int, Record]) -> list[int]:
@@ -179,6 +198,7 @@ def race_odds(
     rng = random.Random(SEED)  # noqa: S311 - a simulation, not a secret
     made: Counter[int] = Counter()
     bye: Counter[int] = Counter()
+    seedings: Counter[tuple[int, ...]] = Counter()
     for _ in range(runs):
         won = {team: record.won for team, record in records.items()}
         points = {team: record.points for team, record in records.items()}
@@ -187,8 +207,84 @@ def race_odds(
         order = sorted(records, key=lambda team: (-won[team], -points[team], team))
         made.update(order[:spots])
         bye.update(order[:byes])
+        seedings[tuple(order[:spots])] += 1
     teams = list(records)
     return RaceOdds(
         _chances(made, runs, settled(records, weeks, spots), teams),
         _chances(bye, runs, settled(records, weeks, byes), teams) if byes else {},
+        {seeding: count / runs for seeding, count in seedings.items()},
     )
+
+
+def seeded_in_order(bracket: Sequence[BracketMatch], order: Sequence[int]) -> bool:
+    """Whether the bracket pairs its teams as a bracket seeded in this order does.
+
+    In the first round the seeds of each pair add up to the same number, as 3 and 6 do with
+    4 and 5. A team with a bye meets the winner of the pair whose better seed adds up with
+    its own to the same number too: the first seed meets the winner of 4 and 5.
+    """
+    seed = {team: index for index, team in enumerate(order)}
+    first = {match.number: match.teams for match in bracket if match.round_number == 1}
+    pairs = [teams for teams in first.values() if len(teams) == 2]  # noqa: PLR2004 - a pair
+    meets = set()
+    for match in bracket:
+        source = match.team2_from or match.team1_from
+        # A second-round match with one team set: a bye, waiting for a first-round winner.
+        if match.round_number != 2 or len(match.teams) != 1 or source is None:  # noqa: PLR2004 - round 2
+            continue
+        fed = first.get(source.winner) if source.winner is not None else None
+        if fed:
+            meets.add(seed[match.teams[0]] + min(seed[team] for team in fed))
+    sums = {seed[one] + seed[other] for one, other in pairs}
+    return len(sums) <= 1 and len(meets) <= 1
+
+
+def reseed(
+    path: Sequence[BracketMatch], slots: Mapping[int, int], seeding: Sequence[int]
+) -> list[BracketMatch]:
+    """The matches on the way to the title, with each place filled from another seeding.
+
+    `slots` gives each team the bracket holds now its seed, counted from 0, so its place
+    goes to the team with that seed in `seeding`.
+    """
+
+    def place(team: int | None) -> int | None:
+        return None if team is None else seeding[slots[team]]
+
+    return [
+        match.model_copy(update={"team1": place(match.team1), "team2": place(match.team2)})
+        for match in path
+    ]
+
+
+def seeded_title(
+    path: Sequence[BracketMatch],
+    slots: Mapping[int, int],
+    odds: RaceOdds,
+    weeks: Mapping[int, tuple[int, ...]],
+    duel: Duel,
+) -> SeededTitle:
+    """The chance to reach the final and to win the title, over every seeding to come.
+
+    Through each seeding the chance is exact, as `title_odds` works it out, and each counts
+    by the share of the runs that end in it. A team whose wins leave it out of the playoffs
+    has no chance; any other is kept off 0 and 1, as its chance to make them is.
+    """
+    final = dict.fromkeys(odds.made, 0.0)
+    title = dict.fromkeys(odds.made, 0.0)
+    for seeding, share in odds.seedings.items():
+        found = title_odds(reseed(path, slots, seeding), weeks, duel)
+        for team in seeding:
+            final[team] += share * found.reach_final(team)
+            title[team] += share * found.title(team)
+    return SeededTitle(
+        {team: _unsettled(final[team], made) for team, made in odds.made.items()},
+        {team: _unsettled(title[team], made) for team, made in odds.made.items()},
+    )
+
+
+def _unsettled(chance: float, made: float) -> float:
+    """A chance on the way to the title, settled only for a team its wins leave out."""
+    if made == 0.0:
+        return 0.0
+    return min(max(chance, UNSETTLED), 1.0 - UNSETTLED)

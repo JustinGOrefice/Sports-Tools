@@ -340,9 +340,11 @@ Synthetic League (2026): Synthetic Squad
   the team that scores more over both, and the report says so.
 - The games for third and fifth place are left out: the title game is the last match a
   team reaches by winning. A team with a bye is sure of its next round.
-- Before the playoffs start, Sleeper fills the bracket from the standings as they are, so
-  the games still to play can change it, and the report says that too. A league whose
-  bracket leaves your team out says so.
+- Before the playoffs start, the chance to win the title takes in every bracket the
+  regular season's games left may seed, as the chance to make the playoffs below
+  describes. Where that chance is left out, it uses the bracket Sleeper has filled from
+  the standings as they are, says the games still to play can change it, and says so when
+  that bracket leaves your team out.
 - A best-ball league is skipped, and so is a league without playoffs.
 - `--league` looks at one league and `--source model` uses the usage model's projections.
   It has no `--week`: it looks ahead from the week it is now.
@@ -383,8 +385,11 @@ Synthetic League (2026): Synthetic Squad
 - It is left out, with the reason, for a league with divisions, a league whose standings
   do not match the weeks played, a week Sleeper has not paired every team in, and a
   bracket that does not follow the standings by record and then points.
-- The chance to win the title still comes from the bracket as the standings have it
-  now: the chance to make the playoffs does not feed it yet.
+- Each run of the games left ends in a seeding, and the title chance through each one
+  is worked out exactly, as above, then weighted by how often the runs end in it. So the
+  title chance counts the chance to make the playoffs and where a team would be seeded.
+  Who plays whom first waits on those games, so no next match is named before the
+  playoffs. A team whose wins leave it out has no title chance.
 
 ## Exposure
 

@@ -451,11 +451,11 @@ describe("a league's playoffs", () => {
       "Top Seed10-31548.90100%90%",
     ]);
     expect(rows).toHaveLength(9);
-    // The race comes before what is said of the title.
-    const skipped = screen.getByText(
-      "Your team is not in the playoff bracket as the standings stand now.",
-    );
-    expect(table.compareDocumentPosition(skipped) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The race comes before the title, which takes in every bracket the race may seed.
+    const title = screen.getByText("Chance to win the title: 9%. Chance to reach the final: 21%.");
+    expect(table.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByRole("table")).toHaveLength(2);
+    expect(screen.getByText(/takes in every bracket the games before then may seed/)).toBeTruthy();
   });
 
   it("says why there is no chance to make the playoffs", async () => {
