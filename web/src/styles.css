@@ -374,8 +374,21 @@ th {
   font-weight: 600;
 }
 
-/* Each team's chances in its playoffs: a name that wraps, and both chances lined up right. */
+/* Each team's chances in its playoffs: a name that wraps, narrow gaps so that every column
+   fits on a phone, and the last chance lined up right like the others. */
+.chances {
+  font-size: 0.95rem;
+}
+
+.chances th,
+.chances td {
+  padding-left: 0.3rem;
+  padding-right: 0.3rem;
+}
+
+.chances th:first-child,
 .chances td:first-child {
+  padding-left: 0;
   white-space: normal;
 }
 

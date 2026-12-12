@@ -6,7 +6,7 @@ The command line and the web service both call these, so each shows the same ans
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from sports_tools.bets.models import Bet
@@ -14,10 +14,16 @@ from sports_tools.exposure.tally import Exposure, tally
 from sports_tools.lineup import matchup_report, playoffs_report
 from sports_tools.lineup.advice import advise
 from sports_tools.lineup.alerts import AlertReport, GameWeek, team_alerts
-from sports_tools.lineup.matchup import Side, assess, side
+from sports_tools.lineup.matchup import Side, assess, gap, side
 from sports_tools.lineup.matchup_report import MatchupReport, TeamMatchup
 from sports_tools.lineup.playoffs import round_chance, round_weeks, scored, title_odds, title_path
-from sports_tools.lineup.playoffs_report import PlayoffOutlook, PlayoffsReport, TeamPlayoffs
+from sports_tools.lineup.playoffs_report import (
+    PlayoffOutlook,
+    PlayoffRace,
+    PlayoffsReport,
+    TeamPlayoffs,
+)
+from sports_tools.lineup.race import Game, RaceWeek, Record, Score, race_odds, seeds
 from sports_tools.lineup.report import Report, TeamAdvice, notes_for
 from sports_tools.projections.outlook import PlayerOutlook, Projector
 from sports_tools.sleeper import SleeperClient
@@ -28,7 +34,15 @@ from sports_tools.sleeper.lineup import (
     find_opponent,
     find_roster,
 )
-from sports_tools.sleeper.models import EMPTY_SLOT, League, Matchup, Player, Roster, User
+from sports_tools.sleeper.models import (
+    EMPTY_SLOT,
+    BracketMatch,
+    League,
+    Matchup,
+    Player,
+    Roster,
+    User,
+)
 from sports_tools.waivers.pool import budget_left, free_agents, open_spots
 from sports_tools.waivers.report import TeamWaivers, WaiverReport
 from sports_tools.waivers.targets import (
@@ -265,8 +279,8 @@ def matchup_chances(
     return MatchupReport(context.season, context.week, context.now, teams, source_note)
 
 
-class _PlayoffWeeks:
-    """Each bracket team's starters in each week of the playoffs, worked out once each.
+class _LeagueWeeks:
+    """Each team's starters in a week, worked out once each, for the playoffs and the race.
 
     A week before this one counts at Sleeper's points, this week as each lineup is set, and a
     later week as the start/sit engine would set each lineup, because nobody has set it yet.
@@ -287,6 +301,33 @@ class _PlayoffWeeks:
         """The chance the first team outscores the second over a round's weeks."""
         return round_chance([(self.side(first, week), self.side(second, week)) for week in weeks])
 
+    def pairs(self, week: int) -> list[tuple[int, int]] | None:
+        """The games of a week, or None when Sleeper does not pair every team in it."""
+        found = self._matchups_in(week)
+        games: dict[int, list[int]] = {}
+        for roster_id in self.rosters:
+            item = found.get(roster_id)
+            if item is None or item.matchup_id is None:
+                return None
+            games.setdefault(item.matchup_id, []).append(roster_id)
+        if any(len(teams) != 2 for teams in games.values()):  # noqa: PLR2004 - two teams a game
+            return None
+        return [(first, second) for first, second in games.values()]
+
+    def race_week(self, week: int, pairs: Sequence[tuple[int, int]]) -> RaceWeek:
+        """Every team's score in a week of the regular season, and its games."""
+        sides = {team: self.side(team, week) for team in self.rosters}
+        scores = {team: Score(found.points, found.spread) for team, found in sides.items()}
+        games = []
+        for first, second in pairs:
+            one, other = sides[first], sides[second]
+            # What the gap's variance leaves out of the two teams' own is what they share.
+            _, variance = gap(one, other)
+            shared = (one.spread**2 + other.spread**2 - variance) / 2
+            games.append(Game(first, second, shared))
+        median = bool(self.league.settings.league_average_match)
+        return RaceWeek(week, scores, games, median=median)
+
     def side(self, roster_id: int, week: int) -> Side:
         key = (roster_id, week)
         if key not in self._sides:
@@ -294,7 +335,7 @@ class _PlayoffWeeks:
         return self._sides[key]
 
     def _work_out(self, roster_id: int, week: int) -> Side:
-        name = self.names[roster_id]
+        name = self.names.get(roster_id, f"Team {roster_id}")
         now = self.context.now
         if week <= self.context.week:
             played = self._matchups_in(week).get(roster_id)
@@ -338,6 +379,85 @@ class _PlayoffWeeks:
         return self._outlooks[week]
 
 
+def _record(roster: Roster) -> Record:
+    found = roster.settings
+    return Record(found.wins, found.losses, found.ties, found.points_for)
+
+
+def _weeks_left(context: Week, league: League, records: Mapping[int, Record]) -> range | str:
+    """The regular season's weeks still to play, or why they cannot be told.
+
+    Sleeper adds a week's results to its standings once the week is over, so the games the
+    standings hold say whether this week is still to play.
+    """
+    settings = league.settings
+    per_week = 2 if settings.league_average_match else 1
+    done = (context.week - (settings.start_week or 1)) * per_week
+    last = (settings.playoff_week_start or 0) - 1
+    counted = {record.wins + record.losses + record.ties for record in records.values()}
+    if counted == {done}:
+        return range(context.week, last + 1)
+    if counted == {done + per_week}:
+        return range(context.week + 1, last + 1)
+    return playoffs_report.RACE_UNEVEN
+
+
+def _bracket_places(bracket: Sequence[BracketMatch]) -> tuple[set[int], set[int]]:
+    """The teams Sleeper's bracket holds before the playoffs, and those of them with a bye."""
+    teams = {team for match in bracket for team in match.teams}
+    byes = {team for match in bracket if match.round_number > 1 for team in match.teams}
+    return teams, byes
+
+
+def _race_reason(
+    league: League, records: Mapping[int, Record], bracket: Sequence[BracketMatch]
+) -> str | None:
+    """Why the chance to make the playoffs cannot be given, or None when it can."""
+    settings = league.settings
+    if settings.divisions:
+        return playoffs_report.RACE_DIVISIONS
+    spots = settings.playoff_teams
+    if not spots:
+        return playoffs_report.RACE_NO_SPOTS
+    teams, byes = _bracket_places(bracket)
+    order = seeds(records)
+    # Sleeper fills its bracket from the standings as they are, which checks the ranking.
+    if teams and (teams != set(order[:spots]) or byes != set(order[: len(byes)])):
+        return playoffs_report.RACE_SEEDS
+    return None
+
+
+def _race(
+    context: Week,
+    league: League,
+    mine: int,
+    bracket: Sequence[BracketMatch],
+    weeks: _LeagueWeeks,
+) -> PlayoffRace | str | None:
+    """The chance each team makes the playoffs, or why it cannot be given.
+
+    None once the regular season's games are all played.
+    """
+    records = {roster_id: _record(roster) for roster_id, roster in weeks.rosters.items()}
+    left = _weeks_left(context, league, records)
+    if isinstance(left, str):
+        return left
+    if not left:
+        return None
+    reason = _race_reason(league, records, bracket)
+    if reason is not None:
+        return reason
+    pairs = {week: weeks.pairs(week) for week in left}
+    for week, found in pairs.items():
+        if found is None:
+            return playoffs_report.race_no_games(week)
+    played = [weeks.race_week(week, found) for week, found in pairs.items() if found is not None]
+    spots = league.settings.playoff_teams or 0
+    byes = len(_bracket_places(bracket)[1])
+    odds = race_odds(records, played, spots, byes)
+    return PlayoffRace(mine, weeks.names, records, odds, spots, tuple(left))
+
+
 def _no_title(entry: LeagueLineup) -> str | None:
     """Why a league has no chance at the title to give, before its bracket is read."""
     league, lineup = entry.league, entry.lineup
@@ -359,23 +479,47 @@ def team_playoffs(context: Week, entry: LeagueLineup) -> TeamPlayoffs:
     first_week = league.settings.playoff_week_start
     if skipped is not None or lineup is None or not first_week:
         return TeamPlayoffs(entry, skipped=skipped)
+    rosters = context.client.rosters(league.league_id)
+    roster = find_roster(rosters, context.user.user_id)
+    if roster is None:
+        return TeamPlayoffs(entry, skipped=playoffs_report.NOT_IN)
+    names = {
+        found.roster_id: team_name(context.client, league, rosters, found.roster_id)
+        for found in rosters
+    }
+    names[roster.roster_id] = lineup.team_name
+    weeks = _LeagueWeeks(context, league, rosters, names)
     bracket = context.client.winners_bracket(league.league_id)
+    race = None
+    if context.week < first_week:
+        race = _race(context, league, roster.roster_id, bracket, weeks)
+    if isinstance(race, str):
+        return replace(_title(context, entry, roster, bracket, weeks), race_skipped=race)
+    return replace(_title(context, entry, roster, bracket, weeks), race=race)
+
+
+def _title(
+    context: Week,
+    entry: LeagueLineup,
+    roster: Roster,
+    bracket: Sequence[BracketMatch],
+    weeks: _LeagueWeeks,
+) -> TeamPlayoffs:
+    """The chance to win the title through the bracket as Sleeper has it now."""
+    first_week = entry.league.settings.playoff_week_start or 0
     path = title_path(bracket)
     if not path:
         return TeamPlayoffs(entry, skipped=playoffs_report.NO_BRACKET)
-    rosters = context.client.rosters(league.league_id)
-    roster = find_roster(rosters, context.user.user_id)
     teams = {team for match in path for team in match.teams}
-    if roster is None or roster.roster_id not in teams:
+    if roster.roster_id not in teams:
         early = context.week < first_week
         return TeamPlayoffs(
             entry, skipped=playoffs_report.NOT_IN_YET if early else playoffs_report.NOT_IN
         )
-    names = {team: team_name(context.client, league, rosters, team) for team in teams}
-    names[roster.roster_id] = lineup.team_name
     rounds = max(match.round_number for match in bracket)
-    weeks = round_weeks(first_week, league.settings.playoff_round_type, rounds)
-    odds = title_odds(path, weeks, _PlayoffWeeks(context, league, rosters, names).chance)
+    round_type = entry.league.settings.playoff_round_type
+    odds = title_odds(path, round_weeks(first_week, round_type, rounds), weeks.chance)
+    names = {team: weeks.names.get(team, f"Team {team}") for team in teams}
     outlook = PlayoffOutlook(roster.roster_id, names, odds, context.week, first_week)
     return TeamPlayoffs(entry, outlook)
 

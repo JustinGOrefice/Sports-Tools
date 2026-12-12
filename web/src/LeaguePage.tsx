@@ -25,6 +25,7 @@ import type {
   MatchupPage,
   Playoffs,
   PlayoffsPage,
+  Race,
   Side,
   Starter,
   Waivers,
@@ -270,6 +271,20 @@ function PlayoffsSection({ playoffs }: { playoffs: Playoffs }) {
   );
 }
 
+function RaceSection({ race }: { race: Race }) {
+  const [lead = "", ...rest] = race.headline;
+  return (
+    <section>
+      <p>
+        <strong>{lead}</strong>
+      </p>
+      <Lines lines={rest} />
+      <p>{race.table_lead}</p>
+      <DataTable table={race.table} label={race.table_lead} className="chances" />
+    </section>
+  );
+}
+
 function Team({ league, week }: { league: League; week: number }) {
   if (league.team_name === null) return <p>You have no team in this league.</p>;
   return (
@@ -393,6 +408,8 @@ function PlayoffsTab({ leagueId }: { leagueId: string }) {
             <ReloadButton reloading={reloading} reload={reload} />
           </div>
           <Team league={page.league} week={page.week} />
+          {page.race !== null && <RaceSection race={page.race} />}
+          {page.race_skipped !== null && <p>{page.race_skipped}</p>}
           {page.playoffs !== null && <PlayoffsSection playoffs={page.playoffs} />}
           {/* Without a team, the line under the heading has said so already. */}
           {page.playoffs === null && page.league.team_name !== null && page.skipped !== null && (

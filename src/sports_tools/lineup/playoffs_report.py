@@ -10,6 +10,7 @@ from datetime import datetime
 
 from sports_tools.lineup.confidence import SAME_GAME_LINK
 from sports_tools.lineup.playoffs import MatchOdds, TitleOdds
+from sports_tools.lineup.race import RUNS, RaceOdds, Record, seeds
 from sports_tools.lineup.report import percent
 from sports_tools.projections.nflverse import ATTRIBUTION
 from sports_tools.sleeper.lineup import LeagueLineup
@@ -33,7 +34,31 @@ IN_FINAL = "You are in the final."
 TABLE_LEAD = "Each team that can still win it, with its chance to reach the final and to win it:"
 TABLE_HEADER = ("Team", "Final", "Title")
 
+RACE_LEAD = "Each team's record and points, with its chance to make the playoffs:"
+RACE_LEAD_BYE = "Each team's record and points, with its chance to make the playoffs and of a bye:"
+RACE_HEADER = ("Team", "Record", "Points", "Playoffs")
+RACE_HEADER_BYE = (*RACE_HEADER, "Bye")
+LEFT_OUT = "so the chance to make the playoffs is left out."
+RACE_DIVISIONS = (
+    "This league has divisions, and Sleeper does not document how they seed its bracket, "
+    f"{LEFT_OUT}"
+)
+RACE_NO_SPOTS = f"Sleeper does not say how many teams make the playoffs, {LEFT_OUT}"
+RACE_UNEVEN = f"Sleeper's standings do not match the weeks played so far, {LEFT_OUT}"
+RACE_SEEDS = (
+    f"Sleeper's bracket does not follow the standings by record and then points scored, {LEFT_OUT}"
+)
+
+
+def race_no_games(week: int) -> str:
+    return f"Sleeper does not pair every team in week {week}, {LEFT_OUT}"
+
+
 NOTES = (
+    "The chance to make the playoffs plays out the regular season's games left "
+    f"{RUNS:,} times, with each team's score in a week as below, and ranks the teams by "
+    "record, then by points scored, as Sleeper seeds its bracket. A team is shown at 0% or "
+    "100% only when its wins alone settle it.",
     "The chance to win the title follows each team through the bracket. A match goes to the "
     "team that scores more over its round, and a team's score in a week is treated as the "
     "chance to win a matchup treats it: each starter's score spread normally around his "
@@ -65,11 +90,29 @@ class PlayoffOutlook:
 
 
 @dataclass(frozen=True)
+class PlayoffRace:
+    """The chance each team makes the playoffs, from the regular season's games left."""
+
+    # The user's roster, and every team in the league by roster id.
+    mine: int
+    names: Mapping[int, str]
+    records: Mapping[int, Record]
+    odds: RaceOdds
+    # How many teams make the playoffs, and the regular season's weeks still to play.
+    spots: int
+    weeks: tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class TeamPlayoffs:
     entry: LeagueLineup
     outlook: PlayoffOutlook | None = None
-    # Why there is no chance to give. None when there is one.
+    # Why there is no chance at the title to give. None when there is one.
     skipped: str | None = None
+    # The chance to make the playoffs, while the regular season has games left.
+    race: PlayoffRace | None = None
+    # Why there is no chance to make the playoffs to give, when the season has games left.
+    race_skipped: str | None = None
 
 
 @dataclass(frozen=True)
@@ -158,6 +201,57 @@ def table(outlook: PlayoffOutlook) -> list[str]:
     ]
 
 
+def race_headline(race: PlayoffRace) -> list[str]:
+    """The user's chance to make the playoffs, and to have a bye, and how many teams do."""
+    line = f"Chance to make the playoffs: {chance_text(race.odds.made[race.mine])}."
+    # A bye out of the user's reach on wins alone goes unsaid.
+    bye = race.odds.bye.get(race.mine, 0.0)
+    if bye > 0:
+        line += f" Chance of a first-round bye: {chance_text(bye)}."
+    teams = len(race.records)
+    after = f"{race.spots} of {teams} teams make it, after the games of {weeks_label(race.weeks)}."
+    return [line, after]
+
+
+def race_lead(race: PlayoffRace) -> str:
+    return RACE_LEAD_BYE if race.odds.bye else RACE_LEAD
+
+
+def race_header(race: PlayoffRace) -> tuple[str, ...]:
+    return RACE_HEADER_BYE if race.odds.bye else RACE_HEADER
+
+
+def race_rows(race: PlayoffRace) -> list[tuple[str, ...]]:
+    """Every team, the likeliest to make the playoffs first, in the order of `race_header`.
+
+    Each row is the team's name, the user's marked, its record and points as they stand,
+    and its chances as text.
+    """
+    odds = race.odds
+    place = {team: index for index, team in enumerate(seeds(race.records))}
+    teams = sorted(
+        race.records,
+        key=lambda team: (-odds.made[team], -odds.bye.get(team, 0.0), place[team]),
+    )
+    rows: list[tuple[str, ...]] = []
+    for team in teams:
+        record = race.records[team]
+        name = race.names[team] + (" (you)" if team == race.mine else "")
+        row = (name, record.text, f"{record.points:.2f}", chance_text(odds.made[team]))
+        rows.append((*row, chance_text(odds.bye[team])) if odds.bye else row)
+    return rows
+
+
+def race_table(race: PlayoffRace) -> list[str]:
+    """The rows of `race_rows` under their header, lined up for the terminal."""
+    widths = (8, 10, 10, 6)
+    lines = []
+    for name, *cells in [race_header(race), *race_rows(race)]:
+        figures = "".join(f"{cell:>{width}}" for cell, width in zip(cells, widths, strict=False))
+        lines.append(f"{name:<{NAME_WIDTH}}{figures}")
+    return lines
+
+
 def cautions(outlook: PlayoffOutlook) -> list[str]:
     """What the figures for this league rest on, beyond the notes."""
     odds = outlook.odds
@@ -179,10 +273,18 @@ def _text_team(team: TeamPlayoffs) -> str:
     title = f"{league.name} ({league.season})"
     if lineup is not None:
         title += f": {lineup.team_name}"
+    lines = [title]
+    race = team.race
+    if race is not None:
+        lines += [f"  {line}" for line in race_headline(race)]
+        lines.append(f"  {race_lead(race)}")
+        lines += [f"    {row}" for row in race_table(race)]
+    elif team.race_skipped is not None:
+        lines.append(f"  {team.race_skipped}")
     outlook = team.outlook
     if outlook is None:
-        return f"{title}\n  {team.skipped}"
-    lines = [title]
+        lines.append(f"  {team.skipped}")
+        return "\n".join(lines)
     lines += [f"  {line}" for line in headline(outlook)]
     rows = table(outlook)
     if rows:
@@ -197,7 +299,7 @@ def notes(report: PlayoffsReport) -> list[str]:
 
 
 def heading(report: PlayoffsReport) -> str:
-    return f"Chance to win the championship, from week {report.week} of {report.season}"
+    return f"Chances in the playoffs, from week {report.week} of {report.season}"
 
 
 def render_text(report: PlayoffsReport) -> str:
