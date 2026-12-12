@@ -7,6 +7,7 @@ import {
   Loaded,
   Notes,
   PlayerName,
+  Prose,
   ReloadButton,
   Tag,
   WeekPicker,
@@ -72,11 +73,11 @@ function ChangeList({ changes }: { changes: Change[] }) {
       <ul>
         {changes.map((change) => (
           <li key={change.text}>
-            {change.text}
+            <Prose text={change.text} />
             {change.room.map((step) => (
               // A starter changing slot to make room. He starts either way.
               <div key={step} className="soft">
-                {step}
+                <Prose text={step} />
               </div>
             ))}
           </li>
@@ -91,7 +92,9 @@ function LineupSection({ lineup }: { lineup: Lineup }) {
   return (
     <>
       <p>
-        <strong>{lineup.summary}</strong>
+        <strong>
+          <Prose text={lineup.summary} />
+        </strong>
       </p>
       {lineup.changes.length > 0 && (
         <section>
@@ -128,7 +131,9 @@ function WaiverSection({ waivers }: { waivers: Waivers }) {
       <section>
         <h2>{waivers.heading}</h2>
         {waivers.no_move !== null ? (
-          <p>{waivers.no_move}</p>
+          <p>
+            <Prose text={waivers.no_move} />
+          </p>
         ) : (
           <>
             <p className="soft">
@@ -156,7 +161,11 @@ function WaiverSection({ waivers }: { waivers: Waivers }) {
             </ul>
           </>
         )}
-        {waivers.keeper_note !== null && <p className="soft">{waivers.keeper_note}</p>}
+        {waivers.keeper_note !== null && (
+          <p className="soft">
+            <Prose text={waivers.keeper_note} />
+          </p>
+        )}
       </section>
       {waivers.watched.length > 0 && (
         <section>
@@ -220,13 +229,17 @@ function MatchupSection({ matchup }: { matchup: Matchup }) {
   return (
     <>
       <p>
-        <strong>{lead}</strong>
+        <strong>
+          <Prose text={lead} />
+        </strong>
       </p>
       <Lines lines={rest} />
       {matchup.cautions.length > 0 && (
         <ul className="soft">
           {matchup.cautions.map((caution) => (
-            <li key={caution}>{caution}</li>
+            <li key={caution}>
+              <Prose text={caution} />
+            </li>
           ))}
         </ul>
       )}
@@ -251,19 +264,25 @@ function PlayoffsSection({ playoffs }: { playoffs: Playoffs }) {
   return (
     <>
       <p>
-        <strong>{lead}</strong>
+        <strong>
+          <Prose text={lead} />
+        </strong>
       </p>
       <Lines lines={rest} />
       {playoffs.cautions.length > 0 && (
         <ul className="soft">
           {playoffs.cautions.map((caution) => (
-            <li key={caution}>{caution}</li>
+            <li key={caution}>
+              <Prose text={caution} />
+            </li>
           ))}
         </ul>
       )}
       {playoffs.table.rows.length > 0 && (
         <section>
-          <p>{playoffs.table_lead}</p>
+          <p>
+            <Prose text={playoffs.table_lead} />
+          </p>
           <DataTable table={playoffs.table} label={playoffs.table_lead} className="chances" />
         </section>
       )}
@@ -276,10 +295,14 @@ function RaceSection({ race }: { race: Race }) {
   return (
     <section>
       <p>
-        <strong>{lead}</strong>
+        <strong>
+          <Prose text={lead} />
+        </strong>
       </p>
       <Lines lines={rest} />
-      <p>{race.table_lead}</p>
+      <p>
+        <Prose text={race.table_lead} />
+      </p>
       <DataTable table={race.table} label={race.table_lead} className="chances" />
     </section>
   );
@@ -357,7 +380,9 @@ function MatchupTab({ leagueId, week }: TabProps) {
           {page.matchup !== null && <MatchupSection matchup={page.matchup} />}
           {/* Without a team, the line under the heading has said so already. */}
           {page.matchup === null && page.league.team_name !== null && page.skipped !== null && (
-            <p>{page.skipped}</p>
+            <p>
+              <Prose text={page.skipped} />
+            </p>
           )}
           <Notes notes={page.notes} />
         </>
@@ -409,11 +434,17 @@ function PlayoffsTab({ leagueId }: { leagueId: string }) {
           </div>
           <Team league={page.league} week={page.week} />
           {page.race !== null && <RaceSection race={page.race} />}
-          {page.race_skipped !== null && <p>{page.race_skipped}</p>}
+          {page.race_skipped !== null && (
+            <p>
+              <Prose text={page.race_skipped} />
+            </p>
+          )}
           {page.playoffs !== null && <PlayoffsSection playoffs={page.playoffs} />}
           {/* Without a team, the line under the heading has said so already. */}
           {page.playoffs === null && page.league.team_name !== null && page.skipped !== null && (
-            <p>{page.skipped}</p>
+            <p>
+              <Prose text={page.skipped} />
+            </p>
           )}
           <Notes notes={page.notes} />
         </>

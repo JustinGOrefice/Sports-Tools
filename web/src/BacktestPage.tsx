@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 import { paths } from "./api";
-import { DataTable, Lines, Loaded, Notes } from "./components";
+import { DataTable, Lines, Loaded, Notes, Prose } from "./components";
 import type { BacktestPage as Backtest, BacktestRun, BandPoint } from "./types";
 import { useReport } from "./useReport";
 
@@ -120,14 +120,18 @@ function Run({ run }: { run: BacktestRun }) {
         {run.chart.length > 0 && (
           <>
             <CalibrationChart bands={run.chart} />
-            <p className="soft">{run.chart_note}</p>
+            <p className="soft">
+              <Prose text={run.chart_note} />
+            </p>
           </>
         )}
         {run.bands !== null && <DataTable table={run.bands} label={run.calls_title} />}
         {run.scores.length > 0 && (
           <ul>
             {run.scores.map((line, index) => (
-              <li key={index}>{line}</li>
+              <li key={index}>
+                <Prose text={line} />
+              </li>
             ))}
           </ul>
         )}
@@ -136,7 +140,9 @@ function Run({ run }: { run: BacktestRun }) {
         <section>
           <h2>{run.accuracy_title}</h2>
           <DataTable table={run.accuracy} label={run.accuracy_title ?? "Projection accuracy"} />
-          <p className="soft">{run.accuracy_note}</p>
+          <p className="soft">
+            <Prose text={run.accuracy_note} />
+          </p>
         </section>
       )}
       <Notes notes={run.notes} />
@@ -185,7 +191,7 @@ export function BacktestPage() {
               </p>
               {actionError !== null && (
                 <p className="error" role="alert">
-                  {actionError}
+                  <Prose text={actionError} />
                 </p>
               )}
               {page.run === null ? (
