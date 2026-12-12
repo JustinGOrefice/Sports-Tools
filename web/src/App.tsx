@@ -1,6 +1,7 @@
 import { AlertsPage } from "./AlertsPage";
 import { paths } from "./api";
 import { BacktestPage } from "./BacktestPage";
+import { Prose } from "./components";
 import { BetsPage } from "./BetsPage";
 import { Dashboard } from "./Dashboard";
 import { ExposurePage } from "./ExposurePage";
@@ -63,7 +64,9 @@ function NoticeFooter() {
   return (
     <footer className="notice soft">
       {report.data.lines.map((line) => (
-        <p key={line}>{line}</p>
+        <p key={line}>
+          <Prose text={line} />
+        </p>
       ))}
     </footer>
   );
