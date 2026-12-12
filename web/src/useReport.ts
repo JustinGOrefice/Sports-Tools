@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { address, get, post } from "./api";
+import { address, ApiError, get, post } from "./api";
 import type { Params } from "./api";
+import type { ReviewLink } from "./types";
 
 export type Report<T> =
   | { status: "loading" }
-  | { status: "error"; message: string }
+  /** `review` is where to look back instead, when the week asked for is over. */
+  | { status: "error"; message: string; review: ReviewLink | null }
   | { status: "ready"; data: T };
 
 interface Held<T> {
@@ -22,6 +24,12 @@ const NONE: Params = {};
 
 function failure(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong.";
+}
+
+/** A report that failed, with the link to the review the service may have given. */
+function errorReport<T>(error: unknown): Report<T> {
+  const review = error instanceof ApiError ? error.review : null;
+  return { status: "error", message: failure(error), review };
 }
 
 /**
@@ -68,7 +76,7 @@ export function useReport<T>(
         if (current) setHeld({ path: key, report: { status: "ready", data } });
       },
       (error: unknown) => {
-        if (current) setHeld({ path: key, report: { status: "error", message: failure(error) } });
+        if (current) setHeld({ path: key, report: errorReport(error) });
       },
     );
     return () => {
@@ -84,7 +92,7 @@ export function useReport<T>(
           show({ status: "ready", data });
         },
         (error: unknown) => {
-          show({ status: "error", message: failure(error) });
+          show(errorReport(error));
         },
       )
       .finally(() => {

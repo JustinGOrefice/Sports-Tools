@@ -52,7 +52,7 @@ main {
   text-decoration: none;
 }
 
-/* Six pages do not fit one line on a phone, so the links wrap onto a second. */
+/* The pages do not fit one line on a phone, so the links wrap. */
 nav {
   display: flex;
   flex-wrap: wrap;
@@ -404,6 +404,33 @@ th {
 .chances th:last-child,
 .chances td:last-child {
   text-align: right;
+}
+
+/* A season's lineups week by week: seven columns, so narrow gaps, and a heading or a result
+   that wraps, keep all but the result on a phone. */
+.weeks {
+  font-size: 0.9rem;
+}
+
+.weeks th,
+.weeks td {
+  padding-left: 0.25rem;
+  padding-right: 0.25rem;
+}
+
+.weeks th {
+  vertical-align: bottom;
+  white-space: normal;
+}
+
+.weeks th:first-child,
+.weeks td:first-child {
+  padding-left: 0;
+}
+
+.weeks td:last-child {
+  min-width: 7rem;
+  white-space: normal;
 }
 
 .chart {

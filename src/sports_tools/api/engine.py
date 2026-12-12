@@ -67,6 +67,8 @@ from sports_tools.promos.models import (
     PromoFileError,
     load_promotions,
 )
+from sports_tools.review import report as review_report
+from sports_tools.review.season import SeasonReview, past_weeks, review_season
 from sports_tools.sleeper import SleeperClient
 from sports_tools.sleeper.cache import Cache, FileCache
 from sports_tools.sleeper.client import MAX_CALLS_PER_MINUTE, MINUTE
@@ -98,6 +100,9 @@ OddsFactory = Callable[[Cache], AbstractContextManager[OddsSource]]
 # The latest week of an NFL regular season.
 LAST_WEEK = 18
 
+# The first season the review offers: Sleeper's fantasy football began in 2017.
+FIRST_SEASON = 2017
+
 
 class EngineError(Exception):
     """A request the engine cannot answer, with the HTTP status that says why."""
@@ -117,6 +122,16 @@ class NotFoundError(EngineError):
     status = 404
 
 
+class WeekOverError(NotFoundError):
+    """A week, or a season, that is over: its review is where to look back at it."""
+
+    def __init__(self, message: str, season: int, week: int | None) -> None:
+        super().__init__(message)
+        self.season = season
+        # None when the whole season is over.
+        self.week = week
+
+
 class ForbiddenError(EngineError):
     """A request the service does not take: from outside the web app, or switched off."""
 
@@ -127,6 +142,21 @@ class CannotError(EngineError):
     """A request that cannot be done as things stand, such as a second backtest at once."""
 
     status = 409
+
+
+@dataclass(frozen=True)
+class LineupsReview:
+    """The review of the lineups set in a season, with the seasons and weeks to choose from."""
+
+    report: SeasonReview
+    # Every season the user has leagues in, the latest first.
+    seasons: list[int]
+    # The season's finished weeks, any of which can be reviewed alone.
+    finished: list[int]
+    # The week reviewed alone, or None for every finished week.
+    week: int | None
+    # Why nothing is reviewed: no finished week, or the week asked for is not finished.
+    message: str | None = None
 
 
 @dataclass(frozen=True)
@@ -296,6 +326,41 @@ class Engine:
             log = read_log(self.settings.bets_file, missing_ok=True) if bets else None
             return ExposureWeek(exposure(context, lineups, log), weeks)
 
+    def review(
+        self, season: int | None = None, week: int | None = None, *, refresh: bool = False
+    ) -> LineupsReview:
+        """The review of the lineups the user set in a season, every finished week or one.
+
+        It is what `sports-tools review` prints, for the season asked for or the current one.
+        """
+        username = self._username()
+        with self._lock, self._clients(refresh) as client:
+            user = client.user(username)
+            current = int(client.state().current_league_season)
+            seasons = [
+                year
+                for year in range(current, FIRST_SEASON - 1, -1)
+                if client.leagues(user.user_id, str(year))
+            ]
+            # Until the user joins a league of the new season, the latest one with leagues.
+            year = season or (seasons[0] if seasons else current)
+            if year not in seasons:
+                raise NotFoundError(f"{user.name} has no NFL leagues in {year}.")
+            source = self.settings.projection_source
+            past = past_weeks(self._projector(year).dataset, year, source, week)
+            empty = SeasonReview(year, past.weeks, source, [])
+            finished = list(past.finished)
+            if not past.finished:
+                message = sentence(review_report.nothing_finished(year))
+                return LineupsReview(empty, seasons, finished, week, message)
+            if week is not None and not past.weeks:
+                message = sentence(review_report.not_finished(year, week))
+                return LineupsReview(empty, seasons, finished, week, message)
+            lineups = fetch_lineups(client, user, client.leagues(user.user_id, str(year)))
+            return LineupsReview(
+                review_season(client, user, lineups, past), seasons, finished, week
+            )
+
     def promos(self) -> reports.PromosPage:
         """The best use of each active promotion, from the prices already kept.
 
@@ -452,12 +517,7 @@ class Engine:
         self, week: int | None, refresh: bool, league_id: str | None = None
     ) -> Iterator[tuple[Week, list[LeagueLineup], Weeks]]:
         """What a request needs to look at one week, for every league or for one."""
-        username = self.settings.sleeper_username
-        if not username:
-            raise NotConfiguredError(
-                "No Sleeper username is set. Add SLEEPER_USERNAME to .env and start the "
-                "server again."
-            )
+        username = self._username()
         with self._lock, self._clients(refresh) as client:
             user, season, leagues = fetch_leagues(client, username)
             if league_id is not None:
@@ -471,7 +531,9 @@ class Engine:
             week = week or state.week
             over = week_over(state, year, week)
             if over is not None:
-                raise NotFoundError(sentence(over))
+                # The review looks back at the week, or at the whole of a season that is over.
+                reviewed = week if year == int(state.season) else None
+                raise WeekOverError(sentence(over), year, reviewed)
             if not schedule.has_games(year, week):
                 raise NotFoundError(
                     f"The schedule has no regular-season games in week {week} of {season}."
@@ -487,6 +549,16 @@ class Engine:
             lineups = fetch_lineups(client, user, leagues)
             now = self._clock()
             yield Week(client, user, projector, client.players(), year, week, now), lineups, weeks
+
+    def _username(self) -> str:
+        """The Sleeper user whose leagues the service reads."""
+        username = self.settings.sleeper_username
+        if not username:
+            raise NotConfiguredError(
+                "No Sleeper username is set. Add SLEEPER_USERNAME to .env and start the "
+                "server again."
+            )
+        return username
 
     def _projector(self, season: int) -> Projector:
         """The projector for a season, built again once its data is due to be read again."""

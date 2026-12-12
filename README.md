@@ -1237,6 +1237,12 @@ code the command line runs, so the two cannot disagree:
 - **Bets.** What `bets report`, `bets list`, `bets bankroll` and `bets summary` print, on
   three tabs: the log with its return and closing-line value, the bankroll rules and where
   they stand, and the year's record. The log can be narrowed to the open bets.
+- **Review.** What `review` prints: in each league, the lineups you set against the best
+  there was each week and the tool's own, with the season in a few sentences, the table
+  week by week and what each lineup would have changed. It reviews every finished week of
+  the latest season you have leagues in. Pick another season, or one finished week alone.
+  The review of the draft, the trades and the waiver moves is still only on the command
+  line.
 - **Backtest.** The last backtest run, from this page or from the command line, with its
   calibration chart and tables. "Run the backtest" runs it with the defaults, which takes
   a few minutes.
@@ -1251,8 +1257,9 @@ helpline. Its words are the service's, and a test holds them to this file's.
 The leagues, alerts, league and exposure pages have a **week picker**. It lists this week
 and the later weeks of the season that have games, and marks this one. The week you pick
 stays in the address as you move between pages. A week that is over is not shown, because
-each lineup is read as it is set now; `sports-tools review --week 8` grades the one you set
-in week 8.
+each lineup is read as it is set now. The page links instead to that week's review, which
+grades the lineup you set then, as `sports-tools review --week 8` does for week 8. A
+season that is over links to the review of the whole season.
 
 "Refresh from Sleeper" on a page asks Sleeper again instead of using the cached answers.
 The first page after the service starts takes longer, because it loads past results and
@@ -1410,6 +1417,7 @@ under `/api`, described at `/api/openapi.json`:
 | `/api/leagues/{league_id}/waivers` | One league's waiver targets |
 | `/api/leagues/{league_id}/playoffs` | The chance to make one league's playoffs and to win its title |
 | `/api/exposure` | What rides on each game, across leagues and open bets |
+| `/api/review` | The lineups you set in a season, against the best and the tool's own |
 | `/api/promos` | The promotions, from the prices last read |
 | `/api/smart-bets` | The smart bets, from the prices last read |
 | `/api/bets` | The bet log's report and every bet |
@@ -1418,8 +1426,10 @@ under `/api`, described at `/api/openapi.json`:
 | `/api/backtest` | The last backtest run, and whether one is running |
 
 The dashboard, the alerts, the exposure and a league's lineup, matchup and waivers take
-`?week=15` for a later week, and answer 404 for a week that is over; the playoffs always
-look ahead from the week it is now. Each of them takes `?refresh=true` to skip the cache.
+`?week=15` for a later week, and answer 404 for a week that is over, with a `review` link
+to that week's review; the playoffs always look ahead from the week it is now. The review
+takes `?season=2025` for another season and `?week=8` for one finished week alone. Each
+of them takes `?refresh=true` to skip the cache.
 Three more paths do something, and answer only a
 `POST` from the app itself: `/api/promos/prices` and `/api/smart-bets/prices` read prices,
 and `/api/backtest/run` runs the backtest. Each needs the header `X-Sports-Tools: 1`,

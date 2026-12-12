@@ -475,6 +475,21 @@ width for the owner's league in its last regular-season week, which showed the t
 column wider than the screen; its gaps were narrowed the same day so that every column
 fits. No result of that run is recorded here.
 
+A Review page followed on 2026-12-12, in the main links, for the first part of
+[#74](https://github.com/JustinGOrefice/Sports-Tools/issues/74). It shows what
+`sports-tools review` prints, from `/api/review`: in each league, the season in a few
+sentences, the table week by week and what the tool's lineup and the best one would have
+changed, with the report module's own lines, the reason for a league it skips and the
+note that one season is too few calls to judge the percentages by. It reviews the latest
+season the owner has leagues in, every finished week of it, and offers the other seasons
+and each finished week alone. A week that is over on the weekly pages, which only named the
+command until then, links to that week's review, and a season that is over to the whole
+season's. The review of the draft, the trades and the waiver moves comes to the same page
+in a second part. It was run against the owner's leagues the same day: the answers for the
+latest season, for 2025 and for one week alone matched the command's lines word for word.
+Drawn at a phone's width, the table week by week was wider than the screen; its gaps were
+narrowed so that only the result needs a scroll. No result of that run is recorded here.
+
 Left out so far: hosting, the login and a deployed copy, which wait for the owner's choice
 of host; settings that can be changed in the app, which would let a service with no login
 rewrite `.env`, so they wait for the login; adding, settling and closing bets in the app,
@@ -1102,7 +1117,7 @@ Left out of the review of the lineups:
   have been started without a roster move.
 - Injury reports as they stood before each game. A player who was on the field and
   recorded no statistics also counts as not having played.
-- A page in the web app, and an HTML page.
+- An HTML page. The web app's Review page, in Phase 4, has shown the review since 2026-12-12.
 - A margin on the calls. One season is a few dozen at most, and the output says that it
   is too few to judge the stated percentages by.
 

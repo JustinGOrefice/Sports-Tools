@@ -768,7 +768,9 @@ def test_a_week_that_is_over_is_not_found(client: TestClient, path: str) -> None
             "Week 14 of 2026 is over. Each lineup is read as it is set now, so only week 15 "
             "and later can be looked at. `sports-tools review --week 14` grades the lineup "
             "you set in week 14."
-        )
+        ),
+        # The page links to the week's review, in the engine's words.
+        "review": {"season": 2026, "week": 14, "text": "Review the lineup you set in week 14"},
     }
 
 
@@ -912,6 +914,7 @@ def test_the_openapi_description_lists_the_reports(client: TestClient) -> None:
         "/api/notice",
         "/api/overview",
         "/api/alerts",
+        "/api/review",
         "/api/leagues/{league_id}/lineup",
         "/api/leagues/{league_id}/waivers",
         "/api/leagues/{league_id}/matchup",

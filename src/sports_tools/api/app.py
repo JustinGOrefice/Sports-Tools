@@ -21,11 +21,19 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from sports_tools import __version__
 from sports_tools.api import reports, schemas
-from sports_tools.api.engine import LAST_WEEK, Engine, EngineError, ForbiddenError, sentence
+from sports_tools.api.engine import (
+    LAST_WEEK,
+    Engine,
+    EngineError,
+    ForbiddenError,
+    WeekOverError,
+    sentence,
+)
 from sports_tools.bets.models import BetsError
 from sports_tools.odds import OddsError, OddsKeyError, OddsQuotaError
 from sports_tools.projections.nflverse import ATTRIBUTION, NflverseError
 from sports_tools.promos.models import PromoFileError
+from sports_tools.review import report as review_report
 from sports_tools.sleeper import SleeperError
 
 # The names a browser on this machine reaches the service by. A request for any other
@@ -93,6 +101,18 @@ Year = Annotated[
     int | None,
     Query(ge=1900, le=2200, description="The year to add up. This year if left out."),
 ]
+Season = Annotated[
+    int | None,
+    Query(
+        ge=1900, le=2200, description="The season to review. The latest with leagues if left out."
+    ),
+]
+ReviewedWeek = Annotated[
+    int | None,
+    Query(
+        ge=1, le=LAST_WEEK, description="The one week to review. Every finished one if left out."
+    ),
+]
 
 
 def _from_app(x_sports_tools: Annotated[str | None, Header()] = None) -> None:
@@ -122,6 +142,15 @@ def _add_headers(app: FastAPI) -> None:
 def _add_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(EngineError)
     def engine_error(_: Request, error: EngineError) -> JSONResponse:
+        if isinstance(error, WeekOverError):
+            # A week that is over is still there to look back at, in its review.
+            review = {
+                "season": error.season,
+                "week": error.week,
+                "text": review_report.review_link(error.season, error.week),
+            }
+            body = {"detail": str(error), "review": review}
+            return JSONResponse(body, status_code=error.status)
         return _error(error.status, str(error))
 
     @app.exception_handler(SleeperError)
@@ -253,6 +282,20 @@ def _add_routes(app: FastAPI, engine: Engine, betting: bool) -> None:
     def notice() -> schemas.NoticeOut:
         """The notice the app shows under every page."""
         return schemas.NoticeOut(lines=list(NOTICE))
+
+    @app.get("/api/review")
+    def review(
+        season: Season = None, week: ReviewedWeek = None, refresh: Refresh = False
+    ) -> reports.ReviewPage:
+        """The review of the lineups the user set in a season, every finished week or one."""
+        found = engine.review(season, week, refresh=refresh)
+        return reports.review_page(
+            found.report,
+            seasons=found.seasons,
+            finished=found.finished,
+            week=found.week,
+            message=found.message,
+        )
 
     @app.get("/api/overview")
     def overview(week: Week = None, refresh: Refresh = False) -> schemas.OverviewOut:

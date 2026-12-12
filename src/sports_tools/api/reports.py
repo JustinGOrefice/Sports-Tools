@@ -13,7 +13,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from sports_tools.api.schemas import Schema, Weeks
+from sports_tools.api.schemas import LeagueOut, Schema, TableOut, Weeks, league_out
 from sports_tools.backtest.page import BacktestRun
 from sports_tools.bets import report as bets_report
 from sports_tools.bets import summary as bets_summary
@@ -27,6 +27,8 @@ from sports_tools.odds.the_odds_api import API_KEY_SETTING, ODDS_MAX_AGE
 from sports_tools.promos import report as promos_report
 from sports_tools.promos.models import AnyPromotion
 from sports_tools.promos.report import PromoReport, age, usage_note, when
+from sports_tools.review import report as review_report
+from sports_tools.review.season import SeasonReview, TeamReview
 from sports_tools.smart_bets import report as smart_bets_report
 from sports_tools.smart_bets.report import SmartBetReport
 
@@ -178,6 +180,69 @@ def outline(lines: Iterable[str]) -> list[ItemOut]:
 def sections(texts: Iterable[str]) -> list[ItemOut]:
     """Each section of a report, which starts at the margin, as one item."""
     return [item for text in texts for item in outline(text.splitlines())]
+
+
+class TeamReviewOut(Schema):
+    league: LeagueOut
+    # Why there is nothing to review in this league. None when there is a review.
+    skipped: str | None
+    # The season in a few sentences, with where the tool's difference comes from under the
+    # line that leads into it, as `review` prints them.
+    summary: list[ItemOut]
+    # Each week's figures, then what the tool and the best lineup would have changed.
+    table: TableOut
+    weeks: list[ItemOut]
+
+
+class ReviewPage(Schema):
+    season: int
+    # Every season the user has leagues in, the latest first.
+    seasons: list[int]
+    # The season's finished weeks, any of which can be reviewed alone.
+    finished: list[int]
+    # The week reviewed alone, or None for every finished week.
+    week: int | None
+    # Which weeks are reviewed, empty when none is, and the projections behind the tool.
+    title: str
+    source: str
+    teams: list[TeamReviewOut]
+    # Why nothing is reviewed, when no week is finished or the week asked for is not.
+    message: str | None
+    notes: list[str]
+
+
+def team_review_out(team: TeamReview) -> TeamReviewOut:
+    weeks = team.weeks
+    rows = [list(review_report.table_row(week)) for week in weeks]
+    return TeamReviewOut(
+        league=league_out(team.entry),
+        skipped=team.skipped,
+        summary=outline(review_report.summary_lines(weeks)) if weeks else [],
+        table=TableOut(header=list(review_report.TABLE_HEADER), rows=rows),
+        weeks=outline(line for week in weeks for line in review_report.week_lines(week)),
+    )
+
+
+def review_page(
+    report: SeasonReview,
+    *,
+    seasons: list[int],
+    finished: list[int],
+    week: int | None,
+    message: str | None,
+) -> ReviewPage:
+    """The review of a season's lineups, with the seasons and the weeks to choose from."""
+    return ReviewPage(
+        season=report.season,
+        seasons=seasons,
+        finished=finished,
+        week=week,
+        title=review_report.title(report) if report.weeks else "",
+        source=review_report.source_line(report),
+        teams=[team_review_out(team) for team in report.teams],
+        message=message,
+        notes=review_report.notes(),
+    )
 
 
 @dataclass(frozen=True)
