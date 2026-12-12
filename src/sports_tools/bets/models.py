@@ -23,6 +23,7 @@ from pydantic import (
 )
 
 from sports_tools.odds.maths import decimal_from_american
+from sports_tools.odds.models import FEATURED_MARKETS
 from sports_tools.odds.the_odds_api import NFL
 from sports_tools.promos.models import PENNSYLVANIA
 
@@ -87,6 +88,9 @@ class Bet(BaseModel):
     market: Text
     # The side taken: a team, "Over" or "Under", or whatever describes another kind of bet.
     selection: Text
+    # The player a prop is on, by his full name, such as "Patrick Mahomes". A moneyline, a
+    # spread or a total is on a team, so it has none.
+    player: Text | None = None
     # The line: the handicap for a spread, or the threshold for a total.
     point: Annotated[float, Field(allow_inf_nan=False)] | None = None
     # American odds, as the book showed them when the bet was placed.
@@ -134,6 +138,10 @@ class Bet(BaseModel):
             raise ValueError("a lost bet pays nothing")
         if (self.closing_odds is None) != (self.closing_seen is None):
             raise ValueError("closing_odds and closing_seen go together")
+        if self.player is not None and self.market in FEATURED_MARKETS:
+            raise ValueError(
+                "a moneyline, a spread or a total is on a team: a player is for a prop"
+            )
         return self
 
     @property

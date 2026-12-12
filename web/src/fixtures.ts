@@ -580,7 +580,7 @@ export const exposurePage: ExposurePage = {
       ],
     },
     {
-      title: "Players in more than one lineup",
+      title: "Players in more than one lineup or bet",
       items: [
         item(
           "Quinn Backer (QB, KC): for you in Synthetic League (19.5) and Second League (18.0)",

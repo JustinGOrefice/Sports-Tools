@@ -16,6 +16,7 @@ from sports_tools.bets.log import (
     replace,
     write_log,
 )
+from sports_tools.bets.models import Bet
 from tests.bets.builders import NOW, bet, settled
 
 EXAMPLE = Path(__file__).parents[2] / "bets.example.csv"
@@ -196,6 +197,27 @@ def test_a_bet_is_the_same_whatever_case_it_was_typed_in() -> None:
     result = merge([bet()], [bet(selection="kansas city chiefs", event=bet().event.upper())])
 
     assert (result.added, result.duplicates) == ([], 1)
+
+
+def test_props_on_two_players_are_two_bets() -> None:
+    def prop(player: str) -> Bet:
+        return bet(market="player_pass_yds", selection="Over", point=250.5, player=player)
+
+    result = merge([prop("Quinn Backer")], [prop("QUINN BACKER"), prop("Other Passer")])
+
+    assert [added.player for added in result.added] == ["Other Passer"]
+    assert result.duplicates == 1
+
+
+def test_a_log_from_before_the_player_column_still_reads() -> None:
+    header = ",".join(name for name in COLUMNS if name != "player")
+    row = "1,2026-12-10T16:00:00-05:00,fanduel,americanfootball_nfl,Cowboys at Chiefs,,h2h,"
+    row += "Kansas City Chiefs,,-110,20.00,no,open,,,,,,,,"
+
+    (only,) = parse_bets(f"{header}\n{row}\n")
+
+    assert only.player is None
+    assert "player" in render_csv([only]).splitlines()[0].split(",")
 
 
 def test_bets_are_found_numbered_and_replaced_by_id() -> None:

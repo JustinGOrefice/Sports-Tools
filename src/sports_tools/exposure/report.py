@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from datetime import tzinfo
 
 from sports_tools.bets.bankroll import HELPLINE
-from sports_tools.bets.report import bet_lines, open_line, pick
+from sports_tools.bets.report import bet_lines, count, open_line, pick
 from sports_tools.exposure.tally import Exposure, GameStakes, PlayerStakes, Stake
 from sports_tools.lineup.matchup import Basis
 from sports_tools.lineup.report import describe
@@ -18,7 +18,7 @@ from sports_tools.projections.nflverse import ATTRIBUTION
 from sports_tools.promos.report import money, when
 
 GAMES = "Games still to finish"
-PLAYERS = "Players in more than one lineup"
+PLAYERS = "Players in more than one lineup or bet"
 OTHER_BETS = "Open bets on no game above"
 LEFT_OUT = "Leagues left out"
 
@@ -39,6 +39,9 @@ NOTES = (
     "plays in it. One on a game that is over, on another week or sport or on more than one "
     "game, or logged without a kickoff, is listed apart. To win is the profit a bet pays, "
     "without the stake back.",
+    "A prop logged with `--player` counts on him too when he starts in one of the week's "
+    "lineups in the bet's game, matched by his full name. A prop on anyone else counts on "
+    "its game alone.",
 )
 
 
@@ -107,12 +110,19 @@ def _leagues(held: Sequence[Stake]) -> str:
 
 
 def player_line(stakes: PlayerStakes) -> str:
-    """A player who starts in more than one lineup: where for the owner, and where against."""
+    """A player in more than one place: where he starts for the owner and against him, and
+    the props on him."""
     sides = []
     if stakes.mine:
         sides.append(f"for you in {_leagues(stakes.mine)}")
     if stakes.theirs:
         sides.append(f"against you in {_leagues(stakes.theirs)}")
+    if stakes.bets:
+        ids = _listing([f"#{bet.id}" for bet in stakes.bets])
+        sides.append(
+            f"{count(len(stakes.bets), 'open bet')} on him ({ids}): {money(stakes.staked)} of "
+            f"your own money, to win {money(stakes.to_win)}"
+        )
     return f"{describe(stakes.player)}: {'; '.join(sides)}"
 
 

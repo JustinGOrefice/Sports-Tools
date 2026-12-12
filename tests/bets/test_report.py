@@ -90,6 +90,8 @@ def test_a_side_reads_as_the_books_show_it(
 
 def test_a_pick_names_the_book_and_the_stake() -> None:
     assert pick(bet()) == "Kansas City Chiefs -6.5 -110 at FanDuel, $20.00"
+    prop = bet(market="player_pass_yds", selection="Over", point=250.5, player="Quinn Backer")
+    assert pick(prop) == "Quinn Backer Over 250.5 (player_pass_yds) -110 at FanDuel, $20.00"
     assert pick(bet(book="draftkings", bonus_bet=True)).endswith("at DraftKings, $20.00 bonus bet")
 
 

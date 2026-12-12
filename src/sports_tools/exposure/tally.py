@@ -11,9 +11,14 @@ An open bet rides on the game it is on: an NFL game that kicks off on the bet's 
 which every team the bet's game names plays. A bet on another sport, on more than one game,
 such as a parlay over games on different days, or logged without a kickoff cannot be tied
 to one game, and is kept apart.
+
+A prop logged with its player rides on him as well, when he starts in one of the week's
+lineups: his name must match the starter's, and his game must be the bet's. A prop whose
+game is given in other words is tied to the game through him, when it kicks off that day.
 """
 
-from collections.abc import Iterator, Sequence
+import re
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 
@@ -29,6 +34,12 @@ from sports_tools.promos.models import PENNSYLVANIA
 # The starters who may still score: those projected, those whose game is on, and those with
 # no projection, such as a team defence, who play all the same.
 RIDING = (Basis.PROJECTED, Basis.LIVE, Basis.UNPROJECTED)
+
+# The endings a name may carry in one place and not another: "Kenneth Walker III".
+_SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "iv", "v"})
+
+# The starters of the games still to finish by the key of their name, each with his game.
+Named = Mapping[str, Mapping[str, tuple[PlayerOutlook, Game]]]
 
 
 @dataclass(frozen=True)
@@ -76,15 +87,26 @@ class GameStakes:
 
 @dataclass(frozen=True)
 class PlayerStakes:
-    """One player who starts in more than one of the week's lineups."""
+    """One player who rides in more than one place: the week's lineups and the props on him."""
 
     player: PlayerOutlook
     mine: tuple[Stake, ...]
     theirs: tuple[Stake, ...]
+    # The open props on him.
+    bets: tuple[Bet, ...] = ()
 
     @property
-    def lineups(self) -> int:
-        return len(self.mine) + len(self.theirs)
+    def places(self) -> int:
+        return len(self.mine) + len(self.theirs) + len(self.bets)
+
+    @property
+    def staked(self) -> float:
+        """The owner's own money on props on him."""
+        return sum(bet.cash_staked for bet in self.bets)
+
+    @property
+    def to_win(self) -> float:
+        return sum(to_win(bet) for bet in self.bets)
 
 
 @dataclass(frozen=True)
@@ -102,7 +124,7 @@ class Exposure:
     generated: datetime
     # The games still to finish that something rides on, the earliest first.
     games: tuple[GameStakes, ...]
-    # The players who start in two lineups or more, the most widely started first.
+    # The players in two places or more, lineups and props, the most widely held first.
     players: tuple[PlayerStakes, ...]
     left_out: tuple[LeftOut, ...]
     # Every open bet. None when the bets were not read.
@@ -152,6 +174,35 @@ def game_of(bet: Bet, games: Sequence[Game]) -> Game | None:
     return found[0] if len(found) == 1 else None
 
 
+def name_key(name: str) -> str:
+    """A name as two ways of writing it share it: "D.J. Moore Jr." is "dj moore"."""
+    words = re.sub(r"[^\w\s]", "", name.casefold().replace("-", " ")).split()
+    return " ".join(word for word in words if word not in _SUFFIXES)
+
+
+def _on_day(bet: Bet, game: Game) -> bool:
+    return (
+        bet.kickoff is not None
+        and game.kickoff is not None
+        and _day(bet.kickoff) == _day(game.kickoff)
+    )
+
+
+def player_of(bet: Bet, named: Named, game: Game | None) -> tuple[PlayerOutlook, Game] | None:
+    """The starter a prop is on, with his game. None when it names nobody, or more than one.
+
+    He must play in the bet's game when it has one, and on the bet's day when it has none.
+    """
+    if bet.player is None:
+        return None
+    found = [
+        (player, his)
+        for player, his in named.get(name_key(bet.player), {}).values()
+        if his == game or (game is None and _on_day(bet, his))
+    ]
+    return found[0] if len(found) == 1 else None
+
+
 def stakes(league: str, side: Side) -> Iterator[Stake]:
     """The starters on one side of a matchup who may still score."""
     for entry in side.entries:
@@ -160,7 +211,18 @@ def stakes(league: str, side: Side) -> Iterator[Stake]:
             yield Stake(league, entry.player, entry.basis, to_come, entry.so_far)
 
 
-def _players(games: Sequence[GameStakes]) -> tuple[PlayerStakes, ...]:
+def _named(games: Mapping[Game, Sequence[Stake]]) -> Named:
+    named: dict[str, dict[str, tuple[PlayerOutlook, Game]]] = {}
+    for game, held in games.items():
+        for stake in held:
+            player = stake.player
+            named.setdefault(name_key(player.name), {})[player.player_id] = (player, game)
+    return named
+
+
+def _players(
+    games: Sequence[GameStakes], props: Mapping[str, Sequence[Bet]]
+) -> tuple[PlayerStakes, ...]:
     mine: dict[str, list[Stake]] = {}
     theirs: dict[str, list[Stake]] = {}
     found: dict[str, PlayerOutlook] = {}
@@ -170,14 +232,19 @@ def _players(games: Sequence[GameStakes]) -> tuple[PlayerStakes, ...]:
                 found.setdefault(stake.player.player_id, stake.player)
                 side.setdefault(stake.player.player_id, []).append(stake)
     shared = [
-        PlayerStakes(player, tuple(mine.get(key, ())), tuple(theirs.get(key, ())))
+        PlayerStakes(
+            player,
+            tuple(mine.get(key, ())),
+            tuple(theirs.get(key, ())),
+            tuple(props.get(key, ())),
+        )
         for key, player in found.items()
     ]
     return tuple(
         sorted(
-            (player for player in shared if player.lineups > 1),
+            (player for player in shared if player.places > 1),
             key=lambda player: (
-                -player.lineups,
+                -player.places,
                 -sum(stake.to_come for stake in player.mine),
                 player.player.name,
             ),
@@ -209,9 +276,15 @@ def tally(report: MatchupReport, schedule: Schedule, bets: Sequence[Bet] | None)
                 if game in held:
                     held[game].append(stake)
     open_bets = None if bets is None else tuple(bet for bet in bets if bet.is_open)
+    named = _named({game: [*mine[game], *theirs[game]] for game in to_finish})
     on_game: dict[Game, list[Bet]] = {game: [] for game in to_finish}
+    props: dict[str, list[Bet]] = {}
     for bet in open_bets or ():
         game = game_of(bet, week)
+        on_player = player_of(bet, named, game)
+        if on_player is not None:
+            player, game = on_player
+            props.setdefault(player.player_id, []).append(bet)
         if game in on_game:
             on_game[game].append(bet)
     games = [
@@ -232,7 +305,7 @@ def tally(report: MatchupReport, schedule: Schedule, bets: Sequence[Bet] | None)
         report.week,
         now,
         tuple(games),
-        _players(games),
+        _players(games, props),
         tuple(left_out),
         open_bets,
         report.source_note,

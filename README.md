@@ -331,7 +331,7 @@ Games still to finish
     Open bets: $0.00 of your own money, to win $15.00
       #2 Miami Dolphins moneyline +150 at FanDuel, $10.00 bonus bet
 
-Players in more than one lineup
+Players in more than one lineup or bet
   Quinn Backer (QB, KC): for you in Synthetic League (19.5) and Second League (18.0)
 
 Open bets on no game above
@@ -347,13 +347,19 @@ Leagues left out
   the time left. Both lineups count as they are set now. A starter on a bye, ruled out or
   without an NFL team rides on nothing and is left out, as is a game that is over. A
   league that `matchups` skips is left out for the same reason.
-- **Players in more than one lineup** lists anyone who starts in two of the week's lineups
-  or more, yours or your opponents', with the leagues he starts in for you and against you.
+- **Players in more than one lineup or bet** lists anyone in two places or more: the
+  week's lineups, yours or your opponents', and the props on him. Each shows the leagues
+  he starts in for you and against you, and his open bets with your money on them.
 - **Bets.** An open bet counts on a game that kicks off on the bet's day when every team its
   game names, by nickname such as "Chiefs", plays in that game. A bet logged with `bets add
   --game` always does. One logged without a kickoff, on another sport or on more than one
-  game, such as a parlay with legs in two games, is listed apart, and so is one on a game that is over and not
-  yet settled. "Of your own money" leaves out bonus bets, which put none at risk; "to win"
+  game, such as a parlay with legs in two games, is listed apart, and so is one on a game
+  that is over and not yet settled.
+- **Props.** A prop logged with `--player` counts on its player as well as on its game,
+  when he starts in one of the week's lineups in that game. His name is matched in full,
+  whatever its case, punctuation or a suffix such as Jr. A prop whose game is in your own
+  words is tied to the game through its player, when it kicks off that day. A prop on a
+  player in no lineup, or on a name two starters share, counts on its game alone. "Of your own money" leaves out bonus bets, which put none at risk; "to win"
   is the profit, without the stake back. The log is `SPORTS_TOOLS_BETS_FILE`, as for
   `bets`; without one, only the lineups count.
 - It shows what rides where and gives no advice on it. The output is real league and bet
@@ -824,9 +830,11 @@ changes the default. A bet imported twice is added once. Git ignores only `bets.
   a total on a looked-up game needs its line in `--point`. Odds are American, and
   `--bonus-bet` marks a stake that was a bonus bet. The lookup is for the NFL unless
   `--sport` names another sport by its key at The Odds API, as in `--sport basketball_nba`.
-  For a player prop, put the player's name in `--pick`, as in
-  `--market player_points --pick "First Last over" --point 29.5`: the log keeps your own
-  words for any market but a moneyline, a spread or a total.
+  For a player prop, give the player's full name in `--player` and the side in `--pick`,
+  as in `--market player_pass_yds --player "First Last" --pick over --point 249.5`. The
+  log keeps your own words for any market but a moneyline, a spread or a total, which are
+  on a team and take no player. A file to import can carry a `player` column too, and a
+  log from before that column reads as it did.
 - **Settling.** The result is `won`, `lost`, `push`, `void` or `cash_out`. What the bet paid
   is worked out from the odds unless `--payout` gives it, which a cash-out needs.
 - **Closing-line value.** `bets close` reads the price at your own book for each open bet
@@ -1082,8 +1090,8 @@ code the command line runs, so the two cannot disagree:
 - **Leagues.** Every league for `SLEEPER_USERNAME`, with your team, its record, the
   lineup's summary line, how many changes it asks for and how many calls are coin flips.
 - **Exposure.** What `exposure` prints: each game still to finish with your starters,
-  your opponents' starters and your open bets on it, the players in more than one lineup,
-  and the bets on no one game. When the betting pages are off, the bets are left out and
+  your opponents' starters and your open bets on it, the players in more than one lineup
+  or bet, and the bets on no one game. When the betting pages are off, the bets are left out and
   the page says so.
 - **League page.** Three tabs. Lineup has the recommended lineup with a confidence for
   each call and the reasons behind it, and the bench with the chance each player outscores

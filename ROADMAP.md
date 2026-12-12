@@ -755,7 +755,9 @@ year, and asks for detailed records of those costs. The log holds each of those 
 None of this is tax advice, and the books' own statements remain the supporting proof.
 
 Left out so far: closing prices are read only when the owner runs the command, and
-props, parlays and bets logged in the owner's own words get no closing price.
+props, parlays and bets logged in the owner's own words get no closing price. A prop names
+its player in the `player` column since 2026-12-11, which the provider's prop prices name
+him by too, so a closing price for one could be read by the same match later.
 
 The owner logged a first real bet on 2026-12-11 and set his bankroll rules the same day.
 The bet was a player prop in a sport other than the NFL, found with the free game lookup
@@ -1311,8 +1313,17 @@ rough order of value for the effort:
      finish, such as a parlay with legs in two games, is listed apart.
    - It shows where things ride and gives no advice on them: no hedge and no pick.
 
-   Left out so far: player props, which the log holds only in the owner's words, with no
-   player to tie them to; how far the chance to win moves with one player's score, which
+   Props followed on 2026-12-11. The bet log has a `player` column, which `bets add
+   --player` fills and which a moneyline, a spread or a total refuses, and a prop's line
+   names him. A prop counts on its player when he starts in one of the week's lineups in
+   the bet's game, matched by his full name whatever its case, punctuation or suffix, and
+   a prop whose game is in the owner's words is tied to the game through him when it
+   kicks off that day. A player in two places, lineups and props, is listed with his open
+   bets.
+
+   Left out so far: a prop on a player in none of the week's lineups, which counts on its
+   game alone; a prop logged before the column, whose player is only in the owner's
+   words; how far the chance to win moves with one player's score, which
    would weigh a player by more than his points; and a game a parlay spans, which is
    listed apart rather than counted on each of its games.
 

@@ -18,7 +18,7 @@ from sports_tools.exposure.tally import tally
 from sports_tools.lineup.matchup import Basis
 from sports_tools.lineup.matchup_report import NO_OPPONENT
 from tests.exposure.builders import LATE, SCHEDULE, report, skipped, starter, team
-from tests.exposure.test_tally import wager
+from tests.exposure.test_tally import prop, wager
 from tests.lineup.builders import KICKOFF
 
 ATTRIBUTION = "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess."
@@ -95,7 +95,7 @@ def test_the_report_lists_each_game_the_players_twice_started_and_the_other_bets
             "    Open bets: $0.00 of your own money, to win $15.00",
             "      #2 Miami Dolphins moneyline +150 at FanDuel, $10.00 bonus bet",
             "",
-            "Players in more than one lineup",
+            "Players in more than one lineup or bet",
             "  Quinn Backer (QB, KC): for you in Alpha League (19.5) and Beta League (18.0)",
             "",
             "Open bets on no game above",
@@ -165,6 +165,18 @@ def test_three_leagues_are_listed_as_a_sentence_lists_them() -> None:
 
     assert player_line(player) == (
         "Quinn (WR, KC): for you in Alpha League (10.0), Beta League (10.0) and Gamma League (10.0)"
+    )
+
+
+def test_a_player_with_props_on_him() -> None:
+    teams = [team("Alpha League", [starter("Quinn", "KC", 10.0)], [])]
+    bets = [prop("Quinn", id=4), prop("Quinn", id=5, odds=150, stake=10, bonus_bet=True)]
+
+    (player,) = tally(report(*teams), SCHEDULE, bets).players
+
+    assert player_line(player) == (
+        "Quinn (WR, KC): for you in Alpha League (10.0); 2 open bets on him (#4 and #5): "
+        "$20.00 of your own money, to win $33.18"
     )
 
 

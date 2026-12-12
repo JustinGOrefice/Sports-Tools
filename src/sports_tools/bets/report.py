@@ -162,8 +162,12 @@ def points(number: float) -> str:
     return f"{abs(number):g} point" + ("" if abs(number) == 1 else "s")
 
 
-def line(market: str, selection: str, point: float | None, odds: float) -> str:
-    """A side, its line and its odds, as they would be read out."""
+def line(
+    market: str, selection: str, point: float | None, odds: float, player: str | None = None
+) -> str:
+    """A side, its line and its odds, as they would be read out, after a prop's player."""
+    if player is not None:
+        selection = f"{player} {selection}"
     if market == MONEYLINE:
         side = f"{selection} moneyline"
     elif point is None:
@@ -178,7 +182,7 @@ def line(market: str, selection: str, point: float | None, odds: float) -> str:
 def pick(bet: Bet) -> str:
     """A bet in one line: the side, the line, the odds, the book and the stake."""
     stake = f"{money(bet.stake)} bonus bet" if bet.bonus_bet else money(bet.stake)
-    side = line(bet.market, bet.selection, bet.point, bet.odds)
+    side = line(bet.market, bet.selection, bet.point, bet.odds, bet.player)
     return f"{side} at {BOOK_NAMES.get(bet.book, bet.book)}, {stake}"
 
 
