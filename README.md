@@ -348,6 +348,7 @@ Synthetic League (2026): Synthetic Squad
   It has no `--week`: it looks ahead from the week it is now.
 - The output is real league data, other teams included, so it stays out of the
   repository.
+- The web app's league page shows the same figures and words on its Playoffs tab.
 
 ## Exposure
 
@@ -1145,11 +1146,14 @@ code the command line runs, so the two cannot disagree:
   your opponents' starters and your open bets on it, the players in more than one lineup
   or bet, and the bets on no one game. When the betting pages are off, the bets are left out and
   the page says so.
-- **League page.** Three tabs. Lineup has the recommended lineup with a confidence for
+- **League page.** Four tabs. Lineup has the recommended lineup with a confidence for
   each call and the reasons behind it, and the bench with the chance each player outscores
   a starter. Matchup has what `matchups` prints: the chance to win the week's matchup as
   set and with the changes, the riskier or steadier choice, and both teams' starters with
   their points and spreads. Waivers has the waiver targets with a drop and a bid for each.
+  Playoffs has what `playoffs` prints: the chance to win the title and the next match on
+  the way, and each team that can still win it with its chance to reach the final and to
+  win it. It has no week picker, because it always looks ahead from the week it is now.
 - **Promotions.** What `promos` prints: each active promotion in `promos.toml` with its
   best play, with and without a hedge.
 - **Smart bets.** What `smart-bets` prints with its defaults, with the stakes held to your
@@ -1229,8 +1233,12 @@ under `/api`, described at `/api/openapi.json`:
 | `/api/settings` | The settings page |
 | `/api/notice` | The notice under every page |
 | `/api/overview` | The dashboard |
+| `/api/alerts` | What needs fixing in each league's lineup |
 | `/api/leagues/{league_id}/lineup` | One league's recommended lineup |
+| `/api/leagues/{league_id}/matchup` | The chance to win one league's matchup |
 | `/api/leagues/{league_id}/waivers` | One league's waiver targets |
+| `/api/leagues/{league_id}/playoffs` | The chance to win one league's title |
+| `/api/exposure` | What rides on each game, across leagues and open bets |
 | `/api/promos` | The promotions, from the prices last read |
 | `/api/smart-bets` | The smart bets, from the prices last read |
 | `/api/bets` | The bet log's report and every bet |
@@ -1238,8 +1246,9 @@ under `/api`, described at `/api/openapi.json`:
 | `/api/bets/summary` | The year's record; `?year=2025` for another year |
 | `/api/backtest` | The last backtest run, and whether one is running |
 
-The dashboard and the two league paths take `?week=15` for another week and
-`?refresh=true` to skip the cache. Three more paths do something, and answer only a
+The dashboard, the alerts, the exposure and a league's lineup, matchup and waivers take
+`?week=15` for another week; the playoffs always look ahead from the week it is now. Each
+of them takes `?refresh=true` to skip the cache. Three more paths do something, and answer only a
 `POST` from the app itself: `/api/promos/prices` and `/api/smart-bets/prices` read prices,
 and `/api/backtest/run` runs the backtest. Each needs the header `X-Sports-Tools: 1`,
 which another website cannot send through your browser.

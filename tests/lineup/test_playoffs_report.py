@@ -6,6 +6,7 @@ import pytest
 from sports_tools.lineup.playoffs import title_odds, title_path
 from sports_tools.lineup.playoffs_report import (
     IN_FINAL,
+    NAME_WIDTH,
     NO_TEAM,
     NOTES,
     OUT,
@@ -21,6 +22,7 @@ from sports_tools.lineup.playoffs_report import (
     notes,
     render_text,
     table,
+    table_rows,
     weeks_label,
 )
 from sports_tools.projections.nflverse import ATTRIBUTION
@@ -114,6 +116,7 @@ def test_once_the_final_is_decided_its_winner_is_named(mine: int, expected: str)
 
     assert headline(decided) == [expected]
     assert table(decided) == []
+    assert table_rows(decided) == []
     assert cautions(decided) == []
 
 
@@ -127,6 +130,13 @@ def test_the_table_lists_each_team_that_can_still_win_it() -> None:
         "Fifth Team                                   6%     2%",
         "Sixth Team                                   6%     2%",
     ]
+
+
+def test_the_table_rows_are_its_cells_for_the_web_app() -> None:
+    rows = table_rows(outlook())
+
+    assert rows[2] == ("Synthetic Squad (you)", "19%", "7%")
+    assert [row[0] for row in rows] == [line[:NAME_WIDTH].rstrip() for line in table(outlook())[1:]]
 
 
 def test_the_cautions_say_when_the_bracket_may_change_and_when_rounds_last_two_weeks() -> None:

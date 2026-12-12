@@ -1,6 +1,7 @@
 import { paths } from "./api";
 import {
   Card,
+  DataTable,
   Figures,
   Lines,
   Loaded,
@@ -22,6 +23,8 @@ import type {
   LineupPage,
   Matchup,
   MatchupPage,
+  Playoffs,
+  PlayoffsPage,
   Side,
   Starter,
   Waivers,
@@ -242,6 +245,31 @@ function MatchupSection({ matchup }: { matchup: Matchup }) {
   );
 }
 
+function PlayoffsSection({ playoffs }: { playoffs: Playoffs }) {
+  const [lead = "", ...rest] = playoffs.headline;
+  return (
+    <>
+      <p>
+        <strong>{lead}</strong>
+      </p>
+      <Lines lines={rest} />
+      {playoffs.cautions.length > 0 && (
+        <ul className="soft">
+          {playoffs.cautions.map((caution) => (
+            <li key={caution}>{caution}</li>
+          ))}
+        </ul>
+      )}
+      {playoffs.table.rows.length > 0 && (
+        <section>
+          <p>{playoffs.table_lead}</p>
+          <DataTable table={playoffs.table} label={playoffs.table_lead} className="chances" />
+        </section>
+      )}
+    </>
+  );
+}
+
 function Team({ league, week }: { league: League; week: number }) {
   if (league.team_name === null) return <p>You have no team in this league.</p>;
   return (
@@ -353,10 +381,35 @@ function WaiversTab({ leagueId, week }: TabProps) {
   );
 }
 
+/** The chance to win the title. It is always from this week, so there is no week to pick. */
+function PlayoffsTab({ leagueId }: { leagueId: string }) {
+  const { report, reloading, reload } = useReport<PlayoffsPage>(paths.playoffs(leagueId));
+  return (
+    <Loaded report={report}>
+      {(page) => (
+        <>
+          <div className="heading">
+            <h1>{page.league.name}</h1>
+            <ReloadButton reloading={reloading} reload={reload} />
+          </div>
+          <Team league={page.league} week={page.week} />
+          {page.playoffs !== null && <PlayoffsSection playoffs={page.playoffs} />}
+          {/* Without a team, the line under the heading has said so already. */}
+          {page.playoffs === null && page.league.team_name !== null && page.skipped !== null && (
+            <p>{page.skipped}</p>
+          )}
+          <Notes notes={page.notes} />
+        </>
+      )}
+    </Loaded>
+  );
+}
+
 const TABS: [LeagueTab, string][] = [
   ["lineup", "Lineup"],
   ["matchup", "Matchup"],
   ["waivers", "Waivers"],
+  ["playoffs", "Playoffs"],
 ];
 
 function Tab({ tab, leagueId, week }: TabProps & { tab: LeagueTab }) {
@@ -367,6 +420,8 @@ function Tab({ tab, leagueId, week }: TabProps & { tab: LeagueTab }) {
       return <MatchupTab leagueId={leagueId} week={week} />;
     case "waivers":
       return <WaiversTab leagueId={leagueId} week={week} />;
+    case "playoffs":
+      return <PlayoffsTab leagueId={leagueId} />;
   }
 }
 

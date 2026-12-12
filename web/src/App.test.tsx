@@ -7,6 +7,7 @@ import {
   noMovePage,
   notice,
   overview,
+  playoffsPage,
   settings,
   waiversPage,
 } from "./fixtures";
@@ -371,6 +372,100 @@ describe("a league's matchup", () => {
     );
     expect(screen.getByRole("link", { name: "Waivers" }).getAttribute("href")).toBe(
       links.waivers(LEAGUE, 14),
+    );
+    expect(screen.getByRole("link", { name: "Playoffs" }).getAttribute("href")).toBe(
+      links.playoffs(LEAGUE, 14),
+    );
+  });
+});
+
+describe("a league's playoffs", () => {
+  const PLAYOFFS = `/api/leagues/${LEAGUE}/playoffs`;
+
+  it("gives the chance to win the title and each contender's chances", async () => {
+    const lineup = `/api/leagues/${LEAGUE}/lineup`;
+    const asked = serve({ [lineup]: lineupPage, [PLAYOFFS]: playoffsPage });
+    open(links.lineup(LEAGUE));
+    await screen.findByRole("heading", { name: "Synthetic League" });
+
+    follow(links.playoffs(LEAGUE));
+
+    const headline = await screen.findByText(
+      "Chance to win the title: 18%. Chance to reach the final: 41%.",
+    );
+    expect(headline.tagName).toBe("STRONG");
+    expect(asked).toEqual([lineup, PLAYOFFS]);
+    const tab = screen.getByRole("link", { name: "Playoffs" });
+    expect(tab.getAttribute("aria-current")).toBe("page");
+    expect(screen.getByText(/^Next: round 2, in week 16, against Rival Squad \(56%\)/)).toBeTruthy();
+    expect(screen.getByText(/^A round over two weeks goes to the team/)).toBeTruthy();
+    expect(screen.getByText(/^Each team that can still win it/)).toBeTruthy();
+    const table = screen.getByRole("table", { name: /^Each team that can still win it/ });
+    expect(within(table).getAllByRole("row").map((row) => row.textContent)).toEqual([
+      "TeamFinalTitle",
+      "Top Seed62%34%",
+      "Fourth Team38%19%",
+      "Synthetic Squad (you)41%18%",
+      "Rival Squad33%16%",
+      "Third Team26%13%",
+    ]);
+    // The chance is always from this week, so there is no week to pick.
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByText("Synthetic Squad · 8-5-1 · week 15")).toBeTruthy();
+    expect(screen.getByText(/nflverse \(CC BY 4.0\)/)).toBeTruthy();
+  });
+
+  it("leaves out the table once the title is won", async () => {
+    if (playoffsPage.playoffs === null) throw new Error("the fixture has playoffs");
+    const { table } = playoffsPage.playoffs;
+    const playoffs = {
+      ...playoffsPage.playoffs,
+      headline: ["Rival Squad won the title."],
+      table: { ...table, rows: [] },
+      cautions: [],
+    };
+    serve({ [PLAYOFFS]: { ...playoffsPage, playoffs } });
+
+    open(links.playoffs(LEAGUE));
+
+    expect(await screen.findByText("Rival Squad won the title.")).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByText(/^Each team that can still win it/)).toBeNull();
+  });
+
+  it("says why there is no chance to give", async () => {
+    const skipped = "Sleeper has no playoff bracket for this league yet.";
+    serve({ [PLAYOFFS]: { ...playoffsPage, playoffs: null, skipped } });
+
+    open(links.playoffs(LEAGUE));
+
+    expect(await screen.findByText(skipped)).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("says once that the user has no team", async () => {
+    const league = { ...playoffsPage.league, team_name: null, record: null };
+    const skipped = "You have no team in this league.";
+    serve({ [PLAYOFFS]: { ...playoffsPage, league, playoffs: null, skipped } });
+
+    open(links.playoffs(LEAGUE));
+
+    expect(await screen.findAllByText(skipped)).toHaveLength(1);
+  });
+
+  it("shows this week's chance, and keeps the week chosen on another tab", async () => {
+    const asked = serve({ [PLAYOFFS]: playoffsPage });
+
+    open(links.playoffs(LEAGUE, 14));
+
+    await screen.findByRole("heading", { name: "Synthetic League" });
+    expect(asked).toEqual([PLAYOFFS]);
+    expect(screen.getByText("Synthetic Squad · 8-5-1 · week 15")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Lineup" }).getAttribute("href")).toBe(
+      links.lineup(LEAGUE, 14),
+    );
+    expect(screen.getByRole("link", { name: "Matchup" }).getAttribute("href")).toBe(
+      links.matchup(LEAGUE, 14),
     );
   });
 });

@@ -11,12 +11,13 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict
 
 from sports_tools.lineup import alerts as lineup_alerts
-from sports_tools.lineup import matchup_report
+from sports_tools.lineup import matchup_report, playoffs_report
 from sports_tools.lineup import report as lineup_report
 from sports_tools.lineup.advice import Advice, BenchCall, Call, Change, Status
 from sports_tools.lineup.alerts import Alert, AlertReport, TeamAlerts
 from sports_tools.lineup.matchup import Entry, MatchupOutlook, Side
 from sports_tools.lineup.matchup_report import MatchupReport
+from sports_tools.lineup.playoffs_report import PlayoffOutlook, PlayoffsReport
 from sports_tools.lineup.report import Report, TeamAdvice
 from sports_tools.projections.nflverse import ATTRIBUTION
 from sports_tools.projections.outlook import PlayerOutlook
@@ -230,6 +231,36 @@ class MatchupPage(Schema):
     generated: datetime
     # None when there is no chance to win to give, and `skipped` says why.
     matchup: MatchupOut | None
+    skipped: str | None
+    notes: list[str]
+
+
+class TableOut(Schema):
+    """A table as the engine words it: every cell is already text."""
+
+    header: list[str]
+    rows: list[list[str]]
+
+
+class PlayoffsOut(Schema):
+    # The chance to win the title and the next match on the way, or who won it, in words.
+    headline: list[str]
+    # Every team that can still win the title, with its chance to reach the final and to win
+    # it, and the line that leads into them. No rows once the title is decided.
+    table_lead: str
+    table: TableOut
+    # What the figures rest on, for this league.
+    cautions: list[str]
+
+
+class PlayoffsPage(Schema):
+    league: LeagueOut
+    season: int
+    # The week the figures are from: always the week it is now.
+    week: int
+    generated: datetime
+    # None when there is no chance to give, and `skipped` says why.
+    playoffs: PlayoffsOut | None
     skipped: str | None
     notes: list[str]
 
@@ -538,4 +569,30 @@ def matchup_page(report: MatchupReport, weeks: Weeks) -> MatchupPage:
         matchup=matchup_out(team.outlook, median=team.median) if team.outlook else None,
         skipped=team.skipped,
         notes=matchup_report.notes(report),
+    )
+
+
+def playoffs_out(outlook: PlayoffOutlook) -> PlayoffsOut:
+    return PlayoffsOut(
+        headline=playoffs_report.headline(outlook),
+        table_lead=playoffs_report.TABLE_LEAD,
+        table=TableOut(
+            header=list(playoffs_report.TABLE_HEADER),
+            rows=[list(row) for row in playoffs_report.table_rows(outlook)],
+        ),
+        cautions=playoffs_report.cautions(outlook),
+    )
+
+
+def playoffs_page(report: PlayoffsReport) -> PlayoffsPage:
+    """The page for the one league in the report."""
+    team = report.teams[0]
+    return PlayoffsPage(
+        league=league_out(team.entry),
+        season=report.season,
+        week=report.week,
+        generated=report.generated,
+        playoffs=playoffs_out(team.outlook) if team.outlook else None,
+        skipped=team.skipped,
+        notes=playoffs_report.notes(report),
     )

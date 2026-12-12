@@ -374,6 +374,16 @@ th {
   font-weight: 600;
 }
 
+/* Each team's chances in its playoffs: a name that wraps, and both chances lined up right. */
+.chances td:first-child {
+  white-space: normal;
+}
+
+.chances th:last-child,
+.chances td:last-child {
+  text-align: right;
+}
+
 .chart {
   display: block;
   height: auto;

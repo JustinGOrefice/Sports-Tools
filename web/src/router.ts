@@ -6,7 +6,7 @@ import { useSyncExternalStore } from "react";
 
 export type BetsTab = "log" | "bankroll" | "year";
 
-export type LeagueTab = "lineup" | "matchup" | "waivers";
+export type LeagueTab = "lineup" | "matchup" | "waivers" | "playoffs";
 
 export type Route =
   | { page: "dashboard"; week?: number }
@@ -75,7 +75,10 @@ export function parse(hash: string): Route {
   if (first === undefined) return { page: "dashboard", week };
   if (first === "leagues" && second !== undefined) {
     if (parts.length === 2) return { page: "league", leagueId: second, tab: "lineup", week };
-    if (parts.length === 3 && (third === "waivers" || third === "matchup")) {
+    if (
+      parts.length === 3 &&
+      (third === "matchup" || third === "waivers" || third === "playoffs")
+    ) {
       return { page: "league", leagueId: second, tab: third, week };
     }
     return { page: "unknown" };
@@ -100,6 +103,10 @@ export const links = {
     `#/leagues/${encodeURIComponent(leagueId)}/waivers${withWeek(week)}`,
   matchup: (leagueId: string, week?: number) =>
     `#/leagues/${encodeURIComponent(leagueId)}/matchup${withWeek(week)}`,
+  // The playoffs are always from this week. A week chosen on another tab rides along, so
+  // going back to that tab keeps it.
+  playoffs: (leagueId: string, week?: number) =>
+    `#/leagues/${encodeURIComponent(leagueId)}/playoffs${withWeek(week)}`,
   exposure: (week?: number) => `#/exposure${withWeek(week)}`,
   promos: "#/promos",
   smartBets: "#/smart-bets",

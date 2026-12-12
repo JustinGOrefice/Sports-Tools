@@ -14,7 +14,7 @@ from sports_tools.bets.bankroll import HELPLINE
 from sports_tools.bets.log import write_log
 from sports_tools.config import Settings
 from sports_tools.exposure import report as exposure_report
-from sports_tools.lineup import alerts, matchup_report
+from sports_tools.lineup import alerts, matchup_report, playoffs_report
 from sports_tools.projections.models import Dataset
 from sports_tools.projections.nflverse import ATTRIBUTION, NflverseError
 from sports_tools.waivers import report as waiver_report
@@ -28,6 +28,7 @@ ROOT = Path(__file__).parents[2]
 LINEUP = f"/api/leagues/{LEAGUE_ID}/lineup"
 WAIVERS = f"/api/leagues/{LEAGUE_ID}/waivers"
 MATCHUP = f"/api/leagues/{LEAGUE_ID}/matchup"
+PLAYOFFS = f"/api/leagues/{LEAGUE_ID}/playoffs"
 EXPOSURE = "/api/exposure"
 ALERTS = "/api/alerts"
 
@@ -406,6 +407,82 @@ def test_matchup_for_a_league_without_a_team(client: TestClient) -> None:
     assert (body["matchup"], body["skipped"]) == (None, matchup_report.NO_TEAM)
 
 
+def with_final(recorder: Recorder) -> None:
+    """The made-up league's two teams in its final, this week."""
+    recorder.sleeper.routes[f"/league/{LEAGUE_ID}/winners_bracket"] = [
+        {"r": 1, "m": 1, "t1": 1, "t2": 2, "w": None, "l": None}
+    ]
+
+
+def test_playoffs_gives_the_chance_to_win_the_title(recorder: Recorder, client: TestClient) -> None:
+    with_rival(recorder)
+    with_final(recorder)
+
+    body = client.get(PLAYOFFS).json()
+
+    assert body["league"]["team_name"] == "Synthetic Squad"
+    assert (body["season"], body["week"]) == (2026, 15)
+    assert body["skipped"] is None
+    playoffs = body["playoffs"]
+    # The final is this week's matchup, so the chance to win the title is the chance to win it.
+    chance = client.get(MATCHUP).json()["matchup"]["chance_text"]
+    assert playoffs["headline"] == [
+        f"Chance to win the title: {chance}. {playoffs_report.IN_FINAL}",
+        f"Next: the final, in week 15, against Rival Manager. Chance to win it: {chance}.",
+    ]
+    assert playoffs["table_lead"] == playoffs_report.TABLE_LEAD
+    assert playoffs["table"]["header"] == ["Team", "Final", "Title"]
+    mine, theirs = playoffs["table"]["rows"]
+    assert mine == ["Synthetic Squad (you)", "100%", chance]
+    assert theirs[:2] == ["Rival Manager", "100%"]
+    assert playoffs["cautions"] == []
+    # The command line's notes, word for word.
+    assert body["notes"][: len(playoffs_report.NOTES)] == list(playoffs_report.NOTES)
+    assert body["notes"][-1] == ATTRIBUTION
+
+
+def test_playoffs_before_they_start_say_the_bracket_can_change(
+    recorder: Recorder, client: TestClient
+) -> None:
+    with_rival(recorder)
+    with_final(recorder)
+    for league in recorder.sleeper.routes[f"/user/{USER_ID}/leagues/nfl/2026"]:
+        league["settings"] = league["settings"] | {"playoff_week_start": 16}
+
+    playoffs = client.get(PLAYOFFS).json()["playoffs"]
+
+    assert playoffs["cautions"][0].startswith("The playoffs start in week 16.")
+
+
+def test_playoffs_say_why_there_is_no_chance_to_give(
+    recorder: Recorder, client: TestClient
+) -> None:
+    # Sleeper answers null for a league without a bracket yet.
+    recorder.sleeper.routes[f"/league/{LEAGUE_ID}/winners_bracket"] = None
+
+    body = client.get(PLAYOFFS).json()
+
+    assert (body["playoffs"], body["skipped"]) == (None, playoffs_report.NO_BRACKET)
+    assert body["notes"][-1] == ATTRIBUTION
+
+
+def test_playoffs_for_a_league_without_a_team(client: TestClient) -> None:
+    body = client.get(f"/api/leagues/{OTHER_LEAGUE_ID}/playoffs").json()
+
+    assert body["league"]["team_name"] is None
+    assert (body["playoffs"], body["skipped"]) == (None, playoffs_report.NO_TEAM)
+
+
+def test_playoffs_are_always_from_this_week(recorder: Recorder, client: TestClient) -> None:
+    with_final(recorder)
+
+    response = client.get(f"{PLAYOFFS}?refresh=true&week=14")
+
+    assert response.status_code == 200
+    assert response.json()["week"] == 15
+    assert recorder.refreshes == [True]
+
+
 def test_alerts_list_what_needs_fixing_in_every_league(client: TestClient) -> None:
     body = client.get(ALERTS).json()
 
@@ -727,6 +804,7 @@ def test_the_openapi_description_lists_the_reports(client: TestClient) -> None:
         "/api/leagues/{league_id}/lineup",
         "/api/leagues/{league_id}/waivers",
         "/api/leagues/{league_id}/matchup",
+        "/api/leagues/{league_id}/playoffs",
         "/api/exposure",
         "/api/promos",
         "/api/promos/prices",

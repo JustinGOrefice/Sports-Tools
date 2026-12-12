@@ -19,8 +19,9 @@ rules and a first real bet, the web app's service and, with the example promotio
 `promos`. Still to come are a look at the web app in a browser and on a phone, the owner's
 own promotions, a settled bet and a closing price. Three of the extras are built: lineup
 alerts, the chance to win a week's matchup and the exposure view, all three in the web app
-as well, and the chance to win each league's title follows the second on the command line. Not built yet are hosting and a login for the web app, the scheduled jobs and
-notifications that wait for them, and the other extras.
+as well, and the chance to win each league's title follows the second, on the command line
+and in the web app. Not built yet are hosting and a login for the web app, the scheduled
+jobs and notifications that wait for them, and the other extras.
 
 On 2026-12-10 the template was initialized as `sports-tools`, and the facts the first draft
 could not check were read from the providers' own pages. The owner chose the projection
@@ -450,6 +451,19 @@ command's words, with the command's reason for a team without players. The alert
 drawn at a phone's width over the made-up league, and that showed a fault on the leagues
 page, fixed the same day: each league's card had a tall gap under its name, from a style
 meant for a name beside a slot. No result of that run is recorded here.
+
+A Playoffs tab followed on 2026-12-11, beside the league page's other three. The service
+answers `/api/leagues/{league_id}/playoffs` from the same function as `playoffs`, and the
+report module gives it the headline, the table's rows, the cautions and the notes, so the
+tab and the terminal say the same. The tab shows the chance to win the title and the next
+match on the way, and each team that can still win it in a table with its chance to reach
+the final and to win it. It has no week picker, because the command has no `--week`: it
+always looks ahead from the week it is now. A week chosen on another tab stays in the
+address, so going back to that tab keeps it. A league skipped by the command shows the
+command's reason. It was run against the owner's leagues on the Friday of week 14, and
+each league's answer matched the command's lines word for word. It was drawn at a phone's
+width for a league in a first round of two weeks and for one whose bracket left the
+owner's team out. No result of that run is recorded here.
 
 Left out so far: hosting, the login and a deployed copy, which wait for the owner's choice
 of host; settings that can be changed in the app, which would let a service with no login
@@ -1337,6 +1351,9 @@ rough order of value for the effort:
    bracket left the owner's team out on the standings of the day said so, and a league in
    which the owner has no players was skipped. That league's week 14 alone gave the
    `matchups` figure to six places. No result of that run is recorded here.
+
+   The web app gained a Playoffs tab on its league page the same day, which Phase 4
+   records. It shows what the command prints, in the command's words.
 3. **Prop lines as projection input.** Player prop markets are a strong signal for the
    start/sit engine. The Phase 5 client can read them, one game at a time, and nothing
    does yet: reading them every day is one of the points where "Decisions" moves the odds

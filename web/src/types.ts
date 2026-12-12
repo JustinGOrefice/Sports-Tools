@@ -182,6 +182,32 @@ export interface MatchupPage {
   notes: string[];
 }
 
+export interface Playoffs {
+  /** The chance to win the title and the next match on the way, or who won it, in words. */
+  headline: string[];
+  /** The line that leads into the table of teams that can still win the title. */
+  table_lead: string;
+  /**
+   * Each of those teams, with its chance to reach the final and to win it. No rows once the
+   * title is decided.
+   */
+  table: Table;
+  /** What the figures rest on, for this league. */
+  cautions: string[];
+}
+
+export interface PlayoffsPage {
+  league: League;
+  season: number;
+  /** The week the figures are from: always the week it is now. */
+  week: number;
+  generated: string;
+  /** Null when there is no chance to give, and `skipped` says why. */
+  playoffs: Playoffs | null;
+  skipped: string | null;
+  notes: string[];
+}
+
 export interface Settings {
   version: string;
   sleeper_username: string | null;

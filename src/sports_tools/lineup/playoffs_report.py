@@ -31,6 +31,7 @@ YOU_WON = "Your team won the title."
 TWO_WEEKS = "A round over two weeks goes to the team that scores more over both of them."
 IN_FINAL = "You are in the final."
 TABLE_LEAD = "Each team that can still win it, with its chance to reach the final and to win it:"
+TABLE_HEADER = ("Team", "Final", "Title")
 
 NOTES = (
     "The chance to win the title follows each team through the bracket. A match goes to the "
@@ -130,18 +131,31 @@ def headline(outlook: PlayoffOutlook) -> list[str]:
     return lines
 
 
-def table(outlook: PlayoffOutlook) -> list[str]:
-    """Every team that can still win the title, with its chance to reach the final and win it."""
+def table_rows(outlook: PlayoffOutlook) -> list[tuple[str, str, str]]:
+    """Every team that can still win the title, with its chance to reach the final and win it.
+
+    Each row is the team's name, the user's marked, and the two chances as text, in the
+    order of `TABLE_HEADER`.
+    """
     odds = outlook.odds
-    teams = odds.contenders()
-    if not teams:
+    return [
+        (
+            outlook.names[team] + (" (you)" if team == outlook.mine else ""),
+            chance_text(odds.reach_final(team)),
+            chance_text(odds.title(team)),
+        )
+        for team in odds.contenders()
+    ]
+
+
+def table(outlook: PlayoffOutlook) -> list[str]:
+    """The rows of `table_rows` under their header, lined up for the terminal."""
+    rows = table_rows(outlook)
+    if not rows:
         return []
-    lines = [f"{'Team':<{NAME_WIDTH}}{'Final':>7}{'Title':>7}"]
-    for team in teams:
-        name = outlook.names[team] + (" (you)" if team == outlook.mine else "")
-        final, title = chance_text(odds.reach_final(team)), chance_text(odds.title(team))
-        lines.append(f"{name:<{NAME_WIDTH}}{final:>7}{title:>7}")
-    return lines
+    return [
+        f"{name:<{NAME_WIDTH}}{final:>7}{title:>7}" for name, final, title in [TABLE_HEADER, *rows]
+    ]
 
 
 def cautions(outlook: PlayoffOutlook) -> list[str]:

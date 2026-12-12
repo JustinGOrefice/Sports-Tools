@@ -11,6 +11,7 @@ import type {
   LineupPage,
   MatchupPage,
   Notice,
+  PlayoffsPage,
   Overview,
   Player,
   PromosPage,
@@ -320,6 +321,38 @@ export const matchupPage: MatchupPage = {
   skipped: null,
   notes: [
     "Your opponent's lineup counts as it is set now.",
+    "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess.",
+  ],
+};
+
+export const playoffsPage: PlayoffsPage = {
+  league,
+  season: 2026,
+  week: 15,
+  generated: "2026-12-19T15:00:00Z",
+  playoffs: {
+    headline: [
+      "Chance to win the title: 18%. Chance to reach the final: 41%.",
+      "Next: round 2, in week 16, against Rival Squad (56%) or Third Team (44%). Chance to win " +
+        "it: 41%.",
+    ],
+    table_lead:
+      "Each team that can still win it, with its chance to reach the final and to win it:",
+    table: {
+      header: ["Team", "Final", "Title"],
+      rows: [
+        ["Top Seed", "62%", "34%"],
+        ["Fourth Team", "38%", "19%"],
+        ["Synthetic Squad (you)", "41%", "18%"],
+        ["Rival Squad", "33%", "16%"],
+        ["Third Team", "26%", "13%"],
+      ],
+    },
+    cautions: ["A round over two weeks goes to the team that scores more over both of them."],
+  },
+  skipped: null,
+  notes: [
+    "The chance to win the title follows each team through the bracket.",
     "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess.",
   ],
 };
