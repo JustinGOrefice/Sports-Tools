@@ -1,9 +1,65 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { DataTable, Lines, Outline, PricesBar, WeekPicker } from "./components";
+import { DataTable, Lines, Outline, PricesBar, Prose, WeekPicker } from "./components";
 import { item } from "./fixtures";
 import type { Prices } from "./types";
+
+describe("Prose", () => {
+  it("shows a command between backticks as code, without the backticks", () => {
+    const { container } = render(
+      <p>
+        <Prose text="Run `sports-tools backtest` with its options, or `sports-tools review --week 8`." />
+      </p>,
+    );
+
+    const codes = [...container.querySelectorAll("p > code")].map((code) => code.textContent);
+    expect(codes).toEqual(["sports-tools backtest", "sports-tools review --week 8"]);
+    expect(container.textContent).toBe(
+      "Run sports-tools backtest with its options, or sports-tools review --week 8.",
+    );
+  });
+
+  it("starts and ends a sentence with a command as well as anywhere else", () => {
+    const { container } = render(
+      <p>
+        <Prose text="`smart-bets` and `promos`" />
+      </p>,
+    );
+
+    expect([...container.querySelectorAll("code")].map((code) => code.textContent)).toEqual([
+      "smart-bets",
+      "promos",
+    ]);
+    expect(container.textContent).toBe("smart-bets and promos");
+  });
+
+  it("leaves a sentence without a pair of backticks as it came", () => {
+    for (const text of ["No backticks here.", "One ` on its own.", "An empty `` pair.", ""]) {
+      const { container, unmount } = render(
+        <p>
+          <Prose text={text} />
+        </p>,
+      );
+      expect(container.querySelector("code")).toBeNull();
+      expect(container.textContent).toBe(text);
+      unmount();
+    }
+  });
+
+  it("pairs backticks in order and shows one left over as it came", () => {
+    const { container } = render(
+      <p>
+        <Prose text="Run `bets close`, then ` again." />
+      </p>,
+    );
+
+    expect([...container.querySelectorAll("code")].map((code) => code.textContent)).toEqual([
+      "bets close",
+    ]);
+    expect(container.textContent).toBe("Run bets close, then ` again.");
+  });
+});
 
 describe("Outline", () => {
   it("makes a card of a line that has lines under it, and nests those as deep as they go", () => {
@@ -32,6 +88,25 @@ describe("Outline", () => {
 
     expect(screen.getByText("Nothing to show.").tagName).toBe("P");
     expect(container.querySelectorAll("section.card")).toHaveLength(1);
+  });
+
+  it("shows a command in a line as code, at any depth", () => {
+    const { container } = render(
+      <Outline
+        items={[
+          item("Run `sports-tools bets close` first.", item("Then `sports-tools bets list`.")),
+          item("Or `sports-tools bets add`."),
+        ]}
+      />,
+    );
+
+    const codes = container.querySelectorAll("h3 > code, li > code, p > code");
+    expect([...codes].map((code) => code.textContent)).toEqual([
+      "sports-tools bets close",
+      "sports-tools bets list",
+      "sports-tools bets add",
+    ]);
+    expect(container.textContent).not.toContain("`");
   });
 
   it("copes with lines that repeat, and with none at all", () => {

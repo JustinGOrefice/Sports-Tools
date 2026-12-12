@@ -1,5 +1,5 @@
 import { paths } from "./api";
-import { Loaded } from "./components";
+import { Loaded, Prose } from "./components";
 import { useInstall } from "./install";
 import type { Settings } from "./types";
 import { useReport } from "./useReport";
@@ -22,7 +22,7 @@ function Details({ settings }: { settings: Settings }) {
       <h2>Data</h2>
       {settings.credits.map((credit) => (
         <p key={credit} className="soft">
-          {credit}
+          <Prose text={credit} />
         </p>
       ))}
       <p className="soft">

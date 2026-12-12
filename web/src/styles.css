@@ -112,6 +112,15 @@ ul {
   padding-left: 1.25rem;
 }
 
+/* A command the engine names between backticks. The tint shows on a card and off one. */
+code {
+  background: rgb(127 127 127 / 15%);
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.05em 0.3em;
+}
+
 button {
   background: var(--card);
   border: 1px solid var(--line);

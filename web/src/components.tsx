@@ -5,6 +5,26 @@ import { go } from "./router";
 import type { Item, Player, Prices, Table } from "./types";
 import type { Report } from "./useReport";
 
+// Text between two backticks, which the engine's sentences use to name a command. The text
+// between them is captured, so splitting a sentence on this puts it at every odd place.
+const CODE = /`([^`]+)`/;
+
+/**
+ * A sentence of the service's. A command it names between backticks, as in "run
+ * `sports-tools backtest`", is shown as code, as Markdown would show it, and without the
+ * backticks. The words stay the engine's own: only how they look changes. A backtick with
+ * no partner is shown as it came.
+ */
+export function Prose({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(CODE).map((part, index) =>
+        index % 2 === 1 ? <code key={index}>{part}</code> : part,
+      )}
+    </>
+  );
+}
+
 export function Tag({ kind, children }: { kind?: "new" | "flip" | "alert"; children: ReactNode }) {
   return <span className={kind ? `tag ${kind}` : "tag"}>{children}</span>;
 }
@@ -65,7 +85,9 @@ export function Card({
       {reasons.length > 0 && (
         <ul className="reasons">
           {reasons.map((reason) => (
-            <li key={reason}>{reason}</li>
+            <li key={reason}>
+              <Prose text={reason} />
+            </li>
           ))}
         </ul>
       )}
@@ -77,7 +99,9 @@ export function Notes({ notes }: { notes: string[] }) {
   return (
     <footer className="soft">
       {notes.map((note) => (
-        <p key={note}>{note}</p>
+        <p key={note}>
+          <Prose text={note} />
+        </p>
       ))}
     </footer>
   );
@@ -118,7 +142,7 @@ export function Loaded<T>({
     return (
       <>
         <p className="error" role="alert">
-          {report.message}
+          <Prose text={report.message} />
         </p>
         {back && (
           <p>
@@ -137,7 +161,7 @@ export function Lines({ lines, soft = false }: { lines: string[]; soft?: boolean
     <>
       {lines.map((line, index) => (
         <p key={index} className={soft ? "soft" : undefined}>
-          {line}
+          <Prose text={line} />
         </p>
       ))}
     </>
@@ -149,7 +173,7 @@ function Nested({ items }: { items: Item[] }) {
     <ul>
       {items.map((item, index) => (
         <li key={index}>
-          {item.text}
+          <Prose text={item.text} />
           {item.items.length > 0 && <Nested items={item.items} />}
         </li>
       ))}
@@ -167,10 +191,14 @@ export function Outline({ items }: { items: Item[] }) {
     <div className="outline">
       {items.map((item, index) =>
         item.items.length === 0 ? (
-          <p key={index}>{item.text}</p>
+          <p key={index}>
+            <Prose text={item.text} />
+          </p>
         ) : (
           <section key={index} className="card">
-            <h3>{item.text}</h3>
+            <h3>
+              <Prose text={item.text} />
+            </h3>
             <Nested items={item.items} />
           </section>
         ),
@@ -211,7 +239,7 @@ export function PricesBar({
       </button>
       {error !== null && (
         <p className="error" role="alert">
-          {error}
+          <Prose text={error} />
         </p>
       )}
     </section>

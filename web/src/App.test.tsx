@@ -648,6 +648,27 @@ describe("the week picker", () => {
     );
   });
 
+  it("shows the command that grades a week that is over as code", async () => {
+    serve({
+      [`/api/leagues/${LEAGUE}/lineup?week=8`]: new Refusal(
+        404,
+        "Week 8 of 2026 is over. Each lineup is read as it is set now, so only week 15 and " +
+          "later can be looked at. `sports-tools review --week 8` grades the lineup you set " +
+          "in week 8.",
+      ),
+    });
+
+    open(links.lineup(LEAGUE, 8));
+
+    const refusal = await screen.findByRole("alert");
+    expect(refusal.querySelector("code")?.textContent).toBe("sports-tools review --week 8");
+    expect(refusal.textContent).toBe(
+      "Week 8 of 2026 is over. Each lineup is read as it is set now, so only week 15 and later " +
+        "can be looked at. sports-tools review --week 8 grades the lineup you set in week 8.",
+    );
+    expect(screen.getByRole("link", { name: "Show this week" })).toBeTruthy();
+  });
+
   it("offers no way back when no week was chosen", async () => {
     serve({});
 
