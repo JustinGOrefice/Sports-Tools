@@ -5,6 +5,7 @@ from a file on a phone. Everything shown comes from the owner's leagues, so the 
 real league data and belongs outside the repository.
 """
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -231,7 +232,26 @@ ul { margin: 0.25rem 0; padding-left: 1.25rem; }
 .tag.new { border-color: var(--new); color: var(--new); }
 .tag.flip, .tag.injury { border-color: var(--flip); color: var(--flip); }
 footer { border-top: 2px solid var(--line); margin-top: 2rem; padding-top: 1rem; }
+code { background: rgb(127 127 127 / 15%); border-radius: 4px; font-size: 0.9em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 0.05em 0.3em; }
 """.strip()
+
+# Text between two backticks, which a sentence uses to name a command, as in "run
+# `sports-tools backtest`". The text between them is captured.
+CODE = re.compile(r"`([^`]+)`")
+
+
+def html_prose(text: str) -> str:
+    """A sentence for the page, escaped, with a command between backticks shown as code.
+
+    The web app shows these sentences the same way. A backtick with no partner is shown as
+    it came.
+    """
+    # Splitting on a pattern that captures puts the commands at the odd places.
+    return "".join(
+        f"<code>{escape(part)}</code>" if place % 2 else escape(part)
+        for place, part in enumerate(CODE.split(text))
+    )
 
 
 def html_tag(text: str, kind: str = "") -> str:
@@ -258,7 +278,7 @@ def html_figures(player: PlayerOutlook, verdict: str) -> str:
 
 
 def html_reasons(reasons: Sequence[str]) -> str:
-    items = "".join(f"<li>{escape(reason)}</li>" for reason in reasons)
+    items = "".join(f"<li>{html_prose(reason)}</li>" for reason in reasons)
     return f'<ul class="reasons">{items}</ul>' if items else ""
 
 
@@ -294,9 +314,9 @@ def _html_bench(call: BenchCall) -> str:
 
 def _html_change(change: Change) -> str:
     room = "".join(
-        f'<div class="room">{escape(describe_move(move))}</div>' for move in change.moves
+        f'<div class="room">{html_prose(describe_move(move))}</div>' for move in change.moves
     )
-    return f"<li>{escape(describe_change(change))}{room}</li>"
+    return f"<li>{html_prose(describe_change(change))}{room}</li>"
 
 
 def _html_team(team: TeamAdvice, week: int) -> str:
@@ -308,7 +328,7 @@ def _html_team(team: TeamAdvice, week: int) -> str:
     extra = [team.extra_html] if team.extra_html else []
     if not has_players(advice):
         return "\n".join([*parts, "<p>This team has no players.</p>", *extra, "</section>"])
-    parts.append(f"<p><strong>{escape(summary(advice))}</strong></p>")
+    parts.append(f"<p><strong>{html_prose(summary(advice))}</strong></p>")
     if advice.changes:
         items = "".join(_html_change(change) for change in advice.changes)
         parts.append(f"<h3>Changes from your current lineup</h3><ul>{items}</ul>")
@@ -325,17 +345,20 @@ def render_html(report: Report) -> str:
     title = f"{report.title}: week {report.week} of {report.season}"
     teams = "\n".join(_html_team(team, report.week) for team in report.teams)
     every_note = (*report.notes, *report.extra_notes, ATTRIBUTION)
-    notes = "".join(f"<p>{escape(note)}</p>" for note in every_note)
+    notes = "".join(f"<p>{html_prose(note)}</p>" for note in every_note)
     generated = report.generated.strftime("%Y-%m-%d %H:%M %Z").strip()
+    about = html_prose(
+        f"Generated {generated}. Points are expected fantasy points under each league's "
+        "scoring, ± one standard deviation. The confidence figures are estimates, which "
+        "`sports-tools backtest` checks against past seasons on made-up leagues, not on your "
+        "own rosters."
+    )
     return (
         "<!doctype html>\n"
         '<html lang="en">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         f"<title>{escape(title)}</title>\n<style>\n{CSS}\n</style>\n</head>\n<body>\n"
-        f'<header><h1>{escape(title)}</h1><p class="soft">Generated {escape(generated)}. '
-        "Points are expected fantasy points under each league's scoring, ± one standard "
-        "deviation. The confidence figures are estimates, which `sports-tools backtest` checks "
-        "against past seasons on made-up leagues, not on your own rosters.</p></header>\n"
+        f'<header><h1>{escape(title)}</h1><p class="soft">{about}</p></header>\n'
         f"<main>\n{teams}\n</main>\n"
         f'<footer class="soft">{notes}</footer>\n</body>\n</html>\n'
     )

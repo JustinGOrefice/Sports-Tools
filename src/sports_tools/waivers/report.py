@@ -13,6 +13,7 @@ from sports_tools.lineup.report import (
     html_card,
     html_figures,
     html_player,
+    html_prose,
     html_tag,
     percent,
     team_title,
@@ -163,7 +164,7 @@ def html_section(league: League, advice: WaiverAdvice) -> str:
     """A team's waiver targets, to go under its lineup on the HTML page."""
     parts = [f"<h3>{_heading(advice)}</h3>"]
     if not advice.targets:
-        parts.append(f"<p>{escape(advice.note or NO_MOVE)}</p>")
+        parts.append(f"<p>{html_prose(advice.note or NO_MOVE)}</p>")
     else:
         parts.append(
             '<p class="soft">The points each move adds to your best lineup, and the '
@@ -174,7 +175,7 @@ def html_section(league: League, advice: WaiverAdvice) -> str:
             for rank, target in enumerate(advice.targets, start=1)
         ]
         if _is_keeper(league):
-            parts.append(f'<p class="soft">{KEEPER_NOTE}</p>')
+            parts.append(f'<p class="soft">{html_prose(KEEPER_NOTE)}</p>')
     if advice.watched:
         parts.append("<h3>Most added on Sleeper and free in this league</h3>")
         parts += [_html_watched(watched) for watched in advice.watched]

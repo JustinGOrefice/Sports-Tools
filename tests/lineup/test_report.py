@@ -12,6 +12,7 @@ from sports_tools.lineup.report import (
     TeamAdvice,
     describe_change,
     describe_move,
+    html_prose,
     notes_for,
     percent,
     render_html,
@@ -266,9 +267,12 @@ def test_the_html_report_is_one_well_formed_page_that_loads_nothing() -> None:
     assert "Start/sit report: week 15 of 2026" in text
     assert "Generated 2026-12-18 18:00 UTC." in text
     assert (
-        "The confidence figures are estimates, which `sports-tools backtest` checks against "
+        "The confidence figures are estimates, which sports-tools backtest checks against "
         "past seasons on made-up leagues, not on your own rosters."
     ) in text
+    # The command the header and the notes name is shown as code, without its backticks.
+    assert "`" not in text
+    assert page.count("<code>sports-tools backtest</code>") == 2
     assert "Projected points: 37.4 now, 43.4 with these changes (+6.0)." in text
     assert "Start Backup (RB, KC) at RB in place of Resting (RB, SEA) (+6.0)" in text
     assert "Player statistics and schedules: nflverse (CC BY 4.0)." in text
@@ -306,6 +310,25 @@ def test_the_html_report_marks_changes_coin_flips_and_injuries() -> None:
     assert "<li>48% to outscore Close, a coin flip.</li>" in cards["Rival"]
     assert '<span class="soft">RB · SEA · bye</span>' in cards["Resting"]
     assert '<span class="figures"></span>' in cards["Resting"]
+
+
+def test_a_command_between_backticks_is_shown_as_code_and_the_rest_escaped() -> None:
+    assert html_prose("Run `sports-tools backtest` & `review <week>`.") == (
+        "Run <code>sports-tools backtest</code> &amp; <code>review &lt;week&gt;</code>."
+    )
+    assert html_prose("`smart-bets` and `promos`") == (
+        "<code>smart-bets</code> and <code>promos</code>"
+    )
+
+
+def test_a_backtick_with_no_partner_is_shown_as_it_came() -> None:
+    assert html_prose("No backticks & no code.") == "No backticks &amp; no code."
+    assert html_prose("One ` on its own.") == "One ` on its own."
+    assert html_prose("An empty `` pair.") == "An empty `` pair."
+    assert html_prose("Run `bets close`, then ` again.") == (
+        "Run <code>bets close</code>, then ` again."
+    )
+    assert html_prose("") == ""
 
 
 def test_names_are_escaped_in_the_html_report() -> None:

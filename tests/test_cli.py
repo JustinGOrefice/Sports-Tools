@@ -714,6 +714,9 @@ def test_start_sit_writes_the_html_report(
     # The page says what the backtest checks for both halves: the calls and the targets.
     assert "on made-up leagues and not your own rosters" in page
     assert "but not the waiver percentages or the bids.</p>" in page
+    # It names the backtest as code, in its header and in both notes, without backticks.
+    assert page.count("<code>sports-tools backtest</code>") == 3
+    assert "`" not in page
 
 
 def test_start_sit_does_not_write_a_report_unless_asked(
