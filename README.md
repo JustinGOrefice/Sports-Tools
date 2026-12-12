@@ -298,6 +298,25 @@ Synthetic League (2026), week 15: Synthetic Squad against Rival Squad
   only on a player's position and projection size, so two players seldom differ enough in
   risk to make up for fewer points, and most weeks the report says the recommended lineup
   is also the best chance.
+- **A playoff round over two weeks.** When the league's playoff rounds, or its final, last
+  two weeks and Sleeper pairs the same two teams in both, the chance to win is for the
+  round: the team that scores more over both weeks wins it. The other week's gap is added
+  to this week's, and so is its spread, with the two weeks independent, as `playoffs` adds
+  them. The riskier or steadier choice is weighed over the round too, so a team behind
+  after the first week is shown the players who can swing high. In the second week, with
+  made-up players:
+
+  ```
+    Chance to win the round of weeks 15 and 16: 41% with your lineup as set, >99% with the start/sit changes.
+    Final score in week 15: 100.00 against 98.00, so you start week 16 2.00 points ahead.
+    Projected score in week 16: 55.3 ± 1.0 as set and 66.2 ± 1.4 with the changes, against 57.6 ± 1.2.
+  ```
+
+  The other week counts at Sleeper's points once its games are over, as set with the points
+  so far while they are on, and, before anyone has set a lineup for it, with the lineup
+  `start-sit` would set for each team, with today's injury statuses. When Sleeper pairs
+  other teams in the round's other week, the chance is for this week alone, and the report
+  says so.
 - A best-ball league is skipped, and so is a team with no opponent this week: a bye or an
   exit in the league's playoffs, or a league without head-to-head games. So is everything
   once the week's last game has kicked off. A league that also plays each team against the
@@ -1202,9 +1221,10 @@ code the command line runs, so the two cannot disagree:
   the page says so.
 - **League page.** Four tabs. Lineup has the recommended lineup with a confidence for
   each call and the reasons behind it, and the bench with the chance each player outscores
-  a starter. Matchup has what `matchups` prints: the chance to win the week's matchup as
-  set and with the changes, the riskier or steadier choice, and both teams' starters with
-  their points and spreads. Waivers has the waiver targets with a drop and a bid for each.
+  a starter. Matchup has what `matchups` prints: the chance to win the week's matchup, or
+  in a playoff round over two weeks the round, as set and with the changes, the riskier or
+  steadier choice, and both teams' starters with their points and spreads. Waivers has the
+  waiver targets with a drop and a bid for each.
   Playoffs has what `playoffs` prints: the chance to make the playoffs while the regular
   season has games left, with each team's record, points and chances, then the chance to
   win the title and the next match on the way, and each team that can still win it with

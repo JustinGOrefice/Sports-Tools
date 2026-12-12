@@ -206,8 +206,10 @@ class SideOut(Schema):
 
 class MatchupOut(Schema):
     opponent: str
-    # The chance to win and the projected scores, as set and with the changes, in words.
+    # The chance to win and the projected scores, as set and with the changes, in words. In a
+    # playoff round over two weeks the chance is for the round, with the other week's score.
     headline: list[str]
+    # For the round, in a playoff round over two weeks, as is the recommended lineup's.
     chance: float
     chance_text: str
     # None, and empty, when the start/sit engine would start the same players.
@@ -554,7 +556,9 @@ def side_out(side: Side, title: str) -> SideOut:
     )
 
 
-def matchup_out(outlook: MatchupOutlook, *, median: bool) -> MatchupOut:
+def matchup_out(
+    outlook: MatchupOutlook, *, median: bool, unpaired: int | None = None
+) -> MatchupOut:
     later = outlook.recommended_chance
     theirs = outlook.opponent
     return MatchupOut(
@@ -568,7 +572,7 @@ def matchup_out(outlook: MatchupOutlook, *, median: bool) -> MatchupOut:
         risk=matchup_report.risk(outlook),
         mine=side_out(outlook.mine, matchup_report.MINE_TITLE),
         theirs=side_out(theirs, matchup_report.their_title(theirs.team_name)),
-        cautions=matchup_report.cautions(outlook, median=median),
+        cautions=matchup_report.cautions(outlook, median=median, unpaired=unpaired),
     )
 
 
@@ -582,7 +586,11 @@ def matchup_page(report: MatchupReport, weeks: Weeks) -> MatchupPage:
         weeks=list(weeks.choices),
         current_week=weeks.current,
         generated=report.generated,
-        matchup=matchup_out(team.outlook, median=team.median) if team.outlook else None,
+        matchup=(
+            matchup_out(team.outlook, median=team.median, unpaired=team.unpaired)
+            if team.outlook
+            else None
+        ),
         skipped=team.skipped,
         notes=matchup_report.notes(report),
     )

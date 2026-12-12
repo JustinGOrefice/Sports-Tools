@@ -25,6 +25,13 @@ can be worth a little less on average; a team expected to win wants the opposite
 each bench player, starting him in place of the starter the start/sit engine would take
 out is checked, and the swaps that raise the chance to win by `MIN_GAIN` or more are
 listed.
+
+A playoff round may last two weeks, and then the match goes to the team that scores more
+over both. The chance to win is then for the round: the other week's gap is added to this
+week's, and so is its variance, as the chance to win the title adds them (`playoffs.py`).
+The two weeks are independent of each other. The other week counts at Sleeper's points once
+its games are over, as set with the points so far while they are on, and, before anyone has
+set a lineup for it, with the lineup the start/sit engine would set for each team.
 """
 
 import math
@@ -106,6 +113,34 @@ class Side:
         return tuple(entry for entry in self.entries if entry.basis is Basis.LIVE)
 
 
+class Counted(StrEnum):
+    """How the other week of a playoff round over two weeks counts."""
+
+    # Every game of it is over: Sleeper's points.
+    PLAYED = "played"
+    # Its games are on or still to come, and the lineups are set: as set, with the points so far.
+    SET = "set"
+    # It is still to come: the lineup the start/sit engine would set, for each team.
+    ADVISED = "advised"
+
+
+@dataclass(frozen=True)
+class OtherWeek:
+    """The other week of a playoff round played over two weeks, as the round counts it."""
+
+    # The round's weeks, in order, and which of them this is.
+    weeks: tuple[int, ...]
+    week: int
+    counted: Counted
+    mine: Side
+    opponent: Side
+
+    @property
+    def this_week(self) -> int:
+        """The week the lineup is set for: the round's other week."""
+        return next(week for week in self.weeks if week != self.week)
+
+
 @dataclass(frozen=True)
 class Swap:
     """A bench player who raises the chance to win, though he is expected to score less."""
@@ -134,6 +169,8 @@ class MatchupOutlook:
     recommended_chance: float | None = None
     # Swaps from the recommended lineup that raise the chance to win, the best first.
     swaps: tuple[Swap, ...] = ()
+    # The round's other week, when it lasts two weeks. Every chance above is for the round.
+    other: OtherWeek | None = None
 
     @property
     def best(self) -> Side:
@@ -231,15 +268,27 @@ def gap(mine: Side, opponent: Side, link: float = SAME_GAME_LINK) -> tuple[float
     return mine.points - opponent.points, max(variance, 0.0)
 
 
-def win_chance(mine: Side, opponent: Side, link: float = SAME_GAME_LINK) -> float:
-    """The probability that the first team outscores the second."""
+def win_chance(
+    mine: Side, opponent: Side, link: float = SAME_GAME_LINK, other: OtherWeek | None = None
+) -> float:
+    """The probability that the first team outscores the second, over the round with `other`."""
     expected, variance = gap(mine, opponent, link)
+    if other is not None:
+        # The weeks are independent, so their gaps and their variances add.
+        more, spread = gap(other.mine, other.opponent, link)
+        expected += more
+        variance += spread
     # The gap between the scores is normal: its spread is the square root of its variance.
     return chance_to_outscore(expected, math.sqrt(variance), 0.0, 0.0)
 
 
-def _swaps(
-    advice: Advice, best: Side, opponent: Side, chance: float, now: datetime
+def _swaps(  # noqa: PLR0913, PLR0917 - the matchup as `assess` has it, passed on whole
+    advice: Advice,
+    best: Side,
+    opponent: Side,
+    chance: float,
+    now: datetime,
+    other: OtherWeek | None,
 ) -> tuple[Swap, ...]:
     """The bench players who raise the chance to win over the recommended lineup."""
     swaps = []
@@ -257,33 +306,35 @@ def _swaps(
         if new.basis is not Basis.PROJECTED or old.basis is not Basis.PROJECTED:
             continue
         entries = (*best.entries[:place], new, *best.entries[place + 1 :])
-        swapped = win_chance(replace(best, entries=entries), opponent)
+        swapped = win_chance(replace(best, entries=entries), opponent, other=other)
         if swapped - chance >= MIN_GAIN - 1e-12:
             swaps.append(Swap(call.player, sit, call.slot, old.points - new.points, swapped))
     swaps.sort(key=lambda swap: -swap.chance)
     return tuple(swaps)
 
 
-def assess(
+def assess(  # noqa: PLR0913, PLR0917 - the matchup's parts, as the caller has read them
     mine: Side,
     advice: Advice,
     opponent: Side,
     now: datetime,
     scored: Mapping[str, float],
+    other: OtherWeek | None = None,
 ) -> MatchupOutlook:
     """The chance to win with the lineup as set and as recommended, and the swaps that help.
 
     `mine` is the lineup as set, `advice` the start/sit engine's calls for it and `scored`
-    Sleeper's points so far by player id, for both teams.
+    Sleeper's points so far by player id, for both teams. With `other`, the round's other
+    week, every chance is for the round.
     """
-    chance = win_chance(mine, opponent)
+    chance = win_chance(mine, opponent, other=other)
     recommended = recommended_chance = None
     if advice.changes:
         starters = [(call.slot, call.player) for call in advice.calls]
         recommended = side(mine.team_name, starters, now, scored)
-        recommended_chance = win_chance(recommended, opponent)
+        recommended_chance = win_chance(recommended, opponent, other=other)
     outlook = MatchupOutlook(
-        mine, opponent, chance, advice.changes, recommended, recommended_chance
+        mine, opponent, chance, advice.changes, recommended, recommended_chance, other=other
     )
-    swaps = _swaps(advice, outlook.best, opponent, outlook.best_chance, now)
+    swaps = _swaps(advice, outlook.best, opponent, outlook.best_chance, now, other)
     return replace(outlook, swaps=swaps)

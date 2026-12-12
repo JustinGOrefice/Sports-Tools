@@ -9,8 +9,10 @@ from sports_tools.lineup.matchup import (
     GAME_LENGTH,
     MIN_GAIN,
     Basis,
+    Counted,
     Entry,
     MatchupOutlook,
+    OtherWeek,
     Side,
     assess,
     count,
@@ -285,3 +287,58 @@ def test_only_two_players_still_to_play_are_weighed_against_each_other() -> None
     outlook = assess(mine, advice, team(projected(30.0, 3.0), name="Rival"), BEFORE, {})
 
     assert outlook.swaps == ()
+
+
+def played(mine: float, theirs: float, week: int = 15) -> OtherWeek:
+    """The first week of a round over weeks 15 and 16, over at these scores."""
+    return OtherWeek(
+        (15, 16),
+        week,
+        Counted.PLAYED,
+        team(Entry("", None, Basis.SCORED, mine, so_far=mine)),
+        team(Entry("", None, Basis.SCORED, theirs, so_far=theirs), name="Rival"),
+    )
+
+
+def test_a_round_over_two_weeks_adds_the_other_week_s_gap_and_its_variance() -> None:
+    # 5 behind this week and 9 ahead the next, with spreads of 3 and 4 in each team: 4
+    # ahead over the round, with the gap's spread at the square root of 50.
+    mine = team(projected(100.0, 3.0))
+    theirs = team(projected(105.0, 4.0), name="Rival")
+    later = OtherWeek(
+        (15, 16),
+        16,
+        Counted.ADVISED,
+        team(projected(110.0, 3.0)),
+        team(projected(101.0, 4.0), name="Rival"),
+    )
+
+    assert later.this_week == 15
+    chance = win_chance(mine, theirs, other=later)
+    assert chance == pytest.approx(0.5 * (1 + math.erf(4 / math.sqrt(50) / math.sqrt(2))))
+    assert win_chance(mine, theirs, other=played(120.0, 100.0)) == pytest.approx(
+        win_chance(team(projected(120.0, 3.0)), theirs)
+    )
+
+
+def test_a_team_behind_after_the_first_week_of_a_round_is_shown_a_riskier_player() -> None:
+    # Level this week, so the week alone gains nothing from a riskier player. Twenty behind
+    # after the first week, only a score that swings high can win the round.
+    steady = player("Steady", "RB", 12.0, spread=3.0)
+    risky = player("Risky", "RB", 11.0, spread=12.0)
+    starters: Starters = [("RB", steady)]
+    advice = advise(team_lineup(starters, [risky]), everything(starters, [risky]), BEFORE)
+    mine = side("Synthetic Squad", starters, BEFORE, {})
+    rival = team(projected(12.0, 3.0), name="Rival")
+    behind = played(80.0, 100.0)
+
+    week_alone = assess(mine, advice, rival, BEFORE, {})
+    round_ = assess(mine, advice, rival, BEFORE, {}, behind)
+
+    assert week_alone.swaps == ()
+    assert round_.other is behind
+    assert round_.chance == pytest.approx(win_chance(mine, rival, other=behind))
+    (swap,) = round_.swaps
+    assert swap.start == risky
+    swapped = side("Synthetic Squad", [("RB", risky)], BEFORE, {})
+    assert swap.chance == pytest.approx(win_chance(swapped, rival, other=behind))

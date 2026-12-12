@@ -435,7 +435,8 @@ with their points, spreads and labels. It takes the week picker's week, and a le
 skipped by the command shows the command's reason. It was drawn in a headless browser at a
 phone's width against the owner's leagues: a league with a matchup and a league in which
 the owner has no players, which showed that reason once. No result of that run is recorded
-here.
+here. In a playoff round over two weeks it shows the chance to win the round, with the
+other week's score, from 2026-12-12 (#76).
 
 An Exposure page followed on 2026-12-11, beside the leagues in the main links. It shows
 what `sports-tools exposure` prints, from `/api/exposure`, with the report module's own
@@ -1362,9 +1363,8 @@ rough order of value for the effort:
      says that game is left out.
 
    Left out so far: the game against the league's median, which needs every team's
-   lineup projected; best-ball leagues; a playoff round played over two weeks, which
-   `matchups` reads one week at a time; and any check of the figure against past seasons,
-   because the backtest replays made-up leagues without opponents.
+   lineup projected; best-ball leagues; and any check of the figure against past seasons,
+   because the backtest replays made-up leagues without opponents (#76).
 
    It was run against the owner's leagues on 2026-12-11, in a week whose Thursday game
    had been played. The sums held, players in that game counted at their points, and a
@@ -1376,6 +1376,34 @@ rough order of value for the effort:
 
    The web app gained a Matchup tab on its league page the same day, which Phase 4
    records. It shows what the command prints, in the command's words.
+
+   A playoff round over two weeks followed on 2026-12-12 (#76), because the owner's
+   leagues play them:
+
+   - When the league's `playoff_round_type` makes this week's round last two weeks, as the
+     chance to win the title reads it, and Sleeper's matchups pair the same two teams in
+     the round's other week, the chance to win is for the round. The other week's gap and
+     its variance are added to this week's, the weeks independent, as the title chance adds
+     them. A test holds the two to the same figure in each week of a final.
+   - The other week counts at Sleeper's points once every game of it has been on for as
+     long as a game lasts, as set with the points so far while they are on, and, before
+     anyone has set a lineup for it, with the lineup the start/sit engine would set for
+     each team, with today's injury statuses. The headline gives that week's score in the
+     order the weeks are played, and after the first week says how far ahead or behind the
+     second one starts.
+   - The chance with the start/sit changes and the riskier or steadier choice are weighed
+     over the round too, so a team far behind after the first week is shown the bench
+     players who can swing high.
+   - When Sleeper pairs other teams in the round's other week, the chance is for this week
+     alone and the report says so. `exposure`, which needs this week alone, reads nothing
+     for the other week.
+   - The code the title chance shares counted any week before the one looked at at
+     Sleeper's points. With `matchups --week` ahead of the current week, that week may
+     still be on, so a week now counts at Sleeper's points only once its games are over,
+     and as set until then. The title chance always looks from the current week, whose
+     earlier weeks are over, so its figures do not change.
+
+   The Matchup tab shows it with no change of its own, since it shows the command's lines.
 
    The chance to win the title followed the same day, in
    `src/sports_tools/lineup/playoffs.py`, with `sports-tools playoffs` to show it:
