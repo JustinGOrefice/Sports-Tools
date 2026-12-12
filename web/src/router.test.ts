@@ -21,6 +21,12 @@ describe("parse", () => {
     });
   });
 
+  it("reads the alerts page, with the week it asks for", () => {
+    expect(parse("#/alerts")).toEqual({ page: "alerts" });
+    expect(parse("#/alerts?week=16")).toEqual({ page: "alerts", week: 16 });
+    expect(parse("#/alerts?week=0")).toEqual({ page: "alerts" });
+  });
+
   it("reads the exposure page, with the week it asks for", () => {
     expect(parse("#/exposure")).toEqual({ page: "exposure" });
     expect(parse("#/exposure?week=16")).toEqual({ page: "exposure", week: 16 });
@@ -77,6 +83,7 @@ describe("parse", () => {
     "#/leagues/8001/trades",
     "#/leagues/8001/matchup/more",
     "#/exposure/more",
+    "#/alerts/more",
     "#/settings/more",
     "#/trades",
     "#/promos/more",
@@ -123,6 +130,8 @@ describe("parse", () => {
     expect(parse(links.dashboard(14))).toEqual({ page: "dashboard", week: 14 });
     expect(parse(links.exposure())).toEqual({ page: "exposure" });
     expect(parse(links.exposure(16))).toEqual({ page: "exposure", week: 16 });
+    expect(parse(links.alerts())).toEqual({ page: "alerts" });
+    expect(parse(links.alerts(16))).toEqual({ page: "alerts", week: 16 });
     expect(parse(links.settings)).toEqual({ page: "settings" });
     expect(parse(links.promos)).toEqual({ page: "promos" });
     expect(parse(links.smartBets)).toEqual({ page: "smart-bets" });
@@ -144,5 +153,7 @@ describe("links", () => {
     expect(links.matchup("123", 14)).toBe("#/leagues/123/matchup?week=14");
     expect(links.exposure()).toBe("#/exposure");
     expect(links.exposure(14)).toBe("#/exposure?week=14");
+    expect(links.alerts()).toBe("#/alerts");
+    expect(links.alerts(14)).toBe("#/alerts?week=14");
   });
 });

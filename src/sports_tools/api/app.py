@@ -228,7 +228,16 @@ def _add_routes(app: FastAPI, engine: Engine, betting: bool) -> None:
     def overview(week: Week = None, refresh: Refresh = False) -> schemas.OverviewOut:
         """Every league the user is in, with a line on its lineup for the week."""
         found = engine.overview(week, refresh=refresh)
-        return schemas.overview_out(found.user.name, found.report, found.weeks)
+        return schemas.overview_out(found.user.name, found.report, found.weeks, found.alerts)
+
+    @app.get("/api/alerts")
+    def alerts(week: Week = None, refresh: Refresh = False) -> schemas.AlertsPage:
+        """What needs fixing in every league's lineup as it is set.
+
+        That is an empty slot, a starter who will not score, or one who may sit.
+        """
+        found = engine.alerts(week, refresh=refresh)
+        return schemas.alerts_page(found.report, found.weeks)
 
     @app.get("/api/leagues/{league_id}/lineup")
     def lineup(league_id: str, week: Week = None, refresh: Refresh = False) -> schemas.LineupPage:

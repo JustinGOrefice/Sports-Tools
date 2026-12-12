@@ -216,15 +216,27 @@ def team_alerts(entry: LeagueLineup, matchup: Matchup | None, context: GameWeek)
     return TeamAlerts(entry, find_alerts(lineup, context))
 
 
+def remedy(alert: Alert) -> str:
+    """Who on the bench could take the slot, or why nobody there can."""
+    if not alert.options:
+        return NOBODY_CAN_PLAY if alert.fitting else NOBODY_FITS
+    lead = "If he sits, you could start" if not alert.certain else "You could start"
+    return f"{lead}: {', '.join(describe(player) for player in alert.options)}."
+
+
+def remark(team: TeamAlerts) -> str | None:
+    """What to say in place of a team's alerts. None when it has alerts.
+
+    That is why the lineup was not checked, or that nothing in it needs fixing.
+    """
+    if team.skipped is not None:
+        return team.skipped
+    return None if team.alerts else NOTHING_TO_FIX
+
+
 def _text_alert(alert: Alert) -> list[str]:
     indent = " " * (2 + SLOT_WIDTH)
-    lines = [f"  {alert.slot:<{SLOT_WIDTH}}{alert.message}"]
-    if not alert.options:
-        lines.append(f"{indent}{NOBODY_CAN_PLAY if alert.fitting else NOBODY_FITS}")
-        return lines
-    lead = "If he sits, you could start" if not alert.certain else "You could start"
-    lines.append(f"{indent}{lead}: {', '.join(describe(player) for player in alert.options)}.")
-    return lines
+    return [f"  {alert.slot:<{SLOT_WIDTH}}{alert.message}", f"{indent}{remedy(alert)}"]
 
 
 def _text_team(team: TeamAlerts) -> str:
@@ -232,10 +244,9 @@ def _text_team(team: TeamAlerts) -> str:
     title = f"{league.name} ({league.season})"
     if lineup is not None:
         title += f": {lineup.team_name}"
-    if team.skipped is not None:
-        return f"{title}\n  {team.skipped}"
-    if not team.alerts:
-        return f"{title}\n  {NOTHING_TO_FIX}"
+    instead = remark(team)
+    if instead is not None:
+        return f"{title}\n  {instead}"
     lines = [title]
     for alert in team.alerts:
         lines += _text_alert(alert)
@@ -258,11 +269,14 @@ def notes(report: AlertReport) -> list[str]:
     return lines
 
 
-def render_text(report: AlertReport) -> str:
+def heading(report: AlertReport) -> str:
     alerts = report.count
-    heading = (
+    return (
         f"Lineup alerts for week {report.context.week} of {report.context.season}: "
         f"{alerts or 'none'}{'' if not alerts else ' to look at'}"
     )
-    sections = [heading, *(_text_team(team) for team in report.teams)]
+
+
+def render_text(report: AlertReport) -> str:
+    sections = [heading(report), *(_text_team(team) for team in report.teams)]
     return "\n\n".join(sections) + "\n\n" + "\n".join(notes(report))

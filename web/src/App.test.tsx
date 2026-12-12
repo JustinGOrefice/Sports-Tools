@@ -26,6 +26,7 @@ describe("the dashboard", () => {
     expect(league.getAttribute("href")).toBe(`#/leagues/${LEAGUE}`);
     expect(league.textContent).toContain("Synthetic Squad · 8-5-1");
     expect(league.textContent).toContain("Projected points: 61.0 now, 66.6 with these changes (+5.6).");
+    expect(league.textContent).toContain("1 alert");
     expect(league.textContent).toContain("1 change to make");
     expect(league.textContent).toContain("2 coin flips");
     expect(screen.getByText("Test Manager · week 15 of 2026")).toBeTruthy();
@@ -42,7 +43,13 @@ describe("the dashboard", () => {
       "/api/overview": {
         ...overview,
         teams: [
-          { ...team, summary: "Projected points: 66.6. No changes to make.", changes: 0, coin_flips: 0 },
+          {
+            ...team,
+            summary: "Projected points: 66.6. No changes to make.",
+            changes: 0,
+            coin_flips: 0,
+            alerts: 0,
+          },
           {
             ...team,
             league: { ...team.league, league_id: "8003", name: "Empty League", record: null },
@@ -57,6 +64,7 @@ describe("the dashboard", () => {
     const league = await screen.findByRole("link", { name: /Synthetic League/ });
     expect(league.textContent).toContain("Lineup set");
     expect(league.textContent).not.toContain("coin flip");
+    expect(league.textContent).not.toContain("alert");
     const empty = screen.getByRole("link", { name: /Empty League/ });
     expect(empty.textContent).toContain("This team has no players.");
     expect(empty.textContent).toContain("Synthetic Squad");
@@ -530,6 +538,7 @@ describe("the main links", () => {
       .map((link) => [link.textContent, link.getAttribute("href")]);
     expect(found).toEqual([
       ["Leagues", "#/"],
+      ["Alerts", "#/alerts"],
       ["Exposure", "#/exposure"],
       ["Promotions", "#/promos"],
       ["Smart bets", "#/smart-bets"],

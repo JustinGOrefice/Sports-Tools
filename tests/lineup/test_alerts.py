@@ -9,11 +9,13 @@ from sports_tools.lineup.alerts import (
     NO_GAME,
     NO_PLAYERS,
     NO_TEAM,
+    NOTHING_TO_FIX,
     AlertReport,
     GameWeek,
     Problem,
     TeamAlerts,
     find_alerts,
+    remark,
     render_text,
     team_alerts,
 )
@@ -199,6 +201,14 @@ def test_a_regular_season_week_is_checked_with_or_without_a_game(start: int | No
 
     assert team.skipped is None
     assert [alert.problem for alert in team.alerts] == [Problem.EMPTY]
+
+
+def test_the_remark_is_why_a_team_was_skipped_or_that_nothing_needs_fixing() -> None:
+    healthy = team_lineup([("QB", player("Quinn", "QB", 20.0))])
+
+    assert remark(team_alerts(entry(None), None, WEEK)) == NO_TEAM
+    assert remark(team_alerts(entry(healthy), SIDE, WEEK)) == NOTHING_TO_FIX
+    assert remark(team_alerts(entry(EMPTY_SLOT_LINEUP), SIDE, WEEK)) is None
 
 
 def test_a_playoff_week_with_a_game_is_checked() -> None:

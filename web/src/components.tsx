@@ -5,7 +5,7 @@ import { go } from "./router";
 import type { Item, Player, Prices, Table } from "./types";
 import type { Report } from "./useReport";
 
-export function Tag({ kind, children }: { kind?: "new" | "flip"; children: ReactNode }) {
+export function Tag({ kind, children }: { kind?: "new" | "flip" | "alert"; children: ReactNode }) {
   return <span className={kind ? `tag ${kind}` : "tag"}>{children}</span>;
 }
 
@@ -38,19 +38,26 @@ export function Figures({ player, verdict }: { player: Player; verdict?: string 
   );
 }
 
+/**
+ * A card with a label at its left and reasons under it. A card for a change is marked, and
+ * so is one for an alert, by how sure it is: a slot that will not score, or one that may not.
+ */
 export function Card({
   label,
   changed = false,
+  tone,
   reasons,
   children,
 }: {
   label: string;
   changed?: boolean;
+  tone?: "alert" | "warning";
   reasons: string[];
   children: ReactNode;
 }) {
+  const marks = [changed && "changed", tone].filter(Boolean).join(" ");
   return (
-    <li className={changed ? "card changed" : "card"}>
+    <li className={marks ? `card ${marks}` : "card"}>
       <div className="top">
         <span className="slot">{label}</span>
         {children}

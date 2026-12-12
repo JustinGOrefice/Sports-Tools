@@ -49,6 +49,7 @@ from sports_tools.betting import (
 )
 from sports_tools.config import Settings
 from sports_tools.exposure.tally import Exposure
+from sports_tools.lineup.alerts import AlertReport
 from sports_tools.lineup.matchup_report import MatchupReport
 from sports_tools.lineup.report import Report
 from sports_tools.odds import KeptPrices, OddsNotKeptError, OddsSource, TheOddsApiClient
@@ -72,7 +73,14 @@ from sports_tools.sleeper.lineup import LeagueLineup, fetch_leagues, fetch_lineu
 from sports_tools.sleeper.models import User
 from sports_tools.sleeper.ratelimit import RateLimiter
 from sports_tools.waivers.report import WaiverReport
-from sports_tools.weekly import Week, exposure, matchup_chances, start_sit, waiver_targets
+from sports_tools.weekly import (
+    Week,
+    exposure,
+    lineup_alerts,
+    matchup_chances,
+    start_sit,
+    waiver_targets,
+)
 
 # Opens a Sleeper client for one request. The argument is whether to skip the cache.
 ClientFactory = Callable[[bool], AbstractContextManager[SleeperClient]]
@@ -124,6 +132,16 @@ class WeekReport:
 
     user: User
     report: Report
+    weeks: Weeks
+    # The alerts on each lineup as it is set, for the overview. None on a league's page.
+    alerts: AlertReport | None = None
+
+
+@dataclass(frozen=True)
+class AlertsWeek:
+    """What needs fixing in each lineup as it is set."""
+
+    report: AlertReport
     weeks: Weeks
 
 
@@ -223,9 +241,20 @@ class Engine:
         self._projectors: dict[int, tuple[datetime, Projector]] = {}
 
     def overview(self, week: int | None = None, *, refresh: bool = False) -> WeekReport:
-        """The start/sit calls for every league the user is in."""
+        """The start/sit calls for every league the user is in, and the alerts on each."""
         with self._week(week, refresh) as (context, lineups, weeks):
-            return WeekReport(context.user, start_sit(context, lineups), weeks)
+            alerts = lineup_alerts(context.client, context.user, context.game_week(), lineups)
+            return WeekReport(context.user, start_sit(context, lineups), weeks, alerts)
+
+    def alerts(self, week: int | None = None, *, refresh: bool = False) -> AlertsWeek:
+        """What needs fixing in every league's lineup as it is set.
+
+        The alerts need no projections, but the schedule is read with the data behind them,
+        so the first page of a season waits for that as the others do.
+        """
+        with self._week(week, refresh) as (context, lineups, weeks):
+            report = lineup_alerts(context.client, context.user, context.game_week(), lineups)
+            return AlertsWeek(report, weeks)
 
     def lineup(
         self, league_id: str, week: int | None = None, *, refresh: bool = False
