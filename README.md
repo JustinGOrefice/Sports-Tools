@@ -1263,9 +1263,12 @@ come.
 
 The app can be installed, so it opens in a window of its own from the desktop or a home
 screen. The Settings page has the steps for each kind of device, and a button where the
-browser offers one.
+browser offers one. Chrome and Edge make no offer on a device where the app is installed
+already, and the page then says so.
 
-- **On this computer** it installs from `http://localhost:8000` as it is, in Chrome or Edge.
+- **On this computer** it installs from `http://localhost:8000` as it is, in Chrome or Edge:
+  from the install icon in the address bar, or from the menu, under Cast, save, and share
+  in Chrome and under Apps in Edge.
 - **On a phone** a browser installs an app only over https, with a certificate the phone
   trusts, so it takes the steps under [On a phone](#on-a-phone). Over plain http a phone
   only gets a shortcut that opens in the browser.

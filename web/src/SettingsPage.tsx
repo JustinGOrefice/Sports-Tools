@@ -35,7 +35,7 @@ function Details({ settings }: { settings: Settings }) {
 
 /** Putting the app on this device's home screen. It needs nothing from the service. */
 function InstallSection() {
-  const { canInstall, installed, install } = useInstall();
+  const { canInstall, installed, offers, install } = useInstall();
   return (
     <section>
       <h2>Install</h2>
@@ -54,11 +54,24 @@ function InstallSection() {
         </p>
       ) : (
         <>
-          <p>To put the app on a home screen:</p>
+          {offers ? (
+            // The button waits for the browser's offer. Say why there is none.
+            <p>
+              This browser has not offered to install the app on this page. It does not once
+              the app is installed on this device, so look for Sports Tools among your apps. If
+              it is not there:
+            </p>
+          ) : (
+            <p>To put the app on a home screen:</p>
+          )}
           <ul>
             <li>iPhone or iPad: in Safari, tap Share, then Add to Home Screen.</li>
             <li>Android: open the browser&apos;s menu, then tap Install app or Add to Home screen.</li>
-            <li>A computer: Chrome and Edge show an install button in the address bar.</li>
+            <li>
+              A computer: Chrome shows an install icon at the right of the address bar, and an
+              install entry in its menu under Cast, save, and share. Edge has one in its menu
+              under Apps.
+            </li>
           </ul>
           <p className="soft">
             A phone needs the service on https to install the app. Over plain http it only

@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { install, standalone, useInstall } from "./install";
+import { install, offersInstall, standalone, useInstall } from "./install";
 
 /** The browser's offer to install, as Chrome sends it. */
 function offer(): Event & { prompt: ReturnType<typeof vi.fn> } {
@@ -32,6 +32,23 @@ describe("standalone", () => {
 
     Reflect.deleteProperty(navigator, "standalone");
     expect(standalone()).toBe(false);
+  });
+});
+
+describe("offersInstall", () => {
+  it("is false in a browser that has no offer to make", () => {
+    expect(offersInstall()).toBe(false);
+  });
+
+  it("is true in a browser that offers installs, as Chrome does", () => {
+    Object.defineProperty(window, "onbeforeinstallprompt", { value: null, configurable: true });
+
+    expect(offersInstall()).toBe(true);
+    const { result } = renderHook(() => useInstall());
+    expect(result.current.offers).toBe(true);
+
+    Reflect.deleteProperty(window, "onbeforeinstallprompt");
+    expect(offersInstall()).toBe(false);
   });
 });
 

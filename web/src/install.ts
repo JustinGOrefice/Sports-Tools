@@ -13,6 +13,11 @@ interface InstallOffer extends Event {
 export interface Install {
   /** Whether the browser has offered to install the app, so a button can do it. */
   canInstall: boolean;
+  /**
+   * Whether this browser makes that offer at all, as Chrome, Edge and Android's browsers do.
+   * One that does still makes none on a device where the app is installed already.
+   */
+  offers: boolean;
   /** Whether the app is installed, or is running as an installed app now. */
   installed: boolean;
 }
@@ -26,11 +31,16 @@ export function standalone(): boolean {
   return display || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 
+/** Whether this browser offers to install apps through the event this file listens for. */
+export function offersInstall(): boolean {
+  return "onbeforeinstallprompt" in window;
+}
+
 let offer: InstallOffer | null = null;
-let state: Install = { canInstall: false, installed: standalone() };
+let state: Omit<Install, "offers"> = { canInstall: false, installed: standalone() };
 const watchers = new Set<() => void>();
 
-function set(next: Install): void {
+function set(next: Omit<Install, "offers">): void {
   state = next;
   for (const changed of watchers) changed();
 }
@@ -65,5 +75,5 @@ function subscribe(changed: () => void): () => void {
 
 export function useInstall(): Install & { install: () => Promise<void> } {
   const { canInstall, installed } = useSyncExternalStore(subscribe, () => state);
-  return { canInstall, installed, install };
+  return { canInstall, installed, offers: offersInstall(), install };
 }

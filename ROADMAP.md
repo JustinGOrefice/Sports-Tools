@@ -403,7 +403,9 @@ A second part followed on 2026-12-11:
   opened, which Phase 5 describes, because a page is opened far more often than a command
   is run.
 - A week picker on the leagues and league pages.
-- Installing: the settings page says how, and offers a button where the browser does.
+- Installing: the settings page says how, and offers a button where the browser does. A
+  browser that makes such offers but has not made one is told apart, with the reason
+  ([#69](https://github.com/JustinGOrefice/Sports-Tools/issues/69)).
   `serve` takes `--tls-cert` and `--tls-key`, because a phone installs an app only over
   https. The certificate is the owner's to provide.
 - SQLite, for the one thing the app stores: backtest runs, kept in the user data
@@ -497,6 +499,15 @@ one showed today's lineup in that week's games, all over, with changes to make t
 because each lineup is read as it is set now. The week picker now lists this week and the
 later ones. The service and the six weekly commands refuse an earlier week, and an earlier
 season, and point to `review`, which grades the lineups that were set.
+
+The Settings page's own install button did not show that evening, though Chrome offered the
+install from the address bar ([#69](https://github.com/JustinGOrefice/Sports-Tools/issues/69)).
+The cause was not found. Chrome's rule that held a page's offer back until the page had been
+clicked and viewed for 30 seconds, which web.dev still lists, left Chromium in December 2024,
+and a fresh profile of Chrome 159 sends the offer within a second of opening any page of the
+app. Chrome makes no offer on a device where the app is installed already, so the page now
+says so when a browser that makes offers has not, and its steps name the install entry in
+Chrome's and Edge's menus.
 
 The owner installed it on an Android phone over https the same night, with the steps that
 README.md now gives under "On a phone". A certificate authority whose name constraints
