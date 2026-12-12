@@ -499,11 +499,19 @@ later ones. The service and the six weekly commands refuse an earlier week, and 
 season, and point to `review`, which grades the lineups that were set.
 
 The owner installed it on an Android phone over https the same night, with the steps that
-README.md now gives under "On a phone". A certificate authority, made by the openssl steps
-that `scripts/phone-cert.sh` now runs, could vouch for the computer's address alone and had
-its key deleted, and Windows passed the port on to WSL. Chrome showed the page as not secure until it was
-allowed to find nearby devices. The app then installed, opened in a window of its own, and
-showed the Leagues, Alerts and Smart bets pages at the phone's width.
+README.md now gives under "On a phone". A certificate authority whose name constraints
+named only the computer's address had its key deleted once the service's certificate was
+signed, and Windows passed the port on to WSL. Chrome showed the page as not secure until
+it was allowed to find nearby devices. The app then installed, opened in a window of its
+own, and showed the Leagues, Alerts and Smart bets pages at the phone's width.
+
+The review of the steps found that a constraint binds only the kinds of name it lists: one
+on addresses alone leaves every site name open, and Chrome trusted a certificate for
+`localhost` from such an authority. `scripts/phone-cert.sh` therefore also allows, of names,
+only the reserved `invalid`. With that, Chrome refused the `localhost` certificate and
+still trusted the address. The authority on the owner's phone predates that. It can sign
+nothing, because its key was shredded, and the next certificate, due by December 2027,
+comes from the script.
 
 Still to do: a league's own page on a phone, and an iPhone.
 

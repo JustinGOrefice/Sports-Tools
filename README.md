@@ -1294,8 +1294,9 @@ done.
    It writes a certificate authority for the phone to trust, and the service's certificate
    and key, to `~/.config/sports-tools/tls`. An authority on a phone can vouch for any site
    the phone visits. This one's name constraints let it vouch for your computer's address
-   and nothing else. The script also deletes its key once the service's certificate is
-   signed, so nothing more can be signed with it, even by someone who copies the files.
+   and for no other address or site name. The script also deletes its key once the
+   service's certificate is signed, so nothing more can be signed with it, even by someone
+   who copies the files.
    The certificates last a year. After that, or for a new address, delete the three files
    and run it again.
 

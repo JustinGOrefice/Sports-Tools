@@ -12,9 +12,9 @@
 #   server-key.pem       its key, for --tls-key
 #
 # A certificate authority on a phone can vouch for any site the phone visits. This one's
-# name constraints let it vouch for the one address and nothing else, and its own key is
-# deleted once the service's certificate is signed, so nothing more can ever be signed
-# with it. The certificates last a year. A new address, or a new year, needs a new run,
+# name constraints let it vouch for the one address and for no other address or name, and
+# its own key is deleted once the service's certificate is signed, so nothing more can
+# ever be signed with it. The certificates last a year. A new address, or a new year, needs a new run,
 # and the phone the new authority. See "On a phone" in README.md for the other steps.
 set -euo pipefail
 
@@ -41,14 +41,20 @@ done
 umask 077
 mkdir -p "$dir"
 chmod 700 "$dir"
-work="$(mktemp -d "$dir/.new.XXXXXX")"
-# The authority's key, overwritten where shred is at hand, then deleted.
+# An authority's key, overwritten where shred is at hand, then deleted.
 forget_key() {
-  if [[ -f "$work/ca-key.pem" ]]; then
-    if command -v shred >/dev/null; then shred -u "$work/ca-key.pem"; else rm -f "$work/ca-key.pem"; fi
+  if [[ -f "$1/ca-key.pem" ]]; then
+    if command -v shred >/dev/null; then shred -u "$1/ca-key.pem"; else rm -f "$1/ca-key.pem"; fi
   fi
 }
-trap 'forget_key; rm -rf "$work"' EXIT
+# A run that was killed before it finished left its working folder, and maybe a key.
+for stale in "$dir"/.new.*/; do
+  [[ -d "$stale" ]] || continue
+  forget_key "$stale"
+  rm -rf "$stale"
+done
+work="$(mktemp -d "$dir/.new.XXXXXX")"
+trap 'forget_key "$work"; rm -rf "$work"' EXIT
 cd "$work"
 
 # openssl says little worth reading when it works, so its words show only when it fails.
@@ -62,8 +68,11 @@ quietly openssl req -x509 "${curve[@]}" -keyout ca-key.pem -out sports-tools-ca.
   -subj "/CN=Sports Tools local CA ($address only)" \
   -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
   -addext "keyUsage=critical,keyCertSign,cRLSign" \
-  -addext "nameConstraints=critical,permitted;IP:$address/255.255.255.255"
-quietly openssl req "${curve[@]}" -keyout server-key.pem -out server.csr -subj "/CN=$address"
+  -addext "nameConstraints=critical,permitted;IP:$address/255.255.255.255,permitted;DNS:invalid"
+# A constraint binds only the kinds of name it lists, so the authority permits the one
+# address and, of names, only the reserved `invalid` (RFC 2606), which no site can have.
+# The service's subject is not the address: openssl would check it as a name, and refuse.
+quietly openssl req "${curve[@]}" -keyout server-key.pem -out server.csr -subj "/CN=Sports Tools"
 printf '%s\n' "subjectAltName=IP:$address" "basicConstraints=critical,CA:FALSE" \
   "keyUsage=critical,digitalSignature" "extendedKeyUsage=serverAuth" >server.ext
 quietly openssl x509 -req -in server.csr -CA sports-tools-ca.crt -CAkey ca-key.pem -CAcreateserial \
@@ -71,7 +80,7 @@ quietly openssl x509 -req -in server.csr -CA sports-tools-ca.crt -CAkey ca-key.p
 quietly openssl verify -x509_strict -purpose sslserver -CAfile sports-tools-ca.crt server.pem
 
 # The key goes before anything leaves the working folder.
-forget_key
+forget_key "$work"
 chmod 644 sports-tools-ca.crt server.pem
 mv sports-tools-ca.crt server.pem server-key.pem "$dir/"
 
