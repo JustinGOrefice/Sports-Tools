@@ -484,11 +484,23 @@ note that one season is too few calls to judge the percentages by. It reviews th
 season the owner has leagues in, every finished week of it, and offers the other seasons
 and each finished week alone. A week that is over on the weekly pages, which only named the
 command until then, links to that week's review, and a season that is over to the whole
-season's. The review of the draft, the trades and the waiver moves comes to the same page
-in a second part. It was run against the owner's leagues the same day: the answers for the
-latest season, for 2025 and for one week alone matched the command's lines word for word.
-Drawn at a phone's width, the table week by week was wider than the screen; its gaps were
-narrowed so that only the result needs a scroll. No result of that run is recorded here.
+season's. It was run against the owner's leagues the same day: the answers for the latest
+season, for 2025 and for one week alone matched the command's lines word for word. Drawn at
+a phone's width, the table week by week was wider than the screen; its gaps were narrowed
+so that only the result needs a scroll. No result of that run is recorded here.
+
+The second part followed the same day: Draft, Trades and Waivers tabs beside Lineups, from
+`/api/review/draft`, `/api/review/trades` and `/api/review/waivers`. Each shows what its
+command prints: a card for each draft, trade or waiver move with its sentences and tables,
+and the league's summary, the keeper note and the notes. The report modules now build each
+table row from its cells, and the command's text from the same cells, so the tabs and the
+terminal cannot drift apart. A season picked stays as the tabs change. They were run against
+the owner's leagues of 2025 and 2026: every line and row of each answer is in the command's
+output, and every line of the output is on the page. Drawn at a phone's width, the draft's
+and the moves' tables showed a sentence wrapped a word to a line; that column was widened,
+so the table scrolls sideways to it instead. No result of that run is recorded here. Of
+[#74](https://github.com/JustinGOrefice/Sports-Tools/issues/74), an HTML report of the
+review is left out.
 
 Left out so far: hosting, the login and a deployed copy, which wait for the owner's choice
 of host; settings that can be changed in the app, which would let a service with no login
@@ -1172,7 +1184,6 @@ Left out of the review of the draft:
 - Who was managing a team. A pick counts for the team it was made for, whoever entered
   it, so the picks of a manager the owner took over from count as the owner's.
 - Team defences and individual defenders, which the statistics do not follow.
-- A page in the web app.
 
 It was run against the owner's leagues on 2026-12-11: two snake drafts and a dynasty
 league's rookie draft. No result of that run is recorded here either.
@@ -1215,7 +1226,6 @@ Left out of the review of the trades:
   keeper or dynasty league.
 - Team defences and individual defenders, which have no statistics here and so count
   only in the lineup.
-- A page in the web app.
 
 It was run against the owner's leagues later the same day, with the review of the waiver
 moves. What that showed is below.
@@ -1254,7 +1264,6 @@ Left out of the review of the waiver moves:
   yet; the backtest's walk-forward projections could supply it later, as the issue notes.
 - The reserve and taxi lists of past weeks, as for the lineups: a player on a roster that
   week counts as taken, wherever he sat.
-- A page in the web app.
 
 The owner ran the reviews of the trades and the moves against his leagues of 2025 and 2026
 on 2026-12-11. The trades' sums held. The moves showed three things, fixed the same day:

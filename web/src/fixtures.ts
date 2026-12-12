@@ -16,6 +16,7 @@ import type {
   Player,
   PromosPage,
   ReviewPage,
+  RosterReviewPage,
   Settings,
   SmartBetsPage,
   SummaryPage,
@@ -803,4 +804,128 @@ export const reviewPage: ReviewPage = {
       "checks them on many more.",
     "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess.",
   ],
+};
+
+const SYNTHETIC = {
+  league_id: "800000000000000001",
+  name: "Synthetic League",
+  season: "2026",
+  team_name: "Synthetic Squad",
+  record: "8-5-1",
+};
+
+const NOT_YOURS = {
+  league_id: "800000000000000002",
+  name: "Commissioner Only",
+  season: "2026",
+  team_name: null,
+  record: null,
+};
+
+const TRADE_COLUMNS = ["Player", "In the lineup", "Weeks started", "Since the trade"];
+
+/** The review of the trades made in 2026. */
+export const tradesReview: RosterReviewPage = {
+  season: 2026,
+  seasons: [2026, 2025],
+  title: "Review of your teams' trades in 2026",
+  graded: "Graded on weeks 1 to 14.",
+  teams: [
+    {
+      league: SYNTHETIC,
+      skipped: null,
+      summary: [
+        "Your team made 1 trade. The players you got scored 24.00 points in your lineup, and " +
+          "the players you gave up 28.00 in the lineups of the teams that got them: -4.00 " +
+          "against you.",
+      ],
+      sections: [
+        {
+          heading: "Week 1 trade with Rival Manager, graded on weeks 1 to 14.",
+          lines: [
+            "You got 24.00 points in your lineup from it, and Rival Manager got 28.00 in theirs " +
+              "from the players you gave up: -4.00 against you.",
+          ],
+          tables: [
+            {
+              title: "You got",
+              header: TRADE_COLUMNS,
+              rows: [["Wire Wonder (WR)", "24.00", "2 of 14", "266.00"]],
+              note: null,
+            },
+            {
+              title: "You gave up",
+              header: TRADE_COLUMNS,
+              rows: [["Last Man (WR)", "28.00", "14 of 14", "28.00"]],
+              note: null,
+            },
+          ],
+          after: ["You sent $10 of waiver budget to Rival Manager."],
+        },
+      ],
+      closing: [],
+    },
+    { league: NOT_YOURS, skipped: "You have no team in this league.", summary: [], sections: [], closing: [] },
+  ],
+  message: null,
+  notes: [
+    "Both measures are results. The tool gave no advice on the trade, so it has nothing of " +
+      "its own to compare.",
+    "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess.",
+  ],
+};
+
+const PICK_COLUMNS = [
+  "Pick",
+  "Player",
+  "Points",
+  "Games",
+  "Going rate",
+  "Against it",
+  "Best still on the board at his position",
+];
+
+/** The review of the picks made in a keeper league's 2026 draft, one of them traded for. */
+export const draftReview: RosterReviewPage = {
+  season: 2026,
+  seasons: [2026],
+  title: "Review of your teams' picks in the 2026 drafts",
+  graded: "Graded on weeks 1 to 14.",
+  teams: [
+    {
+      league: SYNTHETIC,
+      skipped: null,
+      summary: [],
+      sections: [
+        {
+          heading: "A snake draft of 5 rounds and 2 teams.",
+          lines: ["Your team made 2 picks."],
+          tables: [
+            {
+              title: null,
+              header: PICK_COLUMNS,
+              rows: [
+                ["1.01", "Wade Receiver (WR)", "245.00", "14", "249.67", "-4.67", "nobody scored more"],
+                ["3.02*", "Wire Wonder (WR)", "266.00", "14", "189.00", "+77.00", "nobody scored more"],
+              ],
+              note: "* made with a pick your team traded for.",
+            },
+            {
+              title: "Picks your team traded away, and what was taken with them",
+              header: PICK_COLUMNS,
+              rows: [["5.01", "Last Man (WR)", "28.00", "14", "249.67", "-221.67", "nobody scored more"]],
+              note: null,
+            },
+          ],
+          after: [],
+        },
+      ],
+      closing: [
+        "This is a keeper or dynasty league. A pick there can be worth more than this season, " +
+          "which is all that is counted here.",
+      ],
+    },
+  ],
+  message: null,
+  notes: ["Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess."],
 };

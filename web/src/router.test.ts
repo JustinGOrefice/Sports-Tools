@@ -45,15 +45,35 @@ describe("parse", () => {
     expect(parse("#/backtest")).toEqual({ page: "backtest" });
   });
 
-  it("reads the review page, with the season and the week it asks for", () => {
-    expect(parse("#/review")).toEqual({ page: "review" });
-    expect(parse("#/review?season=2025")).toEqual({ page: "review", season: 2025 });
-    expect(parse("#/review?week=8")).toEqual({ page: "review", week: 8 });
-    expect(parse("#/review?season=2025&week=8")).toEqual({ page: "review", season: 2025, week: 8 });
+  it("reads the review of the lineups, with the season and the week it asks for", () => {
+    expect(parse("#/review")).toEqual({ page: "review", tab: "lineups" });
+    expect(parse("#/review?season=2025")).toEqual({ page: "review", tab: "lineups", season: 2025 });
+    expect(parse("#/review?week=8")).toEqual({ page: "review", tab: "lineups", week: 8 });
+    expect(parse("#/review?season=2025&week=8")).toEqual({
+      page: "review",
+      tab: "lineups",
+      season: 2025,
+      week: 8,
+    });
+  });
+
+  it("reads the review of the draft, the trades and the waivers, with a season but no week", () => {
+    expect(parse("#/review/draft")).toEqual({ page: "review", tab: "draft" });
+    expect(parse("#/review/trades?season=2025")).toEqual({
+      page: "review",
+      tab: "trades",
+      season: 2025,
+    });
+    expect(parse("#/review/waivers?season=2025&week=8")).toEqual({
+      page: "review",
+      tab: "waivers",
+      season: 2025,
+    });
   });
 
   it.each(["25", "02025", "20x5", "", "next", "2025.0"])("ignores a season of %j", (season) => {
-    expect(parse(`#/review?season=${season}`)).toEqual({ page: "review" });
+    expect(parse(`#/review?season=${season}`)).toEqual({ page: "review", tab: "lineups" });
+    expect(parse(`#/review/draft?season=${season}`)).toEqual({ page: "review", tab: "draft" });
   });
 
   it("reads the bet log, the bankroll and a year's results", () => {
@@ -110,6 +130,9 @@ describe("parse", () => {
     "#/bets/year/next",
     "#/bets/year/2026/more",
     "#/review/2025",
+    "#/review/lineups",
+    "#/review/draft/2025",
+    "#/review/playoffs",
     "#/constructor",
   ])("does not know %j", (hash) => {
     expect(parse(hash)).toEqual({ page: "unknown" });
@@ -164,8 +187,16 @@ describe("parse", () => {
     expect(parse(links.year())).toEqual({ page: "bets", tab: "year" });
     expect(parse(links.year(2025))).toEqual({ page: "bets", tab: "year", year: 2025 });
     expect(parse(links.backtest)).toEqual({ page: "backtest" });
-    expect(parse(links.review())).toEqual({ page: "review" });
-    expect(parse(links.review(2025, 8))).toEqual({ page: "review", season: 2025, week: 8 });
+    expect(parse(links.review())).toEqual({ page: "review", tab: "lineups" });
+    expect(parse(links.review(2025, 8))).toEqual({
+      page: "review",
+      tab: "lineups",
+      season: 2025,
+      week: 8,
+    });
+    expect(parse(links.reviewDraft())).toEqual({ page: "review", tab: "draft" });
+    expect(parse(links.reviewTrades(2025))).toEqual({ page: "review", tab: "trades", season: 2025 });
+    expect(parse(links.reviewWaivers())).toEqual({ page: "review", tab: "waivers" });
   });
 });
 
@@ -187,5 +218,8 @@ describe("links", () => {
     expect(links.review(2025)).toBe("#/review?season=2025");
     expect(links.review(undefined, 8)).toBe("#/review?week=8");
     expect(links.review(2025, 8)).toBe("#/review?season=2025&week=8");
+    expect(links.reviewDraft()).toBe("#/review/draft");
+    expect(links.reviewTrades(2025)).toBe("#/review/trades?season=2025");
+    expect(links.reviewWaivers(2025)).toBe("#/review/waivers?season=2025");
   });
 });

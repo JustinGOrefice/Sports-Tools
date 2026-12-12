@@ -12,11 +12,11 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from sports_tools.api.app import create_app
-from sports_tools.api.engine import Engine
+from sports_tools.api.engine import FIRST_SEASON, Engine
 from sports_tools.config import Settings
 from sports_tools.projections.models import Dataset
 from sports_tools.sleeper import SleeperClient
-from tests.fakes import FakeSleeper
+from tests.fakes import USER_ID, FakeSleeper
 from tests.waivers.builders import waiver_dataset
 
 # The Thursday before week 15's games, which kick off on Sunday 2026-12-20.
@@ -44,6 +44,32 @@ class Recorder:
 
     def clock(self) -> datetime:
         return self.now
+
+
+class ReviewRecorder(Recorder):
+    """Hands the engine the results it is given, for a review, in place of the waiver tests'."""
+
+    def __init__(self, sleeper: FakeSleeper, dataset: Dataset) -> None:
+        super().__init__(sleeper)
+        self.dataset = dataset
+
+    def datasets(self, seasons: list[int]) -> Dataset:
+        self.seasons.append(seasons)
+        return self.dataset
+
+
+def leagues_path(season: int) -> str:
+    return f"/user/{USER_ID}/leagues/nfl/{season}"
+
+
+def leagues_from(sleeper: FakeSleeper, season: int = 2026) -> FakeSleeper:
+    """The fake Sleeper with no leagues of the user's before `season`.
+
+    A review asks for the user's leagues of every season back to the first.
+    """
+    for year in range(FIRST_SEASON, season):
+        sleeper.routes[leagues_path(year)] = []
+    return sleeper
 
 
 def make_settings(

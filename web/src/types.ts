@@ -434,3 +434,49 @@ export interface ReviewPage {
   message: string | null;
   notes: string[];
 }
+
+/** A table of a draft, a trade or a waiver move, as `sports-tools review` prints it. */
+export interface RosterTable {
+  /** What the table holds, when a section has more than one: "You got", "You gave up". */
+  title: string | null;
+  header: string[];
+  rows: string[][];
+  /** What a mark in the table means, when a row has one. */
+  note: string | null;
+}
+
+/** One draft, trade or waiver move. */
+export interface RosterSection {
+  heading: string;
+  /** What it came to, before its tables. */
+  lines: string[];
+  tables: RosterTable[];
+  /** What else it brought, after its tables. */
+  after: string[];
+}
+
+/** One league's draft, trades or waiver moves. */
+export interface RosterTeam {
+  league: League;
+  /** Why there is nothing to review in this league. Null when there is a review. */
+  skipped: string | null;
+  /** The league's trades or moves in a few sentences. Each draft has its own. */
+  summary: string[];
+  sections: RosterSection[];
+  /** That a keeper or dynasty league's players can be worth more than this season. */
+  closing: string[];
+}
+
+/** The review of a season's draft, trades or waiver moves. */
+export interface RosterReviewPage {
+  season: number;
+  /** Every season with leagues of the user's, the latest first. */
+  seasons: number[];
+  /** The review's title and the weeks it grades on, empty when no week is finished. */
+  title: string;
+  graded: string;
+  teams: RosterTeam[];
+  /** Why nothing is reviewed, when no week of the season is finished. */
+  message: string | null;
+  notes: string[];
+}

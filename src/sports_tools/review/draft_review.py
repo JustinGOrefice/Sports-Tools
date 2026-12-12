@@ -92,6 +92,14 @@ class Results:
     rookie_years: int = 0
 
 
+def rookie_years(client: SleeperClient, season: int) -> int:
+    """How many seasons a player who was a rookie in `season` has behind him now.
+
+    Sleeper counts a player's seasons from the one he was a rookie in.
+    """
+    return max(int(client.state().season) - season, 0)
+
+
 def weeks_since(draft: Draft, results: Results) -> list[int]:
     """The finished weeks that kicked off after the draft was over.
 

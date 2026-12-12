@@ -1,11 +1,12 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { overview, reviewPage } from "./fixtures";
+import { draftReview, overview, reviewPage, tradesReview } from "./fixtures";
 import { links } from "./router";
 import { follow, open, Refusal, serve } from "./testing";
 
 const REVIEW = "/api/review";
+const TRADES = "/api/review/trades";
 
 /** The text of each row of a table, its header first. */
 function rows(table: HTMLElement): string[][] {
@@ -181,5 +182,148 @@ describe("the review page", () => {
     expect(screen.getByRole("link", { name: "Show the latest season" }).getAttribute("href")).toBe(
       "#/review",
     );
+  });
+});
+
+describe("the review's other tabs", () => {
+  it("grade a season's trades in the service's words", async () => {
+    const asked = serve({ [REVIEW]: reviewPage, [TRADES]: tradesReview });
+    open(links.review());
+    await screen.findByText("Review of the lineups you set in weeks 1 to 14 of 2026");
+    const tabs = screen.getByRole("navigation", { name: "Review" });
+    expect(within(tabs).getByRole("link", { name: "Lineups" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+
+    follow(within(tabs).getByRole("link", { name: "Trades" }).getAttribute("href") ?? "");
+
+    expect(await screen.findByText("Review of your teams' trades in 2026")).toBeTruthy();
+    expect(asked).toEqual([REVIEW, TRADES]);
+    expect(within(tabs).getByRole("link", { name: "Trades" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+    expect(screen.getByText("Graded on weeks 1 to 14.")).toBeTruthy();
+    expect(options(picker("Season"))).toEqual(["2026", "2025"]);
+    expect(screen.queryByRole("combobox", { name: "Week" })).toBeNull();
+
+    const league = screen.getByRole("heading", { name: "Synthetic League", level: 2 }).parentElement;
+    if (league === null) throw new Error("the league has a section");
+    expect(within(league).getByText("Synthetic Squad · 8-5-1 · 2026")).toBeTruthy();
+    expect(within(league).getByText(/^Your team made 1 trade\./)).toBeTruthy();
+    const trade = within(league).getByRole("heading", {
+      name: "Week 1 trade with Rival Manager, graded on weeks 1 to 14.",
+      level: 3,
+    }).parentElement;
+    if (trade === null) throw new Error("the trade has a card");
+    expect(within(trade).getByText(/^You got 24\.00 points in your lineup from it/)).toBeTruthy();
+    expect(within(trade).getByRole("heading", { name: "You got", level: 4 })).toBeTruthy();
+    expect(rows(within(trade).getByRole("table", { name: "You got" }))).toEqual([
+      ["Player", "In the lineup", "Weeks started", "Since the trade"],
+      ["Wire Wonder (WR)", "24.00", "2 of 14", "266.00"],
+    ]);
+    expect(rows(within(trade).getByRole("table", { name: "You gave up" }))).toEqual([
+      ["Player", "In the lineup", "Weeks started", "Since the trade"],
+      ["Last Man (WR)", "28.00", "14 of 14", "28.00"],
+    ]);
+    expect(within(trade).getByText("You sent $10 of waiver budget to Rival Manager.")).toBeTruthy();
+
+    const other = screen.getByRole("heading", { name: "Commissioner Only", level: 2 }).parentElement;
+    if (other === null) throw new Error("the other league has a section");
+    expect(within(other).getByText("You have no team in this league.")).toBeTruthy();
+    expect(screen.getByText(/^Both measures are results\./)).toBeTruthy();
+  });
+
+  it("keep the season chosen as the tabs change", async () => {
+    const asked = serve({ [`${TRADES}?season=2025`]: { ...tradesReview, season: 2025 } });
+
+    open(links.reviewTrades(2025));
+
+    await screen.findByText("Review of your teams' trades in 2026");
+    expect(asked).toEqual([`${TRADES}?season=2025`]);
+    const tabs = within(screen.getByRole("navigation", { name: "Review" }))
+      .getAllByRole("link")
+      .map((link) => [link.textContent, link.getAttribute("href")]);
+    expect(tabs).toEqual([
+      ["Lineups", "#/review?season=2025"],
+      ["Draft", "#/review/draft?season=2025"],
+      ["Trades", "#/review/trades?season=2025"],
+      ["Waivers", "#/review/waivers?season=2025"],
+    ]);
+    expect(picker("Season")).toHaveProperty("value", "2025");
+
+    fireEvent.change(picker("Season"), { target: { value: "2026" } });
+
+    expect(window.location.hash).toBe("#/review/trades");
+  });
+
+  it("mark a pick traded for, list the picks traded away and say what a keeper league leaves out", async () => {
+    serve({ "/api/review/draft": draftReview });
+
+    open(links.reviewDraft());
+
+    const draft = (
+      await screen.findByRole("heading", { name: "A snake draft of 5 rounds and 2 teams.", level: 3 })
+    ).parentElement;
+    if (draft === null) throw new Error("the draft has a card");
+    const [picks, away] = within(draft).getAllByRole("table");
+    if (picks === undefined || away === undefined) throw new Error("the draft has two tables");
+    expect(rows(picks)[2]).toEqual([
+      "3.02*",
+      "Wire Wonder (WR)",
+      "266.00",
+      "14",
+      "189.00",
+      "+77.00",
+      "nobody scored more",
+    ]);
+    expect(picks.classList.contains("picks")).toBe(true);
+    expect(within(draft).getByText("* made with a pick your team traded for.")).toBeTruthy();
+    expect(away.getAttribute("aria-label")).toBe(
+      "Picks your team traded away, and what was taken with them",
+    );
+    expect(rows(away)[1]?.[1]).toBe("Last Man (WR)");
+    expect(screen.getByText(/^This is a keeper or dynasty league\./)).toBeTruthy();
+  });
+
+  it("say why nothing is reviewed when no week is finished", async () => {
+    serve({
+      "/api/review/waivers": {
+        ...tradesReview,
+        title: "",
+        graded: "",
+        teams: [],
+        message: "No week of 2026 is finished yet, so there is nothing to review.",
+      },
+    });
+
+    open(links.reviewWaivers());
+
+    expect(
+      await screen.findByText("No week of 2026 is finished yet, so there is nothing to review."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/^Graded on/)).toBeNull();
+    expect(picker("Season")).toBeTruthy();
+  });
+
+  it("say why a season cannot be reviewed, with the way back to the latest", async () => {
+    serve({ [`${TRADES}?season=2019`]: new Refusal(404, "Test Manager has no NFL leagues in 2019.") });
+
+    open(links.reviewTrades(2019));
+
+    expect(await screen.findByText("Test Manager has no NFL leagues in 2019.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Show the latest season" }).getAttribute("href")).toBe(
+      "#/review/trades",
+    );
+  });
+
+  it("read Sleeper again when asked", async () => {
+    const asked = serve({ [TRADES]: tradesReview, [`${TRADES}?refresh=true`]: tradesReview });
+    open(links.reviewTrades());
+    await screen.findByText("Review of your teams' trades in 2026");
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh from Sleeper" }));
+
+    await screen.findByRole("button", { name: "Refresh from Sleeper" });
+    expect(asked).toEqual([TRADES, `${TRADES}?refresh=true`]);
   });
 });

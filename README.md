@@ -1237,12 +1237,14 @@ code the command line runs, so the two cannot disagree:
 - **Bets.** What `bets report`, `bets list`, `bets bankroll` and `bets summary` print, on
   three tabs: the log with its return and closing-line value, the bankroll rules and where
   they stand, and the year's record. The log can be narrowed to the open bets.
-- **Review.** What `review` prints: in each league, the lineups you set against the best
-  there was each week and the tool's own, with the season in a few sentences, the table
-  week by week and what each lineup would have changed. It reviews every finished week of
-  the latest season you have leagues in. Pick another season, or one finished week alone.
-  The review of the draft, the trades and the waiver moves is still only on the command
-  line.
+- **Review.** What `review` prints, on four tabs. Lineups has, in each league, the lineups
+  you set against the best there was each week and the tool's own, with the season in a
+  few sentences, the table week by week and what each lineup would have changed. Draft,
+  Trades and Waivers have what `review draft`, `review trades` and `review waivers` print:
+  each pick against its going rate and what was still on the board, what each side of a
+  trade got, and what each pickup and drop did next. Each tab reviews the latest season
+  you have leagues in, and keeps the season you pick as you change tabs. Lineups also
+  reviews one finished week alone.
 - **Backtest.** The last backtest run, from this page or from the command line, with its
   calibration chart and tables. "Run the backtest" runs it with the defaults, which takes
   a few minutes.
@@ -1418,6 +1420,9 @@ under `/api`, described at `/api/openapi.json`:
 | `/api/leagues/{league_id}/playoffs` | The chance to make one league's playoffs and to win its title |
 | `/api/exposure` | What rides on each game, across leagues and open bets |
 | `/api/review` | The lineups you set in a season, against the best and the tool's own |
+| `/api/review/draft` | The picks your teams made in a season's drafts |
+| `/api/review/trades` | What each side of your teams' trades got afterwards |
+| `/api/review/waivers` | What the players your teams picked up and dropped did next |
 | `/api/promos` | The promotions, from the prices last read |
 | `/api/smart-bets` | The smart bets, from the prices last read |
 | `/api/bets` | The bet log's report and every bet |
@@ -1427,8 +1432,9 @@ under `/api`, described at `/api/openapi.json`:
 
 The dashboard, the alerts, the exposure and a league's lineup, matchup and waivers take
 `?week=15` for a later week, and answer 404 for a week that is over, with a `review` link
-to that week's review; the playoffs always look ahead from the week it is now. The review
-takes `?season=2025` for another season and `?week=8` for one finished week alone. Each
+to that week's review; the playoffs always look ahead from the week it is now. The reviews
+take `?season=2025` for another season, and the lineups' `?week=8` for one finished week
+alone. Each
 of them takes `?refresh=true` to skip the cache.
 Three more paths do something, and answer only a
 `POST` from the app itself: `/api/promos/prices` and `/api/smart-bets/prices` read prices,
