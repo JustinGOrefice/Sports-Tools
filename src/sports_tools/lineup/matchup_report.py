@@ -11,7 +11,16 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from sports_tools.lineup.confidence import SAME_GAME_LINK
-from sports_tools.lineup.matchup import MIN_GAIN, Basis, Entry, MatchupOutlook, Side, Swap
+from sports_tools.lineup.matchup import (
+    MIN_GAIN,
+    Basis,
+    Counted,
+    Entry,
+    MatchupOutlook,
+    OtherWeek,
+    Side,
+    Swap,
+)
 from sports_tools.lineup.report import describe, describe_change, opponent, percent
 from sports_tools.projections.nflverse import ATTRIBUTION
 from sports_tools.sleeper.lineup import LeagueLineup
@@ -34,6 +43,10 @@ MEDIAN = (
 BEST_ALREADY = (
     f"No bench player raises the chance to win by {MIN_GAIN * 100:g} percentage points or "
     "more, so the lineup with the most expected points also gives the best chance."
+)
+ROUND = (
+    "This playoff round goes to the team that scores more over both of its weeks, so the "
+    "chance to win is for the round. The two weeks are taken as independent of each other."
 )
 MINE_TITLE = "Your starters as set"
 UNDERDOG = "You are expected to lose, so a score that can swing high helps."
@@ -63,6 +76,9 @@ class TeamMatchup:
     skipped: str | None = None
     # Whether the league also plays each team against its median score.
     median: bool = False
+    # The other week of a playoff round over two weeks, when Sleeper does not pair the same
+    # two teams in it, so the chance is for this week alone. None otherwise.
+    unpaired: int | None = None
 
 
 @dataclass(frozen=True)
@@ -121,19 +137,59 @@ def _score(team: Side) -> str:
     return f"{team.points:.1f} ± {team.spread:.1f}"
 
 
+def _weeks(weeks: Sequence[int]) -> str:
+    return " and ".join(str(week) for week in weeks)
+
+
+def _other_score(other: OtherWeek) -> str:
+    """The round's other week: its score, or the score projected for it."""
+    mine, theirs, week = other.mine, other.opponent, other.week
+    if other.counted is Counted.PLAYED:
+        # To the hundredth, as Sleeper scores, so that a close week is not shown as level.
+        lead = round(mine.points - theirs.points, 2)
+        where = f"{abs(lead):.2f} points {'ahead' if lead > 0 else 'behind'}" if lead else "level"
+        return (
+            f"Final score in week {week}: {mine.points:.2f} against {theirs.points:.2f}, so you "
+            f"start week {other.this_week} {where}."
+        )
+    how = (
+        "as set, with the points so far"
+        if other.counted is Counted.SET
+        else "with the lineup the start/sit engine would set for each team"
+    )
+    return f"Projected score in week {week}, {how}: {_score(mine)} against {_score(theirs)}."
+
+
 def headline(outlook: MatchupOutlook) -> list[str]:
-    """The chance to win and the projected scores, as set and with the changes."""
+    """The chance to win and the projected scores, as set and with the changes.
+
+    In a playoff round over two weeks the chance is for the round, and the other week's score
+    follows this week's in the order the weeks are played.
+    """
+    other = outlook.other
+    what = (
+        "Chance to win"
+        if other is None
+        else f"Chance to win the round of weeks {_weeks(other.weeks)}"
+    )
+    score = "Projected score" if other is None else f"Projected score in week {other.this_week}"
     if outlook.recommended is None or outlook.recommended_chance is None:
-        return [
-            f"Chance to win: {percent(outlook.chance)} with your lineup as set.",
-            f"Projected score: {_score(outlook.mine)} against {_score(outlook.opponent)}.",
+        lines = [
+            f"{what}: {percent(outlook.chance)} with your lineup as set.",
+            f"{score}: {_score(outlook.mine)} against {_score(outlook.opponent)}.",
         ]
-    return [
-        f"Chance to win: {percent(outlook.chance)} with your lineup as set, "
-        f"{percent(outlook.recommended_chance)} with the start/sit changes.",
-        f"Projected score: {_score(outlook.mine)} as set and {_score(outlook.recommended)} "
-        f"with the changes, against {_score(outlook.opponent)}.",
-    ]
+    else:
+        lines = [
+            f"{what}: {percent(outlook.chance)} with your lineup as set, "
+            f"{percent(outlook.recommended_chance)} with the start/sit changes.",
+            f"{score}: {_score(outlook.mine)} as set and {_score(outlook.recommended)} "
+            f"with the changes, against {_score(outlook.opponent)}.",
+        ]
+    if other is None:
+        return lines
+    if other.week < other.this_week:
+        return [lines[0], _other_score(other), lines[1]]
+    return [*lines, _other_score(other)]
 
 
 def describe_swap(swap: Swap, chance: float) -> str:
@@ -160,10 +216,31 @@ def risk(outlook: MatchupOutlook) -> list[str]:
 
 
 def _named(entries: Sequence[Entry]) -> str:
-    return ", ".join(describe(entry.player) for entry in entries if entry.player)
+    """The players in the entries, each named once, in their order."""
+    named = {entry.player.player_id: entry.player for entry in entries if entry.player}
+    return ", ".join(describe(player) for player in named.values())
 
 
-def cautions(outlook: MatchupOutlook, *, median: bool) -> list[str]:
+def _round_cautions(other: OtherWeek | None, unpaired: int | None) -> list[str]:
+    """What the chance over a playoff round of two weeks rests on, or why it is left out."""
+    if unpaired is not None:
+        return [
+            f"This playoff round lasts two weeks, but Sleeper does not pair the same two teams "
+            f"in week {unpaired}, so the chance is for this week alone."
+        ]
+    if other is None:
+        return []
+    lines = [ROUND]
+    if other.counted is Counted.ADVISED:
+        lines.append(
+            f"Nobody has set a lineup for week {other.week} yet, so each team counts as the "
+            "start/sit engine would set it, with the injury statuses of today. Either may "
+            "change."
+        )
+    return lines
+
+
+def cautions(outlook: MatchupOutlook, *, median: bool, unpaired: int | None = None) -> list[str]:
     """What the figures leave out or rest on, for this matchup."""
     lines = []
     theirs = outlook.opponent
@@ -173,15 +250,22 @@ def cautions(outlook: MatchupOutlook, *, median: bool) -> list[str]:
             f"{theirs.team_name} starts {_plural(missing, 'slot')} that will not score as it "
             "stands, so they may still change their lineup."
         )
-    unprojected = [*outlook.best.unprojected(), *theirs.unprojected()]
+    other = outlook.other
+    weeks = [(outlook.best, theirs)]
+    if other is not None:
+        weeks.append((other.mine, other.opponent))
+    unprojected = [
+        entry for mine, rival in weeks for entry in (*mine.unprojected(), *rival.unprojected())
+    ]
     if unprojected:
         lines.append(f"No projection, so each counts as 0: {_named(unprojected)}.")
-    live = [*outlook.best.live(), *theirs.live()]
+    live = [entry for mine, rival in weeks for entry in (*mine.live(), *rival.live())]
     if live:
         lines.append(
             f"Games on now, counted at the points so far and the share of each projection for "
             f"the time left, which is rough: {_named(live)}. Run this again once they end."
         )
+    lines += _round_cautions(other, unpaired)
     if median:
         lines.append(MEDIAN)
     return lines
@@ -203,7 +287,9 @@ def _text_team(team: TeamMatchup, week: int) -> str:
     lines += [f"    {line}" for line in risk(outlook)]
     lines += _starters(MINE_TITLE, outlook.mine)
     lines += _starters(their_title(outlook.opponent.team_name), outlook.opponent)
-    lines += [f"  - {line}" for line in cautions(outlook, median=team.median)]
+    lines += [
+        f"  - {line}" for line in cautions(outlook, median=team.median, unpaired=team.unpaired)
+    ]
     return "\n".join(lines)
 
 
