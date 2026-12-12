@@ -535,9 +535,10 @@ def _title(  # noqa: PLR0913, PLR0917 - what `team_playoffs` has read, passed on
     """
     first_week = entry.league.settings.playoff_week_start or 0
     path = title_path(bracket)
-    if not path:
-        return TeamPlayoffs(entry, skipped=playoffs_report.NO_BRACKET)
     teams = {team for match in path for team in match.teams}
+    # A bracket Sleeper has laid out but not filled has no places to seed or follow yet.
+    if not teams:
+        return TeamPlayoffs(entry, skipped=playoffs_report.NO_BRACKET)
     if race is None and roster.roster_id not in teams:
         early = context.week < first_week
         return TeamPlayoffs(

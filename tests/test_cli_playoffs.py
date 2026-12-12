@@ -317,6 +317,20 @@ def test_a_place_no_other_team_can_reach_is_certain(
     assert "  Chance to win the title: " in out
 
 
+def test_a_bracket_sleeper_has_not_filled_yet_gives_no_title_chance(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before_the_playoffs(sleeper, playoff_teams=2)
+    sleeper.routes[BRACKET] = [{"r": 1, "m": 1, "t1": None, "t2": None, "p": 1}]
+
+    assert run(sleeper, settings, "--league", LEAGUE_ID) == 0
+
+    out = capsys.readouterr().out
+    assert "  Chance to make the playoffs: 100%.\n" in out
+    assert f"  {playoffs_report.NO_BRACKET}\n" in out
+    assert "Chance to win the title" not in out
+
+
 def test_once_this_week_is_counted_the_regular_season_is_over(
     sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
 ) -> None:
