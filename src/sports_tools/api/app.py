@@ -26,6 +26,7 @@ from sports_tools.api.engine import (
     Engine,
     EngineError,
     ForbiddenError,
+    RosterReview,
     WeekOverError,
     sentence,
 )
@@ -33,6 +34,7 @@ from sports_tools.bets.models import BetsError
 from sports_tools.odds import OddsError, OddsKeyError, OddsQuotaError
 from sports_tools.projections.nflverse import ATTRIBUTION, NflverseError
 from sports_tools.promos.models import PromoFileError
+from sports_tools.review import draft_report, layout, trade_report, waiver_report
 from sports_tools.review import report as review_report
 from sports_tools.sleeper import SleeperError
 
@@ -285,25 +287,32 @@ def _add_review_routes(app: FastAPI, engine: Engine) -> None:
     def review_draft(season: Season = None, refresh: Refresh = False) -> reports.RosterReviewPage:
         """The review of the picks the user's teams made in a season's drafts."""
         found = engine.review_draft(season, refresh=refresh)
-        return reports.draft_page(
-            found.report, season=found.season, seasons=found.seasons, message=found.message
-        )
+        return _roster_page(found, layout.draft_layout, draft_report.NOTES)
 
     @app.get("/api/review/trades")
     def review_trades(season: Season = None, refresh: Refresh = False) -> reports.RosterReviewPage:
         """The review of the trades the user's teams made in a season."""
         found = engine.review_trades(season, refresh=refresh)
-        return reports.trades_page(
-            found.report, season=found.season, seasons=found.seasons, message=found.message
-        )
+        return _roster_page(found, layout.trades_layout, trade_report.NOTES)
 
     @app.get("/api/review/waivers")
     def review_waivers(season: Season = None, refresh: Refresh = False) -> reports.RosterReviewPage:
         """The review of the players the user's teams picked up and dropped in a season."""
         found = engine.review_waivers(season, refresh=refresh)
-        return reports.waivers_page(
-            found.report, season=found.season, seasons=found.seasons, message=found.message
-        )
+        return _roster_page(found, layout.waivers_layout, waiver_report.NOTES)
+
+
+def _roster_page[R](
+    found: RosterReview[R], lay_out: Callable[[R], layout.Layout], notes: Sequence[str]
+) -> reports.RosterReviewPage:
+    """A season's draft, trades or waiver moves, laid out for the page."""
+    return reports.roster_page(
+        None if found.report is None else lay_out(found.report),
+        season=found.season,
+        seasons=found.seasons,
+        message=found.message,
+        notes=layout.notes(notes),
+    )
 
 
 def _add_routes(app: FastAPI, engine: Engine, betting: bool) -> None:

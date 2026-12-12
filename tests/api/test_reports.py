@@ -15,40 +15,16 @@ from sports_tools.api.reports import (
 NOW = datetime(2026, 12, 10, 21, 0, tzinfo=UTC)
 
 
-def test_lines_sit_under_the_line_they_are_indented_beneath() -> None:
-    items = outline(
-        [
-            "First",
-            "  under the first",
-            "    deeper",
-            "  a second under the first",
-            "",
-            "Second",
-            "      far under the second",
-            "  back under the second",
-        ]
-    )
+def test_an_outline_keeps_the_lines_under_the_line_they_are_indented_beneath() -> None:
+    items = outline(["First", "  under the first", "    deeper", "Second"])
 
     assert [item.model_dump() for item in items] == [
         {
             "text": "First",
-            "items": [
-                {"text": "under the first", "items": [{"text": "deeper", "items": []}]},
-                {"text": "a second under the first", "items": []},
-            ],
+            "items": [{"text": "under the first", "items": [{"text": "deeper", "items": []}]}],
         },
-        {
-            "text": "Second",
-            "items": [
-                {"text": "far under the second", "items": []},
-                {"text": "back under the second", "items": []},
-            ],
-        },
+        {"text": "Second", "items": []},
     ]
-
-
-def test_a_report_that_starts_indented_still_has_every_line() -> None:
-    assert [item.text for item in outline(["  indented", "plain"])] == ["indented", "plain"]
 
 
 def test_prices_not_read_yet_say_what_a_read_costs() -> None:

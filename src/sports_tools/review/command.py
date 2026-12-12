@@ -6,11 +6,14 @@ and nflverse's public results. It changes nothing and needs no key.
 
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from pathlib import Path
 
 from sports_tools.projections.sources import DEFAULT_SOURCE, SOURCES
 from sports_tools.review import draft_report, trade_report, waiver_report
 from sports_tools.review.draft_review import Results, review_drafts, rookie_years
+from sports_tools.review.html import lineups_html, roster_html
+from sports_tools.review.layout import draft_layout, trades_layout, waivers_layout
 from sports_tools.review.report import not_finished, nothing_finished, render_text
 from sports_tools.review.season import Past, review_season
 from sports_tools.review.trade_review import review_trades
@@ -52,6 +55,13 @@ def add_review_command(
         help=f"with {LINEUPS}, review one week only (default: every finished week)",
     )
     review.add_argument(
+        "--html",
+        type=Path,
+        metavar="FILE",
+        help="also write the review as one HTML page. It holds real league data, so keep it "
+        "outside the repository or under reports/, which git ignores",
+    )
+    review.add_argument(
         "--source",
         choices=SOURCES,
         help=f"with {LINEUPS}, the projections the tool's lineups are picked with (default: "
@@ -62,6 +72,15 @@ def add_review_command(
 def _nothing_finished(season: int) -> int:
     print(f"error: {nothing_finished(season)}", file=sys.stderr)
     return 1
+
+
+def write_html(path: Path | None, page: Callable[[], str]) -> None:
+    """Write the review's HTML page, when one was asked for."""
+    if path is None:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(page(), encoding="utf-8")
+    print(f"\nWrote the review to {path}")
 
 
 def _lineups_only(args: argparse.Namespace, why: str) -> bool:
@@ -87,7 +106,9 @@ def run_draft_review(
         return _nothing_finished(past.season)
     rookies = rookie_years(client, past.season)
     results = Results(past.dataset, past.season, past.finished, rookies)
-    print(draft_report.render_text(review_drafts(client, user, lineups, results)))
+    report = review_drafts(client, user, lineups, results)
+    print(draft_report.render_text(report))
+    write_html(args.html, lambda: roster_html(draft_layout(report), tables="picks"))
     return 0
 
 
@@ -105,7 +126,9 @@ def run_trade_review(
     if not past.finished:
         return _nothing_finished(past.season)
     results = Results(past.dataset, past.season, past.finished)
-    print(trade_report.render_text(review_trades(client, user, lineups, results)))
+    report = review_trades(client, user, lineups, results)
+    print(trade_report.render_text(report))
+    write_html(args.html, lambda: roster_html(trades_layout(report)))
     return 0
 
 
@@ -123,7 +146,9 @@ def run_waiver_review(
     if not past.finished:
         return _nothing_finished(past.season)
     results = Results(past.dataset, past.season, past.finished)
-    print(waiver_report.render_text(review_waivers(client, user, lineups, results)))
+    report = review_waivers(client, user, lineups, results)
+    print(waiver_report.render_text(report))
+    write_html(args.html, lambda: roster_html(waivers_layout(report), tables="pickups"))
     return 0
 
 
@@ -151,4 +176,5 @@ def run_review(
         )
         return 1
     print(render_text(report))
+    write_html(args.html, lambda: lineups_html(report))
     return 0

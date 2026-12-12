@@ -560,6 +560,11 @@ Synthetic League (2026): Synthetic Squad
 
 `--week 13` reviews that week alone, `--season 2025` another season, and `--source model`
 picks the tool's lineups with the [usage model](#a-second-source-the-usage-model).
+`--html reports/review.html` also writes the review as one HTML page, laid out as the web
+app's Review page: a section for each league, with its table, and a card for each week.
+`review draft`, `review trades` and `review waivers` take `--html` too, and their pages
+have a card for each draft, trade or move. Like the start/sit page, a review's page loads
+nothing from the internet and holds your real league data, so keep it under `reports/`.
 
 - **Two different questions.** The best lineup is hindsight. It shows what was on your
   bench, and nobody sets it every week, the tool included. The tool's lineup is the
