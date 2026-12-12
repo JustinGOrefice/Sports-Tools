@@ -23,7 +23,16 @@ from sports_tools.lineup.playoffs_report import (
     PlayoffsReport,
     TeamPlayoffs,
 )
-from sports_tools.lineup.race import Game, RaceWeek, Record, Score, race_odds, seeds
+from sports_tools.lineup.race import (
+    Game,
+    RaceWeek,
+    Record,
+    Score,
+    race_odds,
+    seeded_in_order,
+    seeded_title,
+    seeds,
+)
 from sports_tools.lineup.report import Report, TeamAdvice, notes_for
 from sports_tools.projections.outlook import PlayerOutlook, Projector
 from sports_tools.sleeper import SleeperClient
@@ -294,12 +303,21 @@ class _LeagueWeeks:
         self.names = names
         self.rosters = {roster.roster_id: roster for roster in rosters if roster.roster_id in names}
         self._sides: dict[tuple[int, int], Side] = {}
+        self._chances: dict[tuple[tuple[int, ...], int, int], float] = {}
         self._matchups: dict[int, dict[int, Matchup]] = {}
         self._outlooks: dict[int, dict[str, PlayerOutlook]] = {}
 
     def chance(self, weeks: tuple[int, ...], first: int, second: int) -> float:
-        """The chance the first team outscores the second over a round's weeks."""
-        return round_chance([(self.side(first, week), self.side(second, week)) for week in weeks])
+        """The chance the first team outscores the second over a round's weeks.
+
+        Each pair is worked out once: before the playoffs, every seeding the regular season
+        may end with asks again for the same few.
+        """
+        key = (weeks, first, second)
+        if key not in self._chances:
+            sides = [(self.side(first, week), self.side(second, week)) for week in weeks]
+            self._chances[key] = round_chance(sides)
+        return self._chances[key]
 
     def pairs(self, week: int) -> list[tuple[int, int]] | None:
         """The games of a week, or None when Sleeper does not pair every team in it."""
@@ -422,7 +440,11 @@ def _race_reason(
     teams, byes = _bracket_places(bracket)
     order = seeds(records)
     # Sleeper fills its bracket from the standings as they are, which checks the ranking.
-    if teams and (teams != set(order[:spots]) or byes != set(order[: len(byes)])):
+    if teams and (
+        teams != set(order[:spots])
+        or byes != set(order[: len(byes)])
+        or not seeded_in_order(bracket, order)
+    ):
         return playoffs_report.RACE_SEEDS
     return None
 
@@ -495,32 +517,44 @@ def team_playoffs(context: Week, entry: LeagueLineup) -> TeamPlayoffs:
         race = _race(context, league, roster.roster_id, bracket, weeks)
     if isinstance(race, str):
         return replace(_title(context, entry, roster, bracket, weeks), race_skipped=race)
-    return replace(_title(context, entry, roster, bracket, weeks), race=race)
+    return replace(_title(context, entry, roster, bracket, weeks, race), race=race)
 
 
-def _title(
+def _title(  # noqa: PLR0913, PLR0917 - what `team_playoffs` has read, passed on whole
     context: Week,
     entry: LeagueLineup,
     roster: Roster,
     bracket: Sequence[BracketMatch],
     weeks: _LeagueWeeks,
+    race: PlayoffRace | None = None,
 ) -> TeamPlayoffs:
-    """The chance to win the title through the bracket as Sleeper has it now."""
+    """The chance to win the title through the bracket.
+
+    With the chance to make the playoffs, it is through each bracket the regular season may
+    end with. Without, it is through the bracket as Sleeper has it now.
+    """
     first_week = entry.league.settings.playoff_week_start or 0
     path = title_path(bracket)
     if not path:
         return TeamPlayoffs(entry, skipped=playoffs_report.NO_BRACKET)
     teams = {team for match in path for team in match.teams}
-    if roster.roster_id not in teams:
+    if race is None and roster.roster_id not in teams:
         early = context.week < first_week
         return TeamPlayoffs(
             entry, skipped=playoffs_report.NOT_IN_YET if early else playoffs_report.NOT_IN
         )
     rounds = max(match.round_number for match in bracket)
     round_type = entry.league.settings.playoff_round_type
-    odds = title_odds(path, round_weeks(first_week, round_type, rounds), weeks.chance)
+    played = round_weeks(first_week, round_type, rounds)
+    odds = title_odds(path, played, weeks.chance)
+    seeded = None
+    if race is not None:
+        order = seeds(race.records)
+        slots = {team: order.index(team) for team in teams}
+        seeded = seeded_title(path, slots, race.odds, played, weeks.chance)
+        teams |= set(seeded.title)
     names = {team: weeks.names.get(team, f"Team {team}") for team in teams}
-    outlook = PlayoffOutlook(roster.roster_id, names, odds, context.week, first_week)
+    outlook = PlayoffOutlook(roster.roster_id, names, odds, context.week, first_week, seeded)
     return TeamPlayoffs(entry, outlook)
 
 

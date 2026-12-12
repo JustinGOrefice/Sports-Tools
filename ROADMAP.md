@@ -1390,15 +1390,31 @@ rough order of value for the effort:
    their brackets by record and then points. Whether 1 re-seeds the later rounds is not
    known, and with four playoff teams it would not show.
 
-   Left out so far: the title chance before the playoffs still comes from the bracket as
-   the standings have it, and the simulated seedings do not feed it; tiebreakers other
-   than points; and divisions.
+   Left out so far: tiebreakers other than points, and divisions.
 
    It was run against the owner's leagues on 2026-12-11, the Friday of week 14, the last
    week of one league's regular season. The chances added up to the number of playoff
    places and of byes, the bracket Sleeper had filled matched the standings as ranked, the
    league already in its playoffs gave no chance to make them, and the league without
    playoffs was skipped as before. No result of that run is recorded here.
+
+   The title chance before the playoffs took in those seedings the same day. Each run of
+   the games left ends in a seeding of the playoff places, and the bracket's places are
+   filled from it: Sleeper's bracket, filled from the standings as they are, gives each
+   place its seed. The chance through each seeding is exact, as before, and counts by the
+   share of the runs that end in it, so a team outside the bracket on today's standings
+   has a title chance too. Each pair of teams' chance in a round is worked out once, so
+   even the near 18,000 seedings of a made-up league eight weeks from the playoffs took
+   about a quarter of a second. To fill the places safely, the bracket must also pair its
+   teams as a bracket seeded in that order does: first-round seeds that add up alike, and
+   byes that wait for the right winners. When it does not, the chance to make the
+   playoffs is left out with the reason, and the title chance uses the bracket as it is.
+
+   It was run against the owner's leagues the same day. In the league in its last
+   regular-season week, the bracket passed that check, the title chances added up to one
+   and the chances to reach the final to two, and the owner's team, outside the bracket on
+   the day's standings, had a chance at the title for the first time. The web app's
+   Playoffs tab showed the same lines. No result of that run is recorded here.
 3. **Prop lines as projection input.** Player prop markets are a strong signal for the
    start/sit engine. The Phase 5 client can read them, one game at a time, and nothing
    does yet: reading them every day is one of the points where "Decisions" moves the odds

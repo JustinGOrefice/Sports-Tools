@@ -714,6 +714,23 @@ export const racePage: PlayoffsPage = {
       ],
     },
   },
-  playoffs: null,
-  skipped: "Your team is not in the playoff bracket as the standings stand now.",
+  playoffs: {
+    headline: ["Chance to win the title: 9%. Chance to reach the final: 21%."],
+    table_lead: "Each team that can still win it, with its chance to reach the final and to win it:",
+    table: {
+      header: ["Team", "Final", "Title"],
+      rows: [
+        ["Top Seed", "74%", "45%"],
+        ["Rival Squad", "52%", "28%"],
+        ["Third Team", "37%", "15%"],
+        ["Synthetic Squad (you)", "21%", "9%"],
+        ["Fifth Team", "16%", "3%"],
+      ],
+    },
+    cautions: [
+      "The playoffs start in week 15. The chance to win the title takes in every bracket the " +
+        "games before then may seed, each as often as the runs of those games seed it.",
+    ],
+  },
+  skipped: null,
 };

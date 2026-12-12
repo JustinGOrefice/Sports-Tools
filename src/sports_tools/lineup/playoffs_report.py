@@ -10,7 +10,7 @@ from datetime import datetime
 
 from sports_tools.lineup.confidence import SAME_GAME_LINK
 from sports_tools.lineup.playoffs import MatchOdds, TitleOdds
-from sports_tools.lineup.race import RUNS, RaceOdds, Record, seeds
+from sports_tools.lineup.race import RUNS, RaceOdds, Record, SeededTitle, seeds
 from sports_tools.lineup.report import percent
 from sports_tools.projections.nflverse import ATTRIBUTION
 from sports_tools.sleeper.lineup import LeagueLineup
@@ -58,13 +58,15 @@ NOTES = (
     "The chance to make the playoffs plays out the regular season's games left "
     f"{RUNS:,} times, with each team's score in a week as below, and ranks the teams by "
     "record, then by points scored, as Sleeper seeds its bracket. A team is shown at 0% or "
-    "100% only when its wins alone settle it.",
+    "100% only when its wins alone settle it. Until the playoffs start, the chance to win the "
+    "title is the chance through each bracket those runs seed, weighted by how often they "
+    "seed it.",
     "The chance to win the title follows each team through the bracket. A match goes to the "
     "team that scores more over its round, and a team's score in a week is treated as the "
     "chance to win a matchup treats it: each starter's score spread normally around his "
     "projection, with two players in one game linked by the same setting as the start/sit "
-    f"calls, which is {SAME_GAME_LINK:g}. Weeks and rounds are independent, so the chance is "
-    "worked out exactly, without a simulation.",
+    f"calls, which is {SAME_GAME_LINK:g}. Weeks and rounds are independent, so the chance "
+    "through a bracket is worked out exactly, without a simulation.",
     "This week's lineups count as they are set now, with the points scored so far. In a later "
     "week every team, yours included, counts with the lineup the start/sit engine would set, "
     "with the injury statuses of today. A week of a round already played counts at Sleeper's "
@@ -87,6 +89,9 @@ class PlayoffOutlook:
     # The week the figures are from, and the league's first week of playoffs.
     week: int
     first_week: int
+    # Before the playoffs, the chances through each bracket the regular season may end
+    # with, in place of the bracket as it is now. None once the playoffs are set.
+    seeded: SeededTitle | None = None
 
 
 @dataclass(frozen=True)
@@ -156,6 +161,8 @@ def _opponents(outlook: PlayoffOutlook, odds: MatchOdds) -> str:
 def headline(outlook: PlayoffOutlook) -> list[str]:
     """The user's chance at the title, and at the next match on the way."""
     odds, mine = outlook.odds, outlook.mine
+    if outlook.seeded is not None:
+        return _seeded_headline(outlook.seeded, mine)
     winner = odds.final.match.winner
     if winner is not None:
         return [YOU_WON if winner == mine else f"{outlook.names[winner]} won the title."]
@@ -174,20 +181,37 @@ def headline(outlook: PlayoffOutlook) -> list[str]:
     return lines
 
 
+def _seeded_headline(seeded: SeededTitle, mine: int) -> list[str]:
+    """The user's chance at the title before the playoffs, over every seeding to come.
+
+    No match is named next: who plays whom waits on the regular season's games left.
+    """
+    title = seeded.title.get(mine, 0.0)
+    if title == 0.0:
+        return [OUT]
+    final = chance_text(seeded.final.get(mine, 0.0))
+    return [f"Chance to win the title: {chance_text(title)}. Chance to reach the final: {final}."]
+
+
 def table_rows(outlook: PlayoffOutlook) -> list[tuple[str, str, str]]:
     """Every team that can still win the title, with its chance to reach the final and win it.
 
     Each row is the team's name, the user's marked, and the two chances as text, in the
     order of `TABLE_HEADER`.
     """
-    odds = outlook.odds
+    if outlook.seeded is not None:
+        seeded = outlook.seeded
+        found = [(team, seeded.final[team], seeded.title[team]) for team in seeded.contenders()]
+    else:
+        odds = outlook.odds
+        found = [(team, odds.reach_final(team), odds.title(team)) for team in odds.contenders()]
     return [
         (
             outlook.names[team] + (" (you)" if team == outlook.mine else ""),
-            chance_text(odds.reach_final(team)),
-            chance_text(odds.title(team)),
+            chance_text(final),
+            chance_text(title),
         )
-        for team in odds.contenders()
+        for team, final, title in found
     ]
 
 
@@ -258,7 +282,13 @@ def cautions(outlook: PlayoffOutlook) -> list[str]:
     if odds.final.decided:
         return []
     lines = []
-    if outlook.week < outlook.first_week:
+    if outlook.seeded is not None:
+        lines.append(
+            f"The playoffs start in week {outlook.first_week}. The chance to win the title "
+            "takes in every bracket the games before then may seed, each as often as the runs "
+            "of those games seed it."
+        )
+    elif outlook.week < outlook.first_week:
         lines.append(
             f"The playoffs start in week {outlook.first_week}. The bracket is Sleeper's from the "
             "standings as they are, so the games before then can still change it."

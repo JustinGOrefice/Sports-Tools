@@ -16,7 +16,14 @@ from sports_tools.projections.outlook import Projector
 from sports_tools.sleeper.lineup import fetch_leagues, fetch_lineups
 from sports_tools.sleeper.models import TWO_WEEK_FINAL
 from sports_tools.weekly import Week, team_matchup, team_playoffs
-from tests.fakes import LEAGUE_ID, SEASON, USER_ID, FakeSleeper, standard_sleeper
+from tests.fakes import (
+    LEAGUE_ID,
+    SEASON,
+    USER_ID,
+    FakeSleeper,
+    roster_json,
+    standard_sleeper,
+)
 from tests.test_cli_matchups import (
     ATTRIBUTION,
     FRIDAY,
@@ -387,3 +394,56 @@ def test_a_team_whose_roster_has_gone_is_not_in_the_bracket(sleeper: FakeSleeper
         found = team_playoffs(context, entry)
 
     assert (found.outlook, found.skipped) == (None, playoffs_report.NOT_IN)
+
+
+def four_teams(sleeper: FakeSleeper) -> None:
+    """Two more made-up teams with nobody on them, and the rival ahead on points.
+
+    Team 3 leads at 9-5 and the rival is second on points at 8-5-1, so Sleeper's final is
+    theirs, but this week's games still to play can change it.
+    """
+    before_the_playoffs(sleeper, playoff_teams=2)
+    rosters = sleeper.routes[f"/league/{LEAGUE_ID}/rosters"]
+    rosters[1]["settings"] = rosters[1]["settings"] | {"fpts": 1460, "fpts_decimal": 0}
+    for roster_id, wins, points in ((3, 9, 1300), (4, 2, 1100)):
+        rosters.append(
+            roster_json(
+                roster_id=roster_id,
+                owner_id=None,
+                starters=[],
+                players=[],
+                reserve=[],
+                settings={"wins": wins, "losses": 14 - wins, "ties": 0, "fpts": points},
+            )
+        )
+        sleeper.routes[f"/league/{LEAGUE_ID}/matchups/15"].append(
+            {"roster_id": roster_id, "matchup_id": 2, "points": 0.0, "starters": [], "players": []}
+        )
+    sleeper.routes[BRACKET] = [{"r": 1, "m": 1, "t1": 3, "t2": 2, "p": 1}]
+
+
+def test_a_team_outside_the_bracket_now_has_a_chance_at_the_title(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    four_teams(sleeper)
+
+    assert run(sleeper, settings, "--league", LEAGUE_ID) == 0
+
+    # The user makes the final only by beating the rival this week, and then meets team 3,
+    # which has nobody to score: the chance at the title is the chance to make it.
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[4:15] == [
+        "  2 of 4 teams make it, after the games of week 15.",
+        f"  {RACE_LEAD}",
+        "    Team                                      Record    Points  Playoffs",
+        "    Team 3                                       9-5   1300.00      >99%",
+        "    Rival Manager                              8-5-1   1460.00       93%",
+        "    Synthetic Squad (you)                      8-5-1   1450.62        7%",
+        "    Team 4                                      2-12   1100.00        0%",
+        "  Chance to win the title: 7%. Chance to reach the final: 7%.",
+        f"  {TABLE_LEAD}",
+        "    Team                                      Final  Title",
+        "    Rival Manager                               93%    93%",
+    ]
+    assert lines[16] == "    Team 3                                     >99%    <1%"
+    assert lines[17].startswith("  The playoffs start in week 16. The chance to win the title")

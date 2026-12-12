@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -35,7 +36,7 @@ from sports_tools.lineup.playoffs_report import (
     table_rows,
     weeks_label,
 )
-from sports_tools.lineup.race import RaceOdds, Record
+from sports_tools.lineup.race import RaceOdds, Record, SeededTitle
 from sports_tools.projections.nflverse import ATTRIBUTION
 from sports_tools.sleeper.lineup import LeagueLineup
 from sports_tools.sleeper.models import League
@@ -275,3 +276,34 @@ def test_the_race_comes_first_and_stands_beside_a_league_without_a_bracket() -> 
         f"  {RACE_SEEDS}",
         f"  {NOT_IN_YET}",
     ]
+
+
+def seeded(title: float = 0.02) -> PlayoffOutlook:
+    """The made-up league a week before its playoffs, over the seedings to come."""
+    chances = SeededTitle(
+        final={1: 0.62, 2: 0.55, 3: 0.07, 4: 0.4, 5: 0.36, 6: 0.0},
+        title={1: 0.4, 2: 0.3, 3: title, 4: 0.16, 5: 0.12, 6: 0.0},
+    )
+    return replace(outlook(week=14), seeded=chances)
+
+
+def test_before_the_playoffs_the_title_chance_is_over_every_seeding() -> None:
+    found = seeded()
+
+    # No match is named next: who plays whom waits on this week's games.
+    assert headline(found) == ["Chance to win the title: 2%. Chance to reach the final: 7%."]
+    assert table_rows(found) == [
+        ("First Seed", "62%", "40%"),
+        ("Second Seed", "55%", "30%"),
+        ("Fourth Team", "40%", "16%"),
+        ("Fifth Team", "36%", "12%"),
+        ("Synthetic Squad (you)", "7%", "2%"),
+    ]
+    assert cautions(found)[0] == (
+        "The playoffs start in week 15. The chance to win the title takes in every bracket "
+        "the games before then may seed, each as often as the runs of those games seed it."
+    )
+
+
+def test_a_team_its_wins_leave_out_of_the_playoffs_is_out_of_the_running() -> None:
+    assert headline(seeded(title=0.0)) == [OUT]
