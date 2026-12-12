@@ -13,8 +13,9 @@ such as a parlay over games on different days, or logged without a kickoff canno
 to one game, and is kept apart.
 
 A prop logged with its player rides on him as well, when he starts in one of the week's
-lineups: his name must match the starter's, and his game must be the bet's. A prop whose
-game is given in other words is tied to the game through him, when it kicks off that day.
+lineups: his name must match the starter's, and his game must be the bet's. An NFL prop
+whose game is in the owner's own words, naming no team, is tied to the game through him,
+when it kicks off that day.
 """
 
 import re
@@ -154,6 +155,11 @@ def _day(moment: datetime) -> date:
     return moment.astimezone(PENNSYLVANIA).date()
 
 
+def teams_named(text: str) -> set[str]:
+    """The NFL teams a bet's game names, by nickname."""
+    return {team for team in NFL_TEAMS if named_in(text, team)}
+
+
 def game_of(bet: Bet, games: Sequence[Game]) -> Game | None:
     """The game a bet is on, among `games`. None when it is on none of them, or on several.
 
@@ -161,7 +167,7 @@ def game_of(bet: Bet, games: Sequence[Game]) -> Game | None:
     another game is on more than one, whatever day that game is.
     """
     kickoff = bet.kickoff
-    named = {team for team in NFL_TEAMS if named_in(bet.event, team)}
+    named = teams_named(bet.event)
     if bet.sport != NFL or kickoff is None or not named:
         return None
     found = [
@@ -191,14 +197,17 @@ def _on_day(bet: Bet, game: Game) -> bool:
 def player_of(bet: Bet, named: Named, game: Game | None) -> tuple[PlayerOutlook, Game] | None:
     """The starter a prop is on, with his game. None when it names nobody, or more than one.
 
-    He must play in the bet's game when it has one, and on the bet's day when it has none.
+    He must play in the bet's game when it has one. An NFL bet whose game names no team is
+    in the owner's own words, so his game is the one he plays on the bet's day. Any other
+    bet without a game, on another sport or on several games, is on none of his.
     """
-    if bet.player is None:
+    if bet.player is None or bet.sport != NFL:
         return None
+    own_words = game is None and not teams_named(bet.event)
     found = [
         (player, his)
         for player, his in named.get(name_key(bet.player), {}).values()
-        if his == game or (game is None and _on_day(bet, his))
+        if his == game or (own_words and _on_day(bet, his))
     ]
     return found[0] if len(found) == 1 else None
 

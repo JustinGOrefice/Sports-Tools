@@ -281,6 +281,31 @@ def test_a_prop_in_other_words_is_tied_to_its_game_through_its_player() -> None:
     assert found.other_bets == (undated,)
 
 
+@pytest.mark.parametrize(
+    "fields",
+    [
+        # Another sport, on the same Sunday, with a player who shares a starter's name.
+        {"sport": "basketball_nba", "event": "Made-up Hoops at Other Hoops"},
+        # A parlay over two games of the day, one of them his.
+        {"event": "Parlay: Chiefs and Dolphins", "market": "parlay", "point": None},
+        # A game the week has not got.
+        {"event": "Arizona Cardinals at Denver Broncos"},
+    ],
+)
+def test_a_prop_apart_from_every_game_is_not_tied_to_a_player_either(
+    fields: dict[str, object],
+) -> None:
+    alpha = team("Alpha League", [starter("Wade Receiver", "MIA", 9.0)], [])
+    apart = prop("Wade Receiver", **fields)
+
+    found = tally(report(alpha), SCHEDULE, [apart])
+
+    (game,) = found.games
+    assert game.bets == ()
+    assert found.players == ()
+    assert found.other_bets == (apart,)
+
+
 def test_a_prop_is_not_tied_to_a_player_outside_its_game() -> None:
     # The bet is on the KC game, and the only Wade Receiver plays in the late game.
     alpha = team("Alpha League", [starter("Wade Receiver", "MIA", 9.0)], [])

@@ -354,14 +354,15 @@ Leagues left out
   game names, by nickname such as "Chiefs", plays in that game. A bet logged with `bets add
   --game` always does. One logged without a kickoff, on another sport or on more than one
   game, such as a parlay with legs in two games, is listed apart, and so is one on a game
-  that is over and not yet settled.
+  that is over and not yet settled. "Of your own money" leaves out bonus bets, which put
+  none at risk; "to win" is the profit, without the stake back. The log is
+  `SPORTS_TOOLS_BETS_FILE`, as for `bets`; without one, only the lineups count.
 - **Props.** A prop logged with `--player` counts on its player as well as on its game,
   when he starts in one of the week's lineups in that game. His name is matched in full,
-  whatever its case, punctuation or a suffix such as Jr. A prop whose game is in your own
-  words is tied to the game through its player, when it kicks off that day. A prop on a
-  player in no lineup, or on a name two starters share, counts on its game alone. "Of your own money" leaves out bonus bets, which put none at risk; "to win"
-  is the profit, without the stake back. The log is `SPORTS_TOOLS_BETS_FILE`, as for
-  `bets`; without one, only the lineups count.
+  whatever its case, punctuation or a suffix such as Jr. An NFL prop whose game is in your
+  own words and names no team, such as `--event "Passing yards"`, is tied to the game
+  through its player, when it kicks off that day. A prop on a player in no lineup, or on a
+  name two starters share, counts on its game alone.
 - It shows what rides where and gives no advice on it. The output is real league and bet
   data, so it stays out of the repository.
 

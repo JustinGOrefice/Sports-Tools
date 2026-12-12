@@ -1317,8 +1317,9 @@ rough order of value for the effort:
    --player` fills and which a moneyline, a spread or a total refuses, and a prop's line
    names him. A prop counts on its player when he starts in one of the week's lineups in
    the bet's game, matched by his full name whatever its case, punctuation or suffix, and
-   a prop whose game is in the owner's words is tied to the game through him when it
-   kicks off that day. A player in two places, lineups and props, is listed with his open
+   an NFL prop whose game is in the owner's words, naming no team, is tied to the game
+   through him when it kicks off that day. A prop on another sport or on several games
+   stays apart. A player in two places, lineups and props, is listed with his open
    bets.
 
    Left out so far: a prop on a player in none of the week's lineups, which counts on its
