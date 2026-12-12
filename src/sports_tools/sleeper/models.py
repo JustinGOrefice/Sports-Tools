@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 # Sleeper marks an empty starting slot with this player id.
 EMPTY_SLOT = "0"
@@ -21,6 +21,11 @@ BUDGET_WAIVER_TYPE = 2
 
 # The value of a league's type when its rosters carry over from one season to the next.
 DYNASTY_LEAGUE_TYPE = 2
+
+# The values of a league's playoff_round_type when the final lasts two weeks, and when
+# every round does. Otherwise each round lasts one week.
+TWO_WEEK_FINAL = 1
+TWO_WEEK_ROUNDS = 2
 
 # The status of a draft in which every pick has been made, and the type of a draft in
 # which players are bought and not picked in turn.
@@ -130,6 +135,8 @@ class LeagueSettings(SleeperModel):
     # 1 when each team also plays the league's median score each week.
     league_average_match: int | None = None
     playoff_week_start: int | None = None
+    # How many weeks a playoff round lasts: see TWO_WEEK_FINAL and TWO_WEEK_ROUNDS.
+    playoff_round_type: int | None = None
     reserve_slots: int | None = None
     taxi_slots: int | None = None
     waiver_type: int | None = None
@@ -216,6 +223,50 @@ class Matchup(SleeperModel):
     players: StrList = Field(default_factory=list)
     starters_points: FloatList = Field(default_factory=list)
     players_points: FloatMap = Field(default_factory=dict)
+
+
+class BracketSource(SleeperModel):
+    """Where a side of a bracket match comes from: the winner or the loser of a match."""
+
+    winner: int | None = Field(default=None, alias="w")
+    loser: int | None = Field(default=None, alias="l")
+
+
+class BracketMatch(SleeperModel):
+    """One match of a playoff bracket, as Sleeper documents it.
+
+    Each side holds a roster id once its team is known, and its source names the match
+    whose winner or loser fills it. The winner and loser are set once the match is decided.
+    """
+
+    round_number: int = Field(alias="r")
+    number: int = Field(alias="m")
+    team1: int | None = Field(default=None, alias="t1")
+    team2: int | None = Field(default=None, alias="t2")
+    winner: int | None = Field(default=None, alias="w")
+    loser: int | None = Field(default=None, alias="l")
+    team1_from: BracketSource | None = Field(default=None, alias="t1_from")
+    team2_from: BracketSource | None = Field(default=None, alias="t2_from")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _source_in_place_of_team(cls, data: object) -> object:
+        """Sleeper's documentation also shows a side's source where its team would be."""
+        if not isinstance(data, dict):
+            return data
+        found = dict(data)
+        for side in ("t1", "t2"):
+            value = found.get(side)
+            if isinstance(value, dict):
+                found[side] = None
+                if found.get(f"{side}_from") is None:
+                    found[f"{side}_from"] = value
+        return found
+
+    @property
+    def teams(self) -> tuple[int, ...]:
+        """The teams known to play in it."""
+        return tuple(team for team in (self.team1, self.team2) if team is not None)
 
 
 class DraftSettings(SleeperModel):

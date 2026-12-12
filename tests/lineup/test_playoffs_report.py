@@ -1,0 +1,176 @@
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+
+from sports_tools.lineup.playoffs import title_odds, title_path
+from sports_tools.lineup.playoffs_report import (
+    IN_FINAL,
+    NO_TEAM,
+    NOTES,
+    OUT,
+    TABLE_LEAD,
+    TWO_WEEKS,
+    YOU_WON,
+    PlayoffOutlook,
+    PlayoffsReport,
+    TeamPlayoffs,
+    cautions,
+    chance_text,
+    headline,
+    notes,
+    render_text,
+    table,
+    weeks_label,
+)
+from sports_tools.projections.nflverse import ATTRIBUTION
+from sports_tools.sleeper.lineup import LeagueLineup
+from sports_tools.sleeper.models import League
+from tests.fakes import league_json
+from tests.lineup.builders import player, team_lineup
+from tests.lineup.test_playoffs import WEEKS, lower_wins, match, six_teams
+
+NAMES = {
+    1: "First Seed",
+    2: "Second Seed",
+    3: "Synthetic Squad",
+    4: "Fourth Team",
+    5: "Fifth Team",
+    6: "Sixth Team",
+}
+
+
+def outlook(
+    mine: int = 3,
+    *,
+    week: int = 15,
+    weeks: dict[int, tuple[int, ...]] | None = None,
+    **decided: dict[str, Any],
+) -> PlayoffOutlook:
+    odds = title_odds(title_path(six_teams(**decided)), weeks or WEEKS, lower_wins)
+    return PlayoffOutlook(mine, NAMES, odds, week, first_week=15)
+
+
+def test_a_certain_chance_is_shown_as_certain() -> None:
+    assert [chance_text(chance) for chance in (0.0, 1.0, 0.999, 0.001, 0.25)] == [
+        "0%",
+        "100%",
+        ">99%",
+        "<1%",
+        "25%",
+    ]
+
+
+def test_weeks_are_named_one_or_two_at_a_time() -> None:
+    assert weeks_label([15]) == "week 15"
+    assert weeks_label([14, 15]) == "weeks 14 and 15"
+
+
+def test_the_headline_gives_the_title_and_the_next_match() -> None:
+    assert headline(outlook()) == [
+        "Chance to win the title: 7%. Chance to reach the final: 19%.",
+        "Next: round 1, in week 15, against Sixth Team. Chance to win it: 75%.",
+    ]
+
+
+def test_a_team_with_a_bye_may_meet_more_than_one_team_next() -> None:
+    assert headline(outlook(1))[1] == (
+        "Next: round 2, in week 16, against Synthetic Squad (75%) or Sixth Team (25%). "
+        "Chance to win it: 75%."
+    )
+
+
+def test_a_team_in_the_final_is_told_so() -> None:
+    lines = headline(outlook(1, m1={"w": 3, "l": 6}, m3={"t2": 3, "w": 1, "l": 3}, m6={"t1": 1}))
+
+    assert lines[0] == f"Chance to win the title: 75%. {IN_FINAL}"
+    assert lines[1].startswith("Next: the final, in week 17, against Second Seed (75%) or ")
+
+
+def test_a_bye_names_no_opponent() -> None:
+    # Team 3 has a bye in round 1, so it is sure of the final, where team 1 waits.
+    bracket = [match(1, 1, t1=3), match(2, 2, t1_from={"w": 1}, t2=1)]
+    odds = title_odds(title_path(bracket), {1: (15,), 2: (16,)}, lower_wins)
+
+    assert headline(PlayoffOutlook(3, NAMES, odds, 15, first_week=15)) == [
+        f"Chance to win the title: 25%. {IN_FINAL}"
+    ]
+
+
+def test_a_team_knocked_out_is_told_so() -> None:
+    assert headline(outlook(6, m1={"w": 3, "l": 6})) == [OUT]
+
+
+@pytest.mark.parametrize(("mine", "expected"), [(4, YOU_WON), (1, "Fourth Team won the title.")])
+def test_once_the_final_is_decided_its_winner_is_named(mine: int, expected: str) -> None:
+    decided = outlook(
+        mine,
+        m1={"w": 3, "l": 6},
+        m2={"w": 4, "l": 5},
+        m3={"t2": 3, "w": 1, "l": 3},
+        m4={"t2": 4, "w": 4, "l": 2},
+        m6={"t1": 1, "t2": 4, "w": 4, "l": 1},
+    )
+
+    assert headline(decided) == [expected]
+    assert table(decided) == []
+    assert cautions(decided) == []
+
+
+def test_the_table_lists_each_team_that_can_still_win_it() -> None:
+    assert table(outlook()) == [
+        "Team                                      Final  Title",
+        "First Seed                                  75%    56%",
+        "Second Seed                                 75%    28%",
+        "Synthetic Squad (you)                       19%     7%",
+        "Fourth Team                                 19%     5%",
+        "Fifth Team                                   6%     2%",
+        "Sixth Team                                   6%     2%",
+    ]
+
+
+def test_the_cautions_say_when_the_bracket_may_change_and_when_rounds_last_two_weeks() -> None:
+    early = outlook(week=14, weeks={1: (15, 16), 2: (17, 18), 3: (19, 20)})
+
+    assert cautions(early) == [
+        "The playoffs start in week 15. The bracket is Sleeper's from the standings as they "
+        "are, so the games before then can still change it.",
+        TWO_WEEKS,
+    ]
+    assert cautions(outlook()) == []
+
+
+def test_the_report_shows_each_league() -> None:
+    league = League.model_validate(league_json())
+    lineup = team_lineup([("QB", player("Quinn", "QB", 20.0))])
+    other = League.model_validate(league_json(league_id="2", name="Commissioner Only"))
+    report = PlayoffsReport(
+        2026,
+        15,
+        datetime(2026, 12, 17, 12, tzinfo=UTC),
+        [
+            TeamPlayoffs(LeagueLineup(league, lineup), outlook()),
+            TeamPlayoffs(LeagueLineup(other, None), skipped=NO_TEAM),
+        ],
+        source_note="What the projections do not know.",
+    )
+
+    assert render_text(report) == "\n".join(
+        [
+            "Chance to win the championship, from week 15 of 2026",
+            "",
+            "Synthetic League (2026): Synthetic Squad",
+            "  Chance to win the title: 7%. Chance to reach the final: 19%.",
+            "  Next: round 1, in week 15, against Sixth Team. Chance to win it: 75%.",
+            f"  {TABLE_LEAD}",
+            *(f"    {row}" for row in table(outlook())),
+            "",
+            "Commissioner Only (2026)",
+            f"  {NO_TEAM}",
+            "",
+            *NOTES,
+            "What the projections do not know.",
+            ATTRIBUTION,
+        ]
+    )
+    assert notes(PlayoffsReport(2026, 15, report.generated, [])) == [*NOTES, ATTRIBUTION]

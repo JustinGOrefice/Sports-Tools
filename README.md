@@ -7,7 +7,8 @@ league's scoring, recommends who to start, with a confidence for each call, and 
 free agents worth picking up, with a drop for each. It flags what a change before kickoff
 can still fix in the lineups you have set: a starter on a bye, ruled out or questionable,
 and an empty slot. It gives the chance to win each week's matchup, as you have set the
-lineup and with the start/sit changes. It looks back as well, and grades the lineups you set, the picks you
+lineup and with the start/sit changes, and the chance to win each league's title through
+its playoff bracket. It looks back as well, and grades the lineups you set, the picks you
 drafted, the trades you made and the players you picked up and dropped. It also values the
 sportsbook promotions you enter and picks the best play for each, lists the prices at your
 books that beat the fair price, and keeps a log of your bets with their return and
@@ -33,6 +34,7 @@ uv run sports-tools projections   # projected points this week for each of your 
 uv run sports-tools start-sit     # who to start in each league, and what to change
 uv run sports-tools alerts        # starters on a bye, hurt or missing in the lineups you have set
 uv run sports-tools matchups      # the chance to win this week's matchup in each league
+uv run sports-tools playoffs      # the chance to win each league's title, through its bracket
 uv run sports-tools exposure      # what rides on each game: your starters, your opponents' and your bets
 uv run sports-tools waivers       # the free agents worth picking up, and who to drop
 uv run sports-tools review        # how the lineups you set did, week by week
@@ -58,8 +60,8 @@ The tool reads Sleeper through its [documented API](https://docs.sleeper.com/), 
 read-only and needs no login, so it can never change a lineup or submit a claim. It calls
 only documented endpoints and stays far below Sleeper's limit of 1,000 calls a minute.
 
-Responses are cached in your user cache directory, outside the repository: rosters and
-matchups for five minutes, leagues and drafts for up to an hour, and the player list for a
+Responses are cached in your user cache directory, outside the repository: rosters,
+matchups and playoff brackets for five minutes, leagues and drafts for up to an hour, and the player list for a
 day, as Sleeper asks. `--refresh` fetches everything again except the player list. Set
 `SPORTS_TOOLS_CACHE_DIR` to keep the cache somewhere else.
 
@@ -304,6 +306,48 @@ Synthetic League (2026), week 15: Synthetic Squad against Rival Squad
 - The backtest checks the start/sit calls against past seasons, not this chance to win.
   The output is real league data, opponents included, so it stays out of the repository.
 - The web app's league page shows the same figures and words on its Matchup tab.
+
+## Playoffs
+
+`sports-tools playoffs` gives the chance to win each league's championship, through the
+playoff bracket Sleeper keeps for it. With made-up teams, before round 1:
+
+```
+Chance to win the championship, from week 15 of 2026
+
+Synthetic League (2026): Synthetic Squad
+  Chance to win the title: 13%. Chance to reach the final: 25%.
+  Next: round 1, in week 15, against Made-Up Mavens. Chance to win it: 65%.
+  Each team that can still win it, with its chance to reach the final and to win it:
+    Team                                      Final  Title
+    Rival Squad                                 66%    41%
+    Placeholder Pros                            62%    29%
+    Synthetic Squad (you)                       25%    13%
+    Sample Sluggers                             21%     8%
+    Fixture Foes                                17%     6%
+    Made-Up Mavens                               9%     3%
+```
+
+- Each match goes to the team that scores more over its round, and each team's score in a
+  week is figured as `matchups` figures it. The weeks and the rounds are independent, so
+  the chance is worked out exactly through the bracket, without a simulation. For one week
+  it gives the same chance as `matchups` does for the lineups as set.
+- This week's lineups count as they are set, with the points scored so far. In a later
+  week every team, yours included, counts with the lineup `start-sit` would set, and with
+  today's injury statuses. A week of a round that has been played counts at Sleeper's
+  points.
+- A round lasts one week or two, by the league's settings. A round over two weeks goes to
+  the team that scores more over both, and the report says so.
+- The games for third and fifth place are left out: the title game is the last match a
+  team reaches by winning. A team with a bye is sure of its next round.
+- Before the playoffs start, Sleeper fills the bracket from the standings as they are, so
+  the games still to play can change it, and the report says that too. A league whose
+  bracket leaves your team out says so.
+- A best-ball league is skipped, and so is a league without playoffs.
+- `--league` looks at one league and `--source model` uses the usage model's projections.
+  It has no `--week`: it looks ahead from the week it is now.
+- The output is real league data, other teams included, so it stays out of the
+  repository.
 
 ## Exposure
 
@@ -1254,7 +1298,8 @@ src/sports_tools/   the package
   sleeper/          the Sleeper client, its models and the lineup view
   projections/      past results from nflverse, the baseline, the usage model and the spread
   lineup/           the lineup optimizer, the confidence in each call, the report, the
-                    alerts on the lineup as it is set and the chance to win the matchup
+                    alerts on the lineup as it is set, the chance to win the matchup and
+                    the chance to win the title
   waivers/          the free-agent pool, the ranked targets with drops and bids
   exposure/         what rides on each game across the leagues and the open bets
   review/           past weeks' lineups against the best there were and the tool's own,

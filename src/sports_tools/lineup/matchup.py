@@ -221,16 +221,21 @@ def _between(first: Sequence[Entry], second: Sequence[Entry], link: float) -> fl
     return sum(_covariance(one, other, link) for one in first for other in second)
 
 
-def win_chance(mine: Side, opponent: Side, link: float = SAME_GAME_LINK) -> float:
-    """The probability that the first team outscores the second."""
+def gap(mine: Side, opponent: Side, link: float = SAME_GAME_LINK) -> tuple[float, float]:
+    """How much the first team is expected to outscore the second by, and that gap's variance."""
     variance = (
         _variance(mine.entries, link)
         + _variance(opponent.entries, link)
         - 2.0 * _between(mine.entries, opponent.entries, link)
     )
+    return mine.points - opponent.points, max(variance, 0.0)
+
+
+def win_chance(mine: Side, opponent: Side, link: float = SAME_GAME_LINK) -> float:
+    """The probability that the first team outscores the second."""
+    expected, variance = gap(mine, opponent, link)
     # The gap between the scores is normal: its spread is the square root of its variance.
-    gap = mine.points - opponent.points
-    return chance_to_outscore(gap, math.sqrt(max(variance, 0.0)), 0.0, 0.0)
+    return chance_to_outscore(expected, math.sqrt(variance), 0.0, 0.0)
 
 
 def _swaps(

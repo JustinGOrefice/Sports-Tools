@@ -19,7 +19,7 @@ rules and a first real bet, the web app's service and, with the example promotio
 `promos`. Still to come are a look at the web app in a browser and on a phone, the owner's
 own promotions, a settled bet and a closing price. Three of the extras are built: lineup
 alerts, the chance to win a week's matchup and the exposure view, all three in the web app
-as well. Not built yet are hosting and a login for the web app, the scheduled jobs and
+as well, and the chance to win each league's title follows the second on the command line. Not built yet are hosting and a login for the web app, the scheduled jobs and
 notifications that wait for them, and the other extras.
 
 On 2026-12-10 the template was initialized as `sports-tools`, and the facts the first draft
@@ -1289,11 +1289,12 @@ rough order of value for the effort:
      reads Sleeper's matchups. A league that also plays each team against the median
      says that game is left out.
 
-   Left out so far: playoff odds over the rest of the season; the game against the
-   league's median, which needs every team's lineup projected; best-ball leagues; a
-   playoff round played over two weeks, which is read one week at a time; and any check
-   of the figure against past seasons, because the backtest replays made-up leagues
-   without opponents.
+   Left out so far: the chance to make the playoffs, which needs the rest of the regular
+   season played out against the standings and each league's tiebreakers; the game
+   against the league's median, which needs every team's lineup projected; best-ball
+   leagues; a playoff round played over two weeks, which `matchups` reads one week at a
+   time; and any check of the figure against past seasons, because the backtest replays
+   made-up leagues without opponents.
 
    It was run against the owner's leagues on 2026-12-11, in a week whose Thursday game
    had been played. The sums held, players in that game counted at their points, and a
@@ -1305,6 +1306,37 @@ rough order of value for the effort:
 
    The web app gained a Matchup tab on its league page the same day, which Phase 4
    records. It shows what the command prints, in the command's words.
+
+   The chance to win the title followed the same day, in
+   `src/sports_tools/lineup/playoffs.py`, with `sports-tools playoffs` to show it:
+
+   - It follows each team through the winners bracket Sleeper documents at
+     `/league/<league_id>/winners_bracket`. The games for third and fifth place come from
+     losers, so the title game is found as the last match a team reaches by winning, which
+     rests only on the fields the documentation describes.
+   - A match goes to the team that scores more over its round, and a team's score in a
+     week is normal as the chance to win a matchup has it. The weeks and the rounds are
+     independent, so the chance to reach each match and win it is worked out exactly
+     through the bracket. For one week it gives what `matchups` gives for the lineups as
+     set, which a test holds it to.
+   - This week counts as the lineups are set, with the points so far. A later week counts
+     every team with the lineup the start/sit engine would set, yours included, with
+     today's injury statuses. A week of a round already played counts at Sleeper's points.
+   - A round lasts one week or two by the league's `playoff_round_type`, which Sleeper
+     sends with the league's settings: 1 makes the final two weeks long and 2 every round.
+     The documentation does not describe the settings, so this was read from the owner's
+     leagues, where a league with the value 2 repeated its first round's games over two
+     weeks.
+   - With points still to be scored, a round's chance is kept off 0 and 1, so a figure
+     shown as certain means the games are over.
+   - Before the playoffs Sleeper fills the bracket from the standings as they are, and the
+     report says the games still to play can change it.
+
+   It was run against the owner's leagues on 2026-12-11, the Friday of week 14. A league
+   whose first round of two weeks had begun was figured over both weeks, a league whose
+   bracket left the owner's team out on the standings of the day said so, and a league in
+   which the owner has no players was skipped. That league's week 14 alone gave the
+   `matchups` figure to six places. No result of that run is recorded here.
 3. **Prop lines as projection input.** Player prop markets are a strong signal for the
    start/sit engine. The Phase 5 client can read them, one game at a time, and nothing
    does yet: reading them every day is one of the points where "Decisions" moves the odds

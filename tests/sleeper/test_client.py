@@ -87,6 +87,41 @@ def test_matchups(sleeper: FakeSleeper) -> None:
     assert mine.matchup_id == rival.matchup_id
 
 
+def test_winners_bracket(sleeper: FakeSleeper) -> None:
+    # The shape of Sleeper's documented example: a bye for the top two seeds, and the games
+    # for fifth and third place, whose teams come from losers.
+    sleeper.routes[f"/league/{LEAGUE_ID}/winners_bracket"] = [
+        {"r": 1, "m": 1, "t1": 3, "t2": 6, "w": None, "l": None, "t1_from": None},
+        {"r": 2, "m": 3, "t1": 1, "t2": None, "t2_from": {"w": 1}},
+        {"r": 2, "m": 5, "t1": None, "t2": None, "t1_from": {"l": 1}, "t2_from": {"l": 2}, "p": 5},
+        {"r": 3, "m": 6, "t1": 1, "t2": 4, "w": 4, "l": 1, "p": 1},
+    ]
+
+    first, bye, fifth, final = sleeper.client().winners_bracket(LEAGUE_ID)
+
+    assert (first.round_number, first.number, first.teams) == (1, 1, (3, 6))
+    assert first.team1_from is None
+    assert bye.team2_from is not None
+    assert (bye.team2_from.winner, bye.team2_from.loser) == (1, None)
+    assert fifth.team1_from is not None
+    assert fifth.team1_from.loser == 1
+    assert fifth.teams == ()
+    assert (final.winner, final.loser) == (4, 1)
+
+
+def test_a_league_without_playoffs_has_no_bracket(sleeper: FakeSleeper) -> None:
+    # Sleeper answers null for a league without playoffs.
+    sleeper.routes[f"/league/{LEAGUE_ID}/winners_bracket"] = None
+
+    assert sleeper.client().winners_bracket(LEAGUE_ID) == []
+
+
+def test_how_long_a_playoff_round_lasts_is_read(sleeper: FakeSleeper) -> None:
+    sleeper.routes[f"/league/{LEAGUE_ID}"]["settings"]["playoff_round_type"] = 2
+
+    assert sleeper.client().league(LEAGUE_ID).settings.playoff_round_type == 2
+
+
 def test_transactions(sleeper: FakeSleeper) -> None:
     # The two examples of Sleeper's documentation, with made-up ids.
     sleeper.routes[f"/league/{LEAGUE_ID}/transactions/1"] = [
