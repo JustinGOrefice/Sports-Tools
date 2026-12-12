@@ -1,5 +1,5 @@
 import { paths } from "./api";
-import { Loaded, ReloadButton, Tag, WeekPicker } from "./components";
+import { Loaded, Prose, ReloadButton, Tag, WeekPicker } from "./components";
 import { plural } from "./format";
 import { links } from "./router";
 import type { Overview, TeamSummary } from "./types";
@@ -20,7 +20,9 @@ function TeamCard({ team, week }: { team: TeamSummary; week: number | undefined 
           </span>
         )}
         {league.team_name !== null && (
-          <span>{team.summary ?? "This team has no players."}</span>
+          <span>
+            <Prose text={team.summary ?? "This team has no players."} />
+          </span>
         )}
         {team.summary !== null && (
           <span className="tags">

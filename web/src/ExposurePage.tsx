@@ -1,5 +1,5 @@
 import { paths } from "./api";
-import { Lines, Loaded, Notes, Outline, ReloadButton, WeekPicker } from "./components";
+import { Lines, Loaded, Notes, Outline, Prose, ReloadButton, WeekPicker } from "./components";
 import { links } from "./router";
 import type { ExposurePage as Exposure } from "./types";
 import { useReport } from "./useReport";
@@ -23,7 +23,9 @@ export function ExposurePage({ week }: { week?: number }) {
       >
         {(page) => (
           <>
-            <p className="soft">{page.heading}</p>
+            <p className="soft">
+              <Prose text={page.heading} />
+            </p>
             <WeekPicker
               weeks={page.weeks}
               current={page.current_week}

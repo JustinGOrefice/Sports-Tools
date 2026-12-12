@@ -19,6 +19,11 @@ describe("the backtest page", () => {
     expect(await screen.findByRole("heading", { name: "Backtest of the start/sit calls" })).toBeTruthy();
     expect(asked).toEqual(["/api/backtest"]);
     expect(screen.getByText(/replays past seasons/)).toBeTruthy();
+    // The command the page points to is shown as code, without the backticks.
+    expect(screen.getByText(/^A run reads no league/).querySelector("code")?.textContent).toBe(
+      "sports-tools backtest",
+    );
+    expect(screen.getByText(/^A run reads no league/).textContent).not.toContain("`");
     expect(screen.getByText(/from the app\./)).toBeTruthy();
     expect(document.querySelector("time")?.getAttribute("datetime")).toBe("2026-12-17T12:00:00Z");
     expect(screen.getByText("Seasons 2024 to 2025, 20 made-up leagues of 12 teams.")).toBeTruthy();

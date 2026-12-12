@@ -1,5 +1,5 @@
 import { paths } from "./api";
-import { Card, Loaded, Notes, ReloadButton, WeekPicker } from "./components";
+import { Card, Loaded, Notes, Prose, ReloadButton, WeekPicker } from "./components";
 import { links } from "./router";
 import type { AlertsPage as Alerts, TeamAlerts } from "./types";
 import { useReport } from "./useReport";
@@ -13,7 +13,11 @@ function TeamSection({ team, week }: { team: TeamAlerts; week: number | undefine
         <a href={links.lineup(league.league_id, week)}>{league.name}</a>
       </h2>
       {league.team_name !== null && <p className="soft">{league.team_name}</p>}
-      {team.remark !== null && <p>{team.remark}</p>}
+      {team.remark !== null && (
+        <p>
+          <Prose text={team.remark} />
+        </p>
+      )}
       {team.alerts.length > 0 && (
         <ul className="cards">
           {team.alerts.map((alert, index) => (
@@ -24,7 +28,9 @@ function TeamSection({ team, week }: { team: TeamAlerts; week: number | undefine
               tone={alert.certain ? "alert" : "warning"}
               reasons={[alert.remedy]}
             >
-              <span className="message">{alert.message}</span>
+              <span className="message">
+                <Prose text={alert.message} />
+              </span>
             </Card>
           ))}
         </ul>
@@ -52,7 +58,9 @@ export function AlertsPage({ week }: { week?: number }) {
       >
         {(page) => (
           <>
-            <p className="soft">{page.heading}</p>
+            <p className="soft">
+              <Prose text={page.heading} />
+            </p>
             <WeekPicker
               weeks={page.weeks}
               current={page.current_week}
