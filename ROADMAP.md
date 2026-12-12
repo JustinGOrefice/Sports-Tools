@@ -18,9 +18,9 @@ were `start-sit`, `waivers`, `alerts`, `smart-bets`, the bet log with the owner'
 rules and a first real bet, the web app's service and, with the example promotions,
 `promos`. Still to come are a look at the web app in a browser and on a phone, the owner's
 own promotions, a settled bet and a closing price. Three of the extras are built: lineup
-alerts, the chance to win a week's matchup and the exposure view, the last two in the web
-app as well. Not built yet are hosting and a login for the web app, the scheduled jobs and notifications that wait for them, and the other
-extras.
+alerts, the chance to win a week's matchup and the exposure view, all three in the web app
+as well. Not built yet are hosting and a login for the web app, the scheduled jobs and
+notifications that wait for them, and the other extras.
 
 On 2026-12-10 the template was initialized as `sports-tools`, and the facts the first draft
 could not check were read from the providers' own pages. The owner chose the projection
@@ -437,6 +437,19 @@ An Exposure page followed on 2026-12-11, beside the leagues in the main links. I
 what `sports-tools exposure` prints, from `/api/exposure`, with the report module's own
 lines as an outline, and takes the week picker's week. It reads the bet log, so when the
 betting pages are off it leaves the bets out and says so.
+
+An Alerts page followed on 2026-12-11, beside the leagues in the main links. It shows what
+`sports-tools alerts` prints, from `/api/alerts`: each league's alerts with the bench
+players who could take the slot, or the command's reason for a league it skips, with the
+report module's heading and notes. A slot that will not score is marked apart from a
+questionable starter, and each league's name leads to its lineup. The overview counts
+each league's alerts, so the leagues page shows them beside the start/sit summary. Both
+take the week picker's week. It was run against the owner's leagues on the Friday of week
+14, for that week and the next: neither had an alert, and the page said so in the
+command's words, with the command's reason for a team without players. The alerts were
+drawn at a phone's width over the made-up league, and that showed a fault on the leagues
+page, fixed the same day: each league's card had a tall gap under its name, from a style
+meant for a name beside a slot. No result of that run is recorded here.
 
 Left out so far: hosting, the login and a deployed copy, which wait for the owner's choice
 of host; settings that can be changed in the app, which would let a service with no login
@@ -1237,9 +1250,11 @@ rough order of value for the effort:
      fetched at most once a day. The client now says when it fetched the list, and the
      report shows it.
 
-   Left out so far: a notification sent to a phone, a run on a timer, a place in the web
-   app, and an injury report fresher than Sleeper's daily list, which needs a documented
-   source of its own.
+   Left out so far: a notification sent to a phone, a run on a timer, and an injury
+   report fresher than Sleeper's daily list, which needs a documented source of its own.
+
+   The web app gained an Alerts page the same day, and a count of each league's alerts on
+   its leagues page, which Phase 4 records.
 
    It was run against the owner's leagues on 2026-12-11. It flagged each questionable
    starter with the bench players who fit his slot and could still play, left out a

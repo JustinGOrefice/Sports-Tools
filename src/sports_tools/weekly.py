@@ -49,6 +49,10 @@ class Week:
     week: int
     now: datetime
 
+    def game_week(self) -> GameWeek:
+        """The week as the lineup alerts check it: its games, without projections."""
+        return GameWeek(self.projector.dataset.schedule, self.season, self.week, self.now)
+
 
 def places(entry: LeagueLineup) -> dict[str, str]:
     """Where each of a team's players sits now: a starting slot, the bench, reserve or taxi."""

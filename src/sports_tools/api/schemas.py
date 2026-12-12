@@ -10,9 +10,11 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
+from sports_tools.lineup import alerts as lineup_alerts
 from sports_tools.lineup import matchup_report
 from sports_tools.lineup import report as lineup_report
 from sports_tools.lineup.advice import Advice, BenchCall, Call, Change, Status
+from sports_tools.lineup.alerts import Alert, AlertReport, TeamAlerts
 from sports_tools.lineup.matchup import Entry, MatchupOutlook, Side
 from sports_tools.lineup.matchup_report import MatchupReport
 from sports_tools.lineup.report import Report, TeamAdvice
@@ -113,6 +115,9 @@ class TeamSummary(Schema):
     recommended_points: float | None
     changes: int
     coin_flips: int
+    # How many alerts its lineup has as it is set: a slot that will not score, or a starter
+    # to check. 0 when the lineup was not checked, as in a best-ball league.
+    alerts: int
 
 
 class OverviewOut(Schema):
@@ -229,6 +234,36 @@ class MatchupPage(Schema):
     notes: list[str]
 
 
+class AlertOut(Schema):
+    slot: str
+    # Whether the slot will score nothing as it stands, rather than only perhaps, as with a
+    # questionable starter.
+    certain: bool
+    # What is wrong, in a sentence or two.
+    message: str
+    # Who on the bench could take the slot, or why nobody there can.
+    remedy: str
+
+
+class TeamAlertsOut(Schema):
+    league: LeagueOut
+    alerts: list[AlertOut]
+    # What to say in place of alerts: why the lineup was not checked, or that nothing in it
+    # needs fixing. None when there are alerts.
+    remark: str | None
+
+
+class AlertsPage(Schema):
+    season: int
+    week: int
+    weeks: list[int]
+    current_week: int
+    generated: datetime
+    heading: str
+    teams: list[TeamAlertsOut]
+    notes: list[str]
+
+
 class SettingsOut(Schema):
     version: str
     sleeper_username: str | None
@@ -325,7 +360,7 @@ def league_out(entry: LeagueLineup) -> LeagueOut:
     )
 
 
-def team_summary(team: TeamAdvice) -> TeamSummary:
+def team_summary(team: TeamAdvice, alerts: int = 0) -> TeamSummary:
     lineup = lineup_out(team.advice)
     return TeamSummary(
         league=league_out(team.entry),
@@ -333,10 +368,17 @@ def team_summary(team: TeamAdvice) -> TeamSummary:
         recommended_points=lineup.recommended_points if lineup else None,
         changes=len(lineup.changes) if lineup else 0,
         coin_flips=sum(call.coin_flip for call in lineup.calls) if lineup else 0,
+        alerts=alerts,
     )
 
 
-def overview_out(user: str, report: Report, weeks: Weeks) -> OverviewOut:
+def overview_out(
+    user: str, report: Report, weeks: Weeks, alerts: AlertReport | None = None
+) -> OverviewOut:
+    """Every league with its start/sit summary, and with its alerts when they are given."""
+    counts = {
+        team.entry.league.league_id: len(team.alerts) for team in (alerts.teams if alerts else ())
+    }
     return OverviewOut(
         user=user,
         season=report.season,
@@ -344,7 +386,41 @@ def overview_out(user: str, report: Report, weeks: Weeks) -> OverviewOut:
         weeks=list(weeks.choices),
         current_week=weeks.current,
         generated=report.generated,
-        teams=[team_summary(team) for team in report.teams],
+        teams=[
+            team_summary(team, counts.get(team.entry.league.league_id, 0)) for team in report.teams
+        ],
+    )
+
+
+def alert_out(alert: Alert) -> AlertOut:
+    return AlertOut(
+        slot=alert.slot,
+        certain=alert.certain,
+        message=alert.message,
+        remedy=lineup_alerts.remedy(alert),
+    )
+
+
+def team_alerts_out(team: TeamAlerts) -> TeamAlertsOut:
+    return TeamAlertsOut(
+        league=league_out(team.entry),
+        alerts=[alert_out(alert) for alert in team.alerts],
+        remark=lineup_alerts.remark(team),
+    )
+
+
+def alerts_page(report: AlertReport, weeks: Weeks) -> AlertsPage:
+    """What needs fixing in every league's lineup, as `sports-tools alerts` prints it."""
+    context = report.context
+    return AlertsPage(
+        season=context.season,
+        week=context.week,
+        weeks=list(weeks.choices),
+        current_week=weeks.current,
+        generated=context.now,
+        heading=lineup_alerts.heading(report),
+        teams=[team_alerts_out(team) for team in report.teams],
+        notes=lineup_alerts.notes(report),
     )
 
 

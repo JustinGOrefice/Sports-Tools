@@ -67,6 +67,8 @@ export interface TeamSummary {
   recommended_points: number | null;
   changes: number;
   coin_flips: number;
+  /** How many alerts its lineup has as it is set. 0 when it was not checked. */
+  alerts: number;
 }
 
 export interface Overview {
@@ -214,6 +216,35 @@ export interface ExposurePage {
   heading: string;
   remarks: string[];
   sections: Section[];
+  notes: string[];
+}
+
+/** A slot in a lineup as it is set that will not score, or may not. */
+export interface Alert {
+  slot: string;
+  /** Whether the slot will score nothing as it stands, rather than only perhaps. */
+  certain: boolean;
+  message: string;
+  /** Who on the bench could take the slot, or why nobody there can. */
+  remedy: string;
+}
+
+export interface TeamAlerts {
+  league: League;
+  alerts: Alert[];
+  /** Why the lineup was not checked, or that nothing in it needs fixing. Null with alerts. */
+  remark: string | null;
+}
+
+/** What needs fixing in each league's lineup as it is set, as `sports-tools alerts` says. */
+export interface AlertsPage {
+  season: number;
+  week: number;
+  weeks: number[];
+  current_week: number;
+  generated: string;
+  heading: string;
+  teams: TeamAlerts[];
   notes: string[];
 }
 

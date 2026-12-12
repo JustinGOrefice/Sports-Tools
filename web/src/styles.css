@@ -194,6 +194,18 @@ select {
   border-left: 4px solid var(--new);
 }
 
+.card.alert {
+  border-left: 4px solid var(--error);
+}
+
+.card.warning {
+  border-left: 4px solid var(--flip);
+}
+
+.message {
+  flex: 1 1 12rem;
+}
+
 .top {
   align-items: baseline;
   display: flex;
@@ -241,12 +253,23 @@ select {
   color: var(--flip);
 }
 
+.tag.alert {
+  border-color: var(--error);
+  color: var(--error);
+}
+
 .league {
   color: inherit;
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
   text-decoration: none;
+}
+
+/* A league's card stacks its lines, so its name takes only the height it needs, not the
+   width a name is given beside a slot. */
+.league .name {
+  flex: none;
 }
 
 .tags {

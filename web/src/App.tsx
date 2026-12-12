@@ -1,3 +1,4 @@
+import { AlertsPage } from "./AlertsPage";
 import { paths } from "./api";
 import { BacktestPage } from "./BacktestPage";
 import { BetsPage } from "./BetsPage";
@@ -16,6 +17,8 @@ function Page({ route }: { route: Route }) {
   switch (route.page) {
     case "dashboard":
       return <Dashboard week={route.week} />;
+    case "alerts":
+      return <AlertsPage week={route.week} />;
     case "league":
       // The key starts the page afresh when the league or the tab changes.
       return (
@@ -68,13 +71,17 @@ function NoticeFooter() {
 
 export function App() {
   const route = parse(useHash());
-  // A week chosen on a league's page or the exposure page is kept on the way to the others.
+  // A week chosen on a page that has one is kept on the way to the others.
   const week =
-    route.page === "dashboard" || route.page === "league" || route.page === "exposure"
+    route.page === "dashboard" ||
+    route.page === "alerts" ||
+    route.page === "league" ||
+    route.page === "exposure"
       ? route.week
       : undefined;
   const pages: [Route["page"], string, string][] = [
     ["dashboard", "Leagues", links.dashboard(week)],
+    ["alerts", "Alerts", links.alerts(week)],
     ["exposure", "Exposure", links.exposure(week)],
     ["promos", "Promotions", links.promos],
     ["smart-bets", "Smart bets", links.smartBets],

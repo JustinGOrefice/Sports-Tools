@@ -1,3 +1,4 @@
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -13,11 +14,11 @@ from sports_tools.bets.bankroll import HELPLINE
 from sports_tools.bets.log import write_log
 from sports_tools.config import Settings
 from sports_tools.exposure import report as exposure_report
-from sports_tools.lineup import matchup_report
+from sports_tools.lineup import alerts, matchup_report
 from sports_tools.projections.models import Dataset
 from sports_tools.projections.nflverse import ATTRIBUTION, NflverseError
 from sports_tools.waivers import report as waiver_report
-from tests.api.builders import Recorder, make_client, make_engine, make_settings
+from tests.api.builders import NOW, Recorder, make_client, make_engine, make_settings
 from tests.bets.builders import bet
 from tests.fakes import LEAGUE_ID, OTHER_LEAGUE_ID, USER_ID, league_json
 
@@ -28,6 +29,7 @@ LINEUP = f"/api/leagues/{LEAGUE_ID}/lineup"
 WAIVERS = f"/api/leagues/{LEAGUE_ID}/waivers"
 MATCHUP = f"/api/leagues/{LEAGUE_ID}/matchup"
 EXPOSURE = "/api/exposure"
+ALERTS = "/api/alerts"
 
 # An open bet on the made-up week 15's game of KC and DAL, which kicks off at 18:00 UTC.
 ON_KC = bet(id=1, kickoff="2026-12-20T18:00:00+00:00", point=-3.5)
@@ -86,6 +88,8 @@ def test_overview_lists_every_league(client: TestClient) -> None:
     assert team["summary"] == "Projected points: 66.6. No changes to make."
     assert team["recommended_points"] == pytest.approx(66.55, abs=0.01)
     assert (team["changes"], team["coin_flips"]) == (0, 0)
+    # The starter at FLEX is listed questionable.
+    assert team["alerts"] == 1
     assert no_team == {
         "league": {
             "league_id": OTHER_LEAGUE_ID,
@@ -98,6 +102,7 @@ def test_overview_lists_every_league(client: TestClient) -> None:
         "recommended_points": None,
         "changes": 0,
         "coin_flips": 0,
+        "alerts": 0,
     }
 
 
@@ -401,6 +406,90 @@ def test_matchup_for_a_league_without_a_team(client: TestClient) -> None:
     assert (body["matchup"], body["skipped"]) == (None, matchup_report.NO_TEAM)
 
 
+def test_alerts_list_what_needs_fixing_in_every_league(client: TestClient) -> None:
+    body = client.get(ALERTS).json()
+
+    assert (body["season"], body["week"], body["current_week"]) == (2026, 15, 15)
+    assert body["generated"] == "2026-12-17T12:00:00Z"
+    assert body["heading"] == "Lineup alerts for week 15 of 2026: 1 to look at"
+    team, no_team = body["teams"]
+    assert team["league"]["team_name"] == "Synthetic Squad"
+    assert team["remark"] is None
+    assert team["alerts"] == [
+        {
+            "slot": "FLEX",
+            "certain": False,
+            "message": (
+                "Flex Option is listed Questionable: check that he is active before kickoff. "
+                "His game kicks off Sun Dec 20, 6:00 PM UTC."
+            ),
+            "remedy": "If he sits, you could start: Tad Ender (TE, DET), Last Man (WR, DAL).",
+        }
+    ]
+    assert no_team["league"]["league_id"] == OTHER_LEAGUE_ID
+    assert (no_team["alerts"], no_team["remark"]) == ([], alerts.NO_TEAM)
+    # The command line's notes, word for word after the age of the injury statuses.
+    first, *rest = body["notes"]
+    assert first.startswith("Injury statuses come from Sleeper's player list")
+    assert rest == [
+        "A starter whose game has kicked off is locked, so he is not checked.",
+        alerts.WHICH_ONE,
+        ATTRIBUTION,
+    ]
+
+
+def test_an_empty_slot_names_the_bench_players_who_could_fill_it(
+    recorder: Recorder, client: TestClient
+) -> None:
+    roster = recorder.sleeper.routes[f"/league/{LEAGUE_ID}/rosters"][0]
+    roster["starters"] = ["101", "102", "103", "0", "105"]
+
+    (alert,) = client.get(ALERTS).json()["teams"][0]["alerts"]
+
+    assert alert == {
+        "slot": "FLEX",
+        "certain": True,
+        "message": "Nobody starts here.",
+        "remedy": (
+            "You could start: Tad Ender (TE, DET), Flex Option (WR, GB) [Questionable], "
+            "Last Man (WR, DAL)."
+        ),
+    }
+
+
+def test_alerts_say_when_nothing_needs_fixing(recorder: Recorder, client: TestClient) -> None:
+    roster = recorder.sleeper.routes[f"/league/{LEAGUE_ID}/rosters"][0]
+    roster["starters"] = ["101", "102", "103", "109", "105"]
+
+    body = client.get(ALERTS).json()
+    team = body["teams"][0]
+
+    assert body["heading"] == "Lineup alerts for week 15 of 2026: none"
+    assert (team["alerts"], team["remark"]) == ([], alerts.NOTHING_TO_FIX)
+    assert alerts.WHICH_ONE not in body["notes"]
+    assert client.get("/api/overview").json()["teams"][0]["alerts"] == 0
+
+
+def test_alerts_once_every_game_has_kicked_off(recorder: Recorder, client: TestClient) -> None:
+    recorder.now = NOW + timedelta(days=5)
+
+    body = client.get(ALERTS).json()
+
+    assert body["teams"][0]["remark"] == alerts.LOCKED
+    assert client.get("/api/overview").json()["teams"][0]["alerts"] == 0
+
+
+def test_alerts_for_another_week_and_afresh(recorder: Recorder, client: TestClient) -> None:
+    without_games(recorder, 14)
+
+    body = client.get(ALERTS, params={"week": 14, "refresh": "true"}).json()
+
+    assert body["week"] == 14
+    assert body["heading"].startswith("Lineup alerts for week 14 of 2026: ")
+    assert recorder.refreshes[-1] is True
+    assert client.get(ALERTS, params={"week": 19}).status_code == 422
+
+
 def item(text: str, *children: dict[str, Any]) -> dict[str, Any]:
     return {"text": text, "items": list(children)}
 
@@ -501,11 +590,18 @@ def test_a_week_that_cannot_be_one_is_refused(client: TestClient, week: str) -> 
     assert client.get("/api/overview", params={"week": week}).status_code == 422
 
 
-def test_the_week_can_be_chosen(client: TestClient) -> None:
+def without_games(recorder: Recorder, week: int) -> None:
+    """A week Sleeper lists no matchups for yet, as it answers for one far ahead."""
+    recorder.sleeper.routes[f"/league/{LEAGUE_ID}/matchups/{week}"] = []
+
+
+def test_the_week_can_be_chosen(recorder: Recorder, client: TestClient) -> None:
+    without_games(recorder, 17)
+
     assert client.get("/api/overview", params={"week": 17}).json()["week"] == 17
 
 
-@pytest.mark.parametrize("path", ["/api/overview", LINEUP, WAIVERS, MATCHUP, EXPOSURE])
+@pytest.mark.parametrize("path", ["/api/overview", ALERTS, LINEUP, WAIVERS, MATCHUP, EXPOSURE])
 def test_every_weekly_page_lists_the_weeks_to_pick_from(
     recorder: Recorder, client: TestClient, path: str
 ) -> None:
@@ -627,6 +723,7 @@ def test_the_openapi_description_lists_the_reports(client: TestClient) -> None:
         "/api/settings",
         "/api/notice",
         "/api/overview",
+        "/api/alerts",
         "/api/leagues/{league_id}/lineup",
         "/api/leagues/{league_id}/waivers",
         "/api/leagues/{league_id}/matchup",

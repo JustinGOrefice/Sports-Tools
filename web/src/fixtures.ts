@@ -2,6 +2,7 @@
 // team or player.
 
 import type {
+  AlertsPage,
   BacktestPage,
   BankrollPage,
   BetsPage,
@@ -70,8 +71,16 @@ export const overview: Overview = {
       recommended_points: 66.6,
       changes: 1,
       coin_flips: 2,
+      alerts: 1,
     },
-    { league: noTeam, summary: null, recommended_points: null, changes: 0, coin_flips: 0 },
+    {
+      league: noTeam,
+      summary: null,
+      recommended_points: null,
+      changes: 0,
+      coin_flips: 0,
+      alerts: 0,
+    },
   ],
 };
 
@@ -603,6 +612,45 @@ export const exposurePage: ExposurePage = {
   ],
   notes: [
     "Your lineups and your opponents' count as they are set now. `start-sit` may change yours.",
+    "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess.",
+  ],
+};
+
+/** The made-up week's alerts: a slot nobody starts in, a starter who may sit, a league skipped. */
+export const alertsPage: AlertsPage = {
+  season: 2026,
+  week: 15,
+  ...weeks,
+  generated: "2026-12-17T12:00:00Z",
+  heading: "Lineup alerts for week 15 of 2026: 2 to look at",
+  teams: [
+    {
+      league,
+      alerts: [
+        {
+          slot: "FLEX",
+          certain: true,
+          message: "Nobody starts here.",
+          remedy: "You could start: Tad Ender (TE, DET), Last Man (WR, DAL).",
+        },
+        {
+          slot: "WR",
+          certain: false,
+          message:
+            "Flex Option is listed Questionable: check that he is active before kickoff. His " +
+            "game kicks off Sun Dec 20, 1:00 PM EST.",
+          remedy: "If he sits, you could start: Last Man (WR, DAL).",
+        },
+      ],
+      remark: null,
+    },
+    { league: noTeam, alerts: [], remark: "You have no team in this league." },
+  ],
+  notes: [
+    "Injury statuses come from Sleeper's player list as of Thu Dec 17, 7:00 AM EST. It is " +
+      "fetched at most once a day, as Sleeper asks, so check the latest news before kickoff.",
+    "A starter whose game has kicked off is locked, so he is not checked.",
+    "`sports-tools start-sit` says which bench player to start, from the projections.",
     "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess.",
   ],
 };

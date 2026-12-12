@@ -10,6 +10,7 @@ export type LeagueTab = "lineup" | "matchup" | "waivers";
 
 export type Route =
   | { page: "dashboard"; week?: number }
+  | { page: "alerts"; week?: number }
   | { page: "league"; leagueId: string; tab: LeagueTab; week?: number }
   | { page: "exposure"; week?: number }
   | { page: "promos" }
@@ -79,8 +80,8 @@ export function parse(hash: string): Route {
     }
     return { page: "unknown" };
   }
-  if (first === "exposure") {
-    return parts.length === 1 ? { page: "exposure", week } : { page: "unknown" };
+  if (first === "alerts" || first === "exposure") {
+    return parts.length === 1 ? { page: first, week } : { page: "unknown" };
   }
   if (first === "bets") return bets(parts);
   return (parts.length === 1 ? PLAIN.get(first) : undefined) ?? { page: "unknown" };
@@ -92,6 +93,7 @@ function withWeek(week: number | undefined): string {
 
 export const links = {
   dashboard: (week?: number) => `#/${withWeek(week)}`,
+  alerts: (week?: number) => `#/alerts${withWeek(week)}`,
   lineup: (leagueId: string, week?: number) =>
     `#/leagues/${encodeURIComponent(leagueId)}${withWeek(week)}`,
   waivers: (leagueId: string, week?: number) =>

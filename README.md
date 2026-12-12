@@ -13,8 +13,8 @@ sportsbook promotions you enter and picks the best play for each, lists the pric
 books that beat the fair price, and keeps a log of your bets with their return and
 closing-line value. A backtest replays past seasons to check the projections and the
 confidence figures. A web app shows most of it in a browser on your own computer: the
-lineup and waiver calls, the chance to win each matchup, what rides on each game, the
-promotions, the smart bets, the bet log and the backtest.
+lineup and waiver calls, the lineup alerts, the chance to win each matchup, what rides on
+each game, the promotions, the smart bets, the bet log and the backtest.
 [ROADMAP.md](ROADMAP.md) has the plan, the
 phases and the legal and compliance rules that all work here follows.
 
@@ -239,6 +239,8 @@ Synthetic League (2026): Synthetic Squad
   before kickoff.
 - Players on your reserve and taxi lists are not named as options, because starting one
   takes a roster move first.
+- The web app has the same alerts, in the same words, on its Alerts page, and the Leagues
+  page counts them for each league.
 
 ## Matchups
 
@@ -1089,7 +1091,12 @@ The pages show what the commands print. The wording and every figure come from t
 code the command line runs, so the two cannot disagree:
 
 - **Leagues.** Every league for `SLEEPER_USERNAME`, with your team, its record, the
-  lineup's summary line, how many changes it asks for and how many calls are coin flips.
+  lineup's summary line, how many changes it asks for, how many calls are coin flips and
+  how many lineup alerts it has.
+- **Alerts.** What `alerts` prints: in each league, every slot in the lineup as set that
+  will not score or may not, with the bench players who could take it. An empty slot or a
+  starter who is out is marked apart from a questionable one. Each league's name leads to
+  its lineup.
 - **Exposure.** What `exposure` prints: each game still to finish with your starters,
   your opponents' starters and your open bets on it, the players in more than one lineup
   or bet, and the bets on no one game. When the betting pages are off, the bets are left out and
@@ -1117,7 +1124,7 @@ Under every page is the notice at the top of this README: a personal project, af
 with nobody, not betting advice, for people aged 21 and over, with the 1-800-GAMBLER
 helpline. Its words are the service's, and a test holds them to this file's.
 
-The leagues, league and exposure pages have a **week picker**. It lists the weeks of the
+The leagues, alerts, league and exposure pages have a **week picker**. It lists the weeks of the
 season that have games and marks the current one, and the week you pick stays in the
 address as you move between pages.
 

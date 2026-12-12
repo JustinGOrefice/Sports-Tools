@@ -24,6 +24,9 @@ function TeamCard({ team, week }: { team: TeamSummary; week: number | undefined 
         )}
         {team.summary !== null && (
           <span className="tags">
+            {team.alerts > 0 && (
+              <Tag kind="alert">{plural(team.alerts, "alert", "alerts")}</Tag>
+            )}
             {team.changes > 0 ? (
               <Tag kind="new">{plural(team.changes, "change to make", "changes to make")}</Tag>
             ) : (
