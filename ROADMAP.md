@@ -511,12 +511,12 @@ installed already, so the page now says so when a browser that makes offers has 
 steps name the install entry in Chrome's and Edge's menus. Tried again after midnight, on
 2026-12-12, in the same Chrome: the button showed, and installing from it worked.
 
-The owner installed it on an Android phone over https the same night, with the steps that
-README.md now gives under "On a phone". A certificate authority whose name constraints
-named only the computer's address had its key deleted once the service's certificate was
-signed, and Windows passed the port on to WSL. Chrome showed the page as not secure until
-it was allowed to find nearby devices. The app then installed, opened in a window of its
-own, and showed the Leagues, Alerts and Smart bets pages at the phone's width.
+The owner installed it on an Android phone over https on the night of 2026-12-11, with the
+steps that README.md now gives under "On a phone". A certificate authority whose name
+constraints named only the computer's address had its key deleted once the service's
+certificate was signed, and Windows passed the port on to WSL. Chrome showed the page as not
+secure until it was allowed to find nearby devices. The app then installed, opened in a
+window of its own, and showed the Leagues, Alerts and Smart bets pages at the phone's width.
 
 The review of the steps found that a constraint binds only the kinds of name it lists: one
 on addresses alone leaves every site name open, and Chrome trusted a certificate for
