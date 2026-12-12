@@ -8,6 +8,7 @@ import {
   notice,
   overview,
   playoffsPage,
+  racePage,
   settings,
   waiversPage,
 } from "./fixtures";
@@ -431,6 +432,42 @@ describe("a league's playoffs", () => {
     expect(await screen.findByText("Rival Squad won the title.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.queryByText(/^Each team that can still win it/)).toBeNull();
+  });
+
+  it("gives the chance to make the playoffs before they start", async () => {
+    serve({ [PLAYOFFS]: racePage });
+
+    open(links.playoffs(LEAGUE));
+
+    const headline = await screen.findByText(
+      "Chance to make the playoffs: 49%. Chance of a first-round bye: 2%.",
+    );
+    expect(headline.tagName).toBe("STRONG");
+    expect(screen.getByText("3 of 8 teams make it, after the games of week 14.")).toBeTruthy();
+    const table = screen.getByRole("table", { name: /^Each team's record and points/ });
+    const rows = within(table).getAllByRole("row");
+    expect(rows.map((row) => row.textContent).slice(0, 2)).toEqual([
+      "TeamRecordPointsPlayoffsBye",
+      "Top Seed10-31548.90100%90%",
+    ]);
+    expect(rows).toHaveLength(9);
+    // The race comes before what is said of the title.
+    const skipped = screen.getByText(
+      "Your team is not in the playoff bracket as the standings stand now.",
+    );
+    expect(table.compareDocumentPosition(skipped) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("says why there is no chance to make the playoffs", async () => {
+    const raceSkipped =
+      "Sleeper does not say how many teams make the playoffs, so the chance to make the " +
+      "playoffs is left out.";
+    serve({ [PLAYOFFS]: { ...playoffsPage, race_skipped: raceSkipped } });
+
+    open(links.playoffs(LEAGUE));
+
+    expect(await screen.findByText(raceSkipped)).toBeTruthy();
+    expect(screen.getByText("Chance to win the title: 18%. Chance to reach the final: 41%.")).toBeTruthy();
   });
 
   it("says why there is no chance to give", async () => {

@@ -330,6 +330,8 @@ export const playoffsPage: PlayoffsPage = {
   season: 2026,
   week: 15,
   generated: "2026-12-19T15:00:00Z",
+  race: null,
+  race_skipped: null,
   playoffs: {
     headline: [
       "Chance to win the title: 18%. Chance to reach the final: 41%.",
@@ -686,4 +688,32 @@ export const alertsPage: AlertsPage = {
     "`sports-tools start-sit` says which bench player to start, from the projections.",
     "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess.",
   ],
+};
+
+/** The made-up league a week before its playoffs, with the user's team outside the bracket. */
+export const racePage: PlayoffsPage = {
+  ...playoffsPage,
+  week: 14,
+  race: {
+    headline: [
+      "Chance to make the playoffs: 49%. Chance of a first-round bye: 2%.",
+      "3 of 8 teams make it, after the games of week 14.",
+    ],
+    table_lead: "Each team's record and points, with its chance to make the playoffs and of a bye:",
+    table: {
+      header: ["Team", "Record", "Points", "Playoffs", "Bye"],
+      rows: [
+        ["Top Seed", "10-3", "1548.90", "100%", "90%"],
+        ["Rival Squad", "8-5", "1466.68", "81%", "8%"],
+        ["Third Team", "7-6", "1398.28", "70%", "0%"],
+        ["Synthetic Squad (you)", "7-5-1", "1326.40", "49%", "2%"],
+        ["Fifth Team", "6-7", "1300.00", "<1%", "0%"],
+        ["Sixth Team", "5-8", "1250.00", "0%", "0%"],
+        ["Seventh Team", "4-9", "1200.00", "0%", "0%"],
+        ["Eighth Team", "2-11", "1100.00", "0%", "0%"],
+      ],
+    },
+  },
+  playoffs: null,
+  skipped: "Your team is not in the playoff bracket as the standings stand now.",
 };

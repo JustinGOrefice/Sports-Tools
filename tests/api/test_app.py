@@ -441,17 +441,48 @@ def test_playoffs_gives_the_chance_to_win_the_title(recorder: Recorder, client: 
     assert body["notes"][-1] == ATTRIBUTION
 
 
-def test_playoffs_before_they_start_say_the_bracket_can_change(
+def before_the_playoffs(recorder: Recorder, **settings: int) -> None:
+    """This week is the made-up league's last of the regular season."""
+    for league in recorder.sleeper.routes[f"/user/{USER_ID}/leagues/nfl/2026"]:
+        league["settings"] = league["settings"] | {"playoff_week_start": 16} | settings
+
+
+def test_playoffs_before_they_start_give_the_chance_to_make_them(
     recorder: Recorder, client: TestClient
 ) -> None:
     with_rival(recorder)
     with_final(recorder)
-    for league in recorder.sleeper.routes[f"/user/{USER_ID}/leagues/nfl/2026"]:
-        league["settings"] = league["settings"] | {"playoff_week_start": 16}
+    # Both made-up teams make the two places, whatever happens this week.
+    before_the_playoffs(recorder, playoff_teams=2)
 
-    playoffs = client.get(PLAYOFFS).json()["playoffs"]
+    body = client.get(PLAYOFFS).json()
 
-    assert playoffs["cautions"][0].startswith("The playoffs start in week 16.")
+    race = body["race"]
+    assert race["headline"] == [
+        "Chance to make the playoffs: 100%.",
+        "2 of 2 teams make it, after the games of week 15.",
+    ]
+    assert race["table_lead"] == playoffs_report.RACE_LEAD
+    assert race["table"]["header"] == ["Team", "Record", "Points", "Playoffs"]
+    assert race["table"]["rows"] == [
+        ["Synthetic Squad (you)", "8-5-1", "1450.62", "100%"],
+        ["Rival Manager", "8-5-1", "1450.62", "100%"],
+    ]
+    assert body["race_skipped"] is None
+    assert body["playoffs"]["cautions"][0].startswith("The playoffs start in week 16.")
+    assert body["notes"][: len(playoffs_report.NOTES)] == list(playoffs_report.NOTES)
+
+
+def test_playoffs_say_why_there_is_no_chance_to_make_them(
+    recorder: Recorder, client: TestClient
+) -> None:
+    with_final(recorder)
+    before_the_playoffs(recorder)
+
+    body = client.get(PLAYOFFS).json()
+
+    assert (body["race"], body["race_skipped"]) == (None, playoffs_report.RACE_NO_SPOTS)
+    assert body["playoffs"] is not None
 
 
 def test_playoffs_say_why_there_is_no_chance_to_give(

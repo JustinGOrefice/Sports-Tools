@@ -137,6 +137,12 @@ class LeagueSettings(SleeperModel):
     playoff_week_start: int | None = None
     # How many weeks a playoff round lasts: see TWO_WEEK_FINAL and TWO_WEEK_ROUNDS.
     playoff_round_type: int | None = None
+    # How many teams make the playoffs.
+    playoff_teams: int | None = None
+    # How many divisions the league has. None or 0 without any.
+    divisions: int | None = None
+    # The first week of the regular season.
+    start_week: int | None = None
     reserve_slots: int | None = None
     taxi_slots: int | None = None
     waiver_type: int | None = None

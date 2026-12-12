@@ -7,24 +7,35 @@ from sports_tools.lineup.playoffs import title_odds, title_path
 from sports_tools.lineup.playoffs_report import (
     IN_FINAL,
     NAME_WIDTH,
+    NO_BRACKET,
     NO_TEAM,
+    NOT_IN_YET,
     NOTES,
     OUT,
+    RACE_LEAD,
+    RACE_LEAD_BYE,
+    RACE_SEEDS,
     TABLE_LEAD,
     TWO_WEEKS,
     YOU_WON,
     PlayoffOutlook,
+    PlayoffRace,
     PlayoffsReport,
     TeamPlayoffs,
     cautions,
     chance_text,
     headline,
     notes,
+    race_headline,
+    race_lead,
+    race_rows,
+    race_table,
     render_text,
     table,
     table_rows,
     weeks_label,
 )
+from sports_tools.lineup.race import RaceOdds, Record
 from sports_tools.projections.nflverse import ATTRIBUTION
 from sports_tools.sleeper.lineup import LeagueLineup
 from sports_tools.sleeper.models import League
@@ -167,7 +178,7 @@ def test_the_report_shows_each_league() -> None:
 
     assert render_text(report) == "\n".join(
         [
-            "Chance to win the championship, from week 15 of 2026",
+            "Chances in the playoffs, from week 15 of 2026",
             "",
             "Synthetic League (2026): Synthetic Squad",
             "  Chance to win the title: 7%. Chance to reach the final: 19%.",
@@ -184,3 +195,83 @@ def test_the_report_shows_each_league() -> None:
         ]
     )
     assert notes(PlayoffsReport(2026, 15, report.generated, [])) == [*NOTES, ATTRIBUTION]
+
+
+# Four made-up teams a week from the end of the regular season, two of them in the playoffs.
+RECORDS = {
+    1: Record(10, 3, 0, 1548.9),
+    2: Record(8, 5, 0, 1466.68),
+    3: Record(7, 5, 1, 1326.4),
+    4: Record(7, 6, 0, 1398.28),
+}
+
+
+def race(bye: dict[int, float] | None = None) -> PlayoffRace:
+    made = {1: 1.0, 2: 0.81, 3: 0.4925, 4: 0.6975}
+    return PlayoffRace(3, NAMES, RECORDS, RaceOdds(made, bye or {}), 2, (14,))
+
+
+def test_the_race_gives_the_chance_to_make_the_playoffs_and_how_many_do() -> None:
+    assert race_headline(race()) == [
+        "Chance to make the playoffs: 49%.",
+        "2 of 4 teams make it, after the games of week 14.",
+    ]
+    assert race_lead(race()) == RACE_LEAD
+
+
+def test_the_race_gives_the_chance_of_a_bye_while_one_is_in_reach() -> None:
+    within = race({1: 0.9, 2: 0.08, 3: 0.02, 4: 0.0})
+    beyond = race({1: 0.92, 2: 0.08, 3: 0.0, 4: 0.0})
+
+    assert race_headline(within)[0] == (
+        "Chance to make the playoffs: 49%. Chance of a first-round bye: 2%."
+    )
+    assert race_headline(beyond)[0] == "Chance to make the playoffs: 49%."
+    assert race_lead(beyond) == RACE_LEAD_BYE
+
+
+def test_the_race_table_lists_every_team_the_likeliest_first() -> None:
+    assert race_rows(race()) == [
+        ("First Seed", "10-3", "1548.90", "100%"),
+        ("Second Seed", "8-5", "1466.68", "81%"),
+        ("Fourth Team", "7-6", "1398.28", "70%"),
+        ("Synthetic Squad (you)", "7-5-1", "1326.40", "49%"),
+    ]
+    assert race_table(race({1: 0.9, 2: 0.08, 3: 0.02, 4: 0.0})) == [
+        "Team                                      Record    Points  Playoffs   Bye",
+        "First Seed                                  10-3   1548.90      100%   90%",
+        "Second Seed                                  8-5   1466.68       81%    8%",
+        "Fourth Team                                  7-6   1398.28       70%    0%",
+        "Synthetic Squad (you)                      7-5-1   1326.40       49%    2%",
+    ]
+
+
+def test_the_race_comes_first_and_stands_beside_a_league_without_a_bracket() -> None:
+    league = League.model_validate(league_json())
+    lineup = team_lineup([("QB", player("Quinn", "QB", 20.0))])
+    entry = LeagueLineup(league, lineup)
+    report = PlayoffsReport(
+        2026,
+        14,
+        datetime(2026, 12, 10, 12, tzinfo=UTC),
+        [
+            TeamPlayoffs(entry, skipped=NO_BRACKET, race=race()),
+            TeamPlayoffs(entry, skipped=NOT_IN_YET, race_skipped=RACE_SEEDS),
+        ],
+    )
+
+    sections = render_text(report).split("\n\n")
+
+    assert sections[1].splitlines() == [
+        "Synthetic League (2026): Synthetic Squad",
+        "  Chance to make the playoffs: 49%.",
+        "  2 of 4 teams make it, after the games of week 14.",
+        f"  {RACE_LEAD}",
+        *(f"    {row}" for row in race_table(race())),
+        f"  {NO_BRACKET}",
+    ]
+    assert sections[2].splitlines() == [
+        "Synthetic League (2026): Synthetic Squad",
+        f"  {RACE_SEEDS}",
+        f"  {NOT_IN_YET}",
+    ]

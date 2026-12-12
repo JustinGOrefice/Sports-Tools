@@ -34,7 +34,7 @@ uv run sports-tools projections   # projected points this week for each of your 
 uv run sports-tools start-sit     # who to start in each league, and what to change
 uv run sports-tools alerts        # starters on a bye, hurt or missing in the lineups you have set
 uv run sports-tools matchups      # the chance to win this week's matchup in each league
-uv run sports-tools playoffs      # the chance to win each league's title, through its bracket
+uv run sports-tools playoffs      # the chance to make each league's playoffs and to win its title
 uv run sports-tools exposure      # what rides on each game: your starters, your opponents' and your bets
 uv run sports-tools waivers       # the free agents worth picking up, and who to drop
 uv run sports-tools review        # how the lineups you set did, week by week
@@ -313,7 +313,7 @@ Synthetic League (2026), week 15: Synthetic Squad against Rival Squad
 playoff bracket Sleeper keeps for it. With made-up teams, before round 1:
 
 ```
-Chance to win the championship, from week 15 of 2026
+Chances in the playoffs, from week 15 of 2026
 
 Synthetic League (2026): Synthetic Squad
   Chance to win the title: 13%. Chance to reach the final: 25%.
@@ -349,6 +349,42 @@ Synthetic League (2026): Synthetic Squad
 - The output is real league data, other teams included, so it stays out of the
   repository.
 - The web app's league page shows the same figures and words on its Playoffs tab.
+
+While the regular season has games left, it also gives each team's chance to make the
+playoffs. With made-up teams, in the last week of the regular season:
+
+```
+Synthetic League (2026): Synthetic Squad
+  Chance to make the playoffs: 71%.
+  4 of 8 teams make it, after the games of week 14.
+  Each team's record and points, with its chance to make the playoffs:
+    Team                                      Record    Points  Playoffs
+    Rival Squad                                 10-3   1512.40      100%
+    Placeholder Pros                             9-4   1478.15      100%
+    Synthetic Squad (you)                        7-6   1402.88       71%
+    Sample Sluggers                              7-6   1376.02       64%
+    Fixture Foes                                 6-7   1421.30       52%
+    Made-Up Mavens                               6-7   1350.66       13%
+    Test Titans                                  4-9   1298.74        0%
+    Demo Dynamos                                3-10   1240.12        0%
+```
+
+- The standings are Sleeper's: each team's record and the points it has scored. Teams
+  rank by record, then by points scored, which is how Sleeper fills its bracket.
+- The games still to play are the ones Sleeper lists, each team's score in them is
+  figured as `matchups` figures it, and the rest of the season is played out 20,000
+  times. The points that break a tie leave no exact sum to work out, so this one is a
+  simulation, from a fixed seed: the same standings and lineups give the same chances.
+- A team is shown at 0% or 100% only when its wins alone settle it. Otherwise a chance
+  stays above 0% and below 100%, because a simulation cannot rule a team in or out.
+- When the bracket gives byes, the report adds the chance of a first-round bye, and says
+  your own while one is in your reach. A league that also plays the median each week
+  counts that game too.
+- It is left out, with the reason, for a league with divisions, a league whose standings
+  do not match the weeks played, a week Sleeper has not paired every team in, and a
+  bracket that does not follow the standings by record and then points.
+- The chance to win the title still comes from the bracket as the standings have it
+  now: the chance to make the playoffs does not feed it yet.
 
 ## Exposure
 
@@ -1151,9 +1187,11 @@ code the command line runs, so the two cannot disagree:
   a starter. Matchup has what `matchups` prints: the chance to win the week's matchup as
   set and with the changes, the riskier or steadier choice, and both teams' starters with
   their points and spreads. Waivers has the waiver targets with a drop and a bid for each.
-  Playoffs has what `playoffs` prints: the chance to win the title and the next match on
-  the way, and each team that can still win it with its chance to reach the final and to
-  win it. It has no week picker, because it always looks ahead from the week it is now.
+  Playoffs has what `playoffs` prints: the chance to make the playoffs while the regular
+  season has games left, with each team's record, points and chances, then the chance to
+  win the title and the next match on the way, and each team that can still win it with
+  its chance to reach the final and to win it. It has no week picker, because it always
+  looks ahead from the week it is now.
 - **Promotions.** What `promos` prints: each active promotion in `promos.toml` with its
   best play, with and without a hedge.
 - **Smart bets.** What `smart-bets` prints with its defaults, with the stakes held to your
@@ -1237,7 +1275,7 @@ under `/api`, described at `/api/openapi.json`:
 | `/api/leagues/{league_id}/lineup` | One league's recommended lineup |
 | `/api/leagues/{league_id}/matchup` | The chance to win one league's matchup |
 | `/api/leagues/{league_id}/waivers` | One league's waiver targets |
-| `/api/leagues/{league_id}/playoffs` | The chance to win one league's title |
+| `/api/leagues/{league_id}/playoffs` | The chance to make one league's playoffs and to win its title |
 | `/api/exposure` | What rides on each game, across leagues and open bets |
 | `/api/promos` | The promotions, from the prices last read |
 | `/api/smart-bets` | The smart bets, from the prices last read |

@@ -19,9 +19,10 @@ rules and a first real bet, the web app's service and, with the example promotio
 `promos`. Still to come are a look at the web app in a browser and on a phone, the owner's
 own promotions, a settled bet and a closing price. Three of the extras are built: lineup
 alerts, the chance to win a week's matchup and the exposure view, all three in the web app
-as well, and the chance to win each league's title follows the second, on the command line
-and in the web app. Not built yet are hosting and a login for the web app, the scheduled
-jobs and notifications that wait for them, and the other extras.
+as well, and the chances to make each league's playoffs and to win its title follow the
+second, on the command line and in the web app. Not built yet are hosting and a login for
+the web app, the scheduled jobs and notifications that wait for them, and the other
+extras.
 
 On 2026-12-10 the template was initialized as `sports-tools`, and the facts the first draft
 could not check were read from the providers' own pages. The owner chose the projection
@@ -464,6 +465,12 @@ command's reason. It was run against the owner's leagues on the Friday of week 1
 each league's answer matched the command's lines word for word. It was drawn at a phone's
 width for a league in a first round of two weeks and for one whose bracket left the
 owner's team out. No result of that run is recorded here.
+
+The tab gained the chance to make the playoffs the same day, above the chance to win the
+title, with a table of every team's record, points and chances. It was drawn at a phone's
+width for the owner's league in its last regular-season week, which showed the table a
+column wider than the screen; its gaps were narrowed the same day so that every column
+fits. No result of that run is recorded here.
 
 Left out so far: hosting, the login and a deployed copy, which wait for the owner's choice
 of host; settings that can be changed in the app, which would let a service with no login
@@ -1303,12 +1310,10 @@ rough order of value for the effort:
      reads Sleeper's matchups. A league that also plays each team against the median
      says that game is left out.
 
-   Left out so far: the chance to make the playoffs, which needs the rest of the regular
-   season played out against the standings and each league's tiebreakers; the game
-   against the league's median, which needs every team's lineup projected; best-ball
-   leagues; a playoff round played over two weeks, which `matchups` reads one week at a
-   time; and any check of the figure against past seasons, because the backtest replays
-   made-up leagues without opponents.
+   Left out so far: the game against the league's median, which needs every team's
+   lineup projected; best-ball leagues; a playoff round played over two weeks, which
+   `matchups` reads one week at a time; and any check of the figure against past seasons,
+   because the backtest replays made-up leagues without opponents.
 
    It was run against the owner's leagues on 2026-12-11, in a week whose Thursday game
    had been played. The sums held, players in that game counted at their points, and a
@@ -1354,6 +1359,46 @@ rough order of value for the effort:
 
    The web app gained a Playoffs tab on its league page the same day, which Phase 4
    records. It shows what the command prints, in the command's words.
+
+   The chance to make the playoffs followed the same day, in
+   `src/sports_tools/lineup/race.py`, and `sports-tools playoffs` and the Playoffs tab
+   show it while the regular season has games left:
+
+   - The standings are each roster's wins, losses, ties and points, as Sleeper documents
+     them. Teams rank by record, then by points scored. Sleeper fills its bracket from the
+     standings before the playoffs, so the bracket checks the ranking: when its teams, or
+     those with a bye, are not the top of the standings so ranked, the chance is left out
+     and the report says why.
+   - The games still to play are the pairs in Sleeper's matchups for each week left, which
+     Sleeper lists ahead of time. Each team's score in a week is normal as the chance to
+     win a matchup has it, this week as set and a later week with the lineup the
+     start/sit engine would set. Two teams that play each other have their scores linked
+     through the players they share an NFL game with.
+   - The points that break a tie leave no exact sum, so the rest of the season is played
+     out 20,000 times, from a fixed seed. A team is shown at 0% or 100% only when its wins
+     alone settle it, which is worked out from the wins each team has and can still add.
+   - The standings hold a week's results once Sleeper has scored it, so the number of
+     games they hold says whether this week is still to play. When the teams' counts
+     differ, or match neither, the chance is left out.
+   - A league that plays each team against the median counts that game too: a win for the
+     top half of the week's scores. None of the owner's leagues plays one, so that has
+     not been checked against Sleeper's standings. A league with divisions is left out,
+     because how they seed the bracket is not documented.
+
+   Sleeper sends a `playoff_seed_type` with the league's settings, which the
+   documentation does not describe. The owner's leagues with 0 and with 1 both seeded
+   their brackets by record and then points. Whether 1 re-seeds the later rounds is not
+   known, and with four playoff teams it would not show.
+
+   Left out so far: the title chance before the playoffs still comes from the bracket as
+   the standings have it, and the simulated seedings do not feed it; tiebreakers other
+   than points; and divisions.
+
+   It was run against the owner's leagues on 2026-12-11, the Friday of week 14, the last
+   week of one league's regular season. The chances added up to the number of playoff
+   places and of byes, the bracket Sleeper had filled matched the standings as ranked, the
+   league already in its playoffs gave no chance to make them, and the league without
+   playoffs was skipped as before. No result of that run is recorded here.
 3. **Prop lines as projection input.** Player prop markets are a strong signal for the
    start/sit engine. The Phase 5 client can read them, one game at a time, and nothing
    does yet: reading them every day is one of the points where "Decisions" moves the odds

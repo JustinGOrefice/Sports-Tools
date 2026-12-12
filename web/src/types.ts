@@ -196,13 +196,32 @@ export interface Playoffs {
   cautions: string[];
 }
 
+export interface Race {
+  /**
+   * The chance to make the playoffs, and of a bye while one is in reach, and how many teams
+   * make it.
+   */
+  headline: string[];
+  /** The line that leads into the table of every team. */
+  table_lead: string;
+  /** Every team, with its record and points and its chances. */
+  table: Table;
+}
+
 export interface PlayoffsPage {
   league: League;
   season: number;
   /** The week the figures are from: always the week it is now. */
   week: number;
   generated: string;
-  /** Null when there is no chance to give, and `skipped` says why. */
+  /**
+   * The chance to make the playoffs, while the regular season has games left. Null, with
+   * `race_skipped` null too, once it has none.
+   */
+  race: Race | null;
+  /** Why there is no chance to make the playoffs, when the regular season has games left. */
+  race_skipped: string | null;
+  /** Null when there is no chance at the title to give, and `skipped` says why. */
   playoffs: Playoffs | null;
   skipped: string | null;
   notes: string[];

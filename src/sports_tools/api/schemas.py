@@ -17,7 +17,7 @@ from sports_tools.lineup.advice import Advice, BenchCall, Call, Change, Status
 from sports_tools.lineup.alerts import Alert, AlertReport, TeamAlerts
 from sports_tools.lineup.matchup import Entry, MatchupOutlook, Side
 from sports_tools.lineup.matchup_report import MatchupReport
-from sports_tools.lineup.playoffs_report import PlayoffOutlook, PlayoffsReport
+from sports_tools.lineup.playoffs_report import PlayoffOutlook, PlayoffRace, PlayoffsReport
 from sports_tools.lineup.report import Report, TeamAdvice
 from sports_tools.projections.nflverse import ATTRIBUTION
 from sports_tools.projections.outlook import PlayerOutlook
@@ -253,13 +253,28 @@ class PlayoffsOut(Schema):
     cautions: list[str]
 
 
+class RaceOut(Schema):
+    # The chance to make the playoffs, and of a bye while one is in reach, and how many
+    # teams make it, in words.
+    headline: list[str]
+    # Every team, with its record and points and its chances, and the line that leads into
+    # them.
+    table_lead: str
+    table: TableOut
+
+
 class PlayoffsPage(Schema):
     league: LeagueOut
     season: int
     # The week the figures are from: always the week it is now.
     week: int
     generated: datetime
-    # None when there is no chance to give, and `skipped` says why.
+    # The chance to make the playoffs, while the regular season has games left. None, and
+    # `race_skipped` empty, once it has none, or when there is no chance at all to give.
+    race: RaceOut | None
+    # Why there is no chance to make the playoffs, when the regular season has games left.
+    race_skipped: str | None
+    # None when there is no chance at the title to give, and `skipped` says why.
     playoffs: PlayoffsOut | None
     skipped: str | None
     notes: list[str]
@@ -584,6 +599,17 @@ def playoffs_out(outlook: PlayoffOutlook) -> PlayoffsOut:
     )
 
 
+def race_out(race: PlayoffRace) -> RaceOut:
+    return RaceOut(
+        headline=playoffs_report.race_headline(race),
+        table_lead=playoffs_report.race_lead(race),
+        table=TableOut(
+            header=list(playoffs_report.race_header(race)),
+            rows=[list(row) for row in playoffs_report.race_rows(race)],
+        ),
+    )
+
+
 def playoffs_page(report: PlayoffsReport) -> PlayoffsPage:
     """The page for the one league in the report."""
     team = report.teams[0]
@@ -592,6 +618,8 @@ def playoffs_page(report: PlayoffsReport) -> PlayoffsPage:
         season=report.season,
         week=report.week,
         generated=report.generated,
+        race=race_out(team.race) if team.race else None,
+        race_skipped=team.race_skipped,
         playoffs=playoffs_out(team.outlook) if team.outlook else None,
         skipped=team.skipped,
         notes=playoffs_report.notes(report),
