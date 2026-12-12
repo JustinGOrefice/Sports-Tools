@@ -1262,18 +1262,108 @@ screen. The Settings page has the steps for each kind of device, and a button wh
 browser offers one.
 
 - **On this computer** it installs from `http://localhost:8000` as it is, in Chrome or Edge.
-- **On a phone** a browser installs an app only over https. `--tls-cert` and `--tls-key`
-  make the service answer over https with a certificate you give it, which the phone has
-  to trust; they go with a `--host` the phone can reach. Over plain http a phone only gets
-  a shortcut that opens in the browser. Under WSL the phone reaches Windows and not WSL,
-  so Windows has to pass the port on.
-
-```bash
-scripts/serve.sh --host 0.0.0.0 --tls-cert cert.pem --tls-key key.pem
-```
+- **On a phone** a browser installs an app only over https, with a certificate the phone
+  trusts, so it takes the steps under [On a phone](#on-a-phone). Over plain http a phone
+  only gets a shortcut that opens in the browser.
 
 The installed app still needs the service running on your computer to show anything new.
 It keeps its own pages, so it opens without the service, but it never keeps an answer.
+
+#### On a phone
+
+These steps were tried on 2026-12-11 with an Android phone in Chrome, and with the service
+under WSL on Windows. The iPhone steps have not been tried yet.
+
+The service has no login yet ([#68](https://github.com/JustinGOrefice/Sports-Tools/issues/68)),
+so while it listens on your network, every device there can read your leagues. Do this
+only on a home network where you trust every device, and stop the service when you are
+done.
+
+1. **Find this computer's address on your home network.** On Windows, run `ipconfig` and
+   take the IPv4 Address of the Wi-Fi or Ethernet adapter, such as `192.168.1.20`. Under
+   WSL it is still Windows' address, because that is the one the phone reaches. The
+   certificate is good for that address only, so reserve it in your router's settings,
+   often called a DHCP reservation, to keep it from changing.
+
+2. **Make the certificate.**
+
+   ```bash
+   scripts/phone-cert.sh 192.168.1.20
+   ```
+
+   It writes a certificate authority for the phone to trust, and the service's certificate
+   and key, to `~/.config/sports-tools/tls`. An authority on a phone can vouch for any site
+   the phone visits. This one's name constraints let it vouch for your computer's address
+   and for no other address or site name. The script also deletes its key once the
+   service's certificate is signed, so nothing more can be signed with it, even by someone
+   who copies the files.
+   The certificates last a year. After that, or for a new address, delete the three files
+   and run it again.
+
+3. **Start the service on the network.** Stop it with Ctrl+C when you are done.
+
+   ```bash
+   scripts/serve.sh --host 0.0.0.0 --port 8443 \
+     --tls-cert ~/.config/sports-tools/tls/server.pem \
+     --tls-key ~/.config/sports-tools/tls/server-key.pem
+   ```
+
+   Add `--betting-on-network` for the Promotions, Smart bets and Bets pages, only on a
+   network where every device is yours.
+
+4. **Under WSL, pass the port on from Windows.** WSL has an address of its own, which the
+   phone cannot reach. In PowerShell, run as administrator:
+
+   ```powershell
+   $wsl = (wsl hostname -I).Trim().Split()[0]
+   netsh interface portproxy add v4tov4 listenaddress=192.168.1.20 listenport=8443 connectaddress=$wsl connectport=8443
+   New-NetFirewallRule -DisplayName "Sports Tools 8443" -Direction Inbound -Protocol TCP -LocalPort 8443 -Action Allow -Profile Private
+   ```
+
+   The rule opens the port only on a network Windows counts as private. If your home
+   Wi-Fi is set to public, change it in Windows' network settings. WSL's address changes
+   when WSL or Windows restarts, so after a restart run the first two lines again, with
+   `set` in place of `add`. On a computer that runs the service without WSL, skip this
+   step, though its firewall may still need port 8443 open.
+
+5. **Check it from the computer.** From WSL,
+
+   ```bash
+   curl --cacert ~/.config/sports-tools/tls/sports-tools-ca.crt https://192.168.1.20:8443/api/health
+   ```
+
+   answers `{"status":"ok",...}`, and in PowerShell `Test-NetConnection 192.168.1.20 -Port 8443`
+   says `TcpTestSucceeded : True`.
+
+6. **Trust the authority on the phone.** Send `sports-tools-ca.crt` to the phone, by
+   Google Drive or email. It holds no secret: without its key it cannot sign anything.
+   - **Android:** search Settings for "CA certificate", tap Install a certificate, then
+     CA certificate, then Install anyway, and pick the file. The menus differ a little
+     between phone makers.
+   - **iPhone:** open the file to download it as a profile. Install it under Settings,
+     General, VPN & Device Management, then turn on full trust for it under Settings,
+     General, About, Certificate Trust Settings.
+
+7. **Open it on the phone and install it.** Go to `https://192.168.1.20:8443`.
+   - **Android, in Chrome:** Chrome may ask for permission to find and connect to nearby
+     devices, which newer versions of Android need before an app can reach another device
+     on your network. Allow it. On the phone this was tried on, the page showed as not
+     secure until it was allowed. If you dismissed the request, the permission is in the
+     phone's settings for Chrome. Then tap the menu (⋮) and Install app.
+   - **iPhone, in Safari:** tap Share, then Add to Home Screen.
+
+   The installed app opens in a window of its own, and its Settings page says "Installed on
+   this device".
+
+To undo it all, remove the authority from the phone: on Android under Settings, User
+credentials (search for it), and on an iPhone by removing the profile under VPN & Device
+Management. Then delete `~/.config/sports-tools/tls`, and under WSL run in PowerShell as
+administrator:
+
+```powershell
+netsh interface portproxy delete v4tov4 listenaddress=192.168.1.20 listenport=8443
+Remove-NetFirewallRule -DisplayName "Sports Tools 8443"
+```
 
 ### The service
 
@@ -1384,8 +1474,9 @@ src/sports_tools/   the package
   config.py         the settings, read from the environment and `.env`
 web/                the web app: React and TypeScript, built by Vite
 tests/              pytest tests
-scripts/            `serve.sh`, which builds and runs the web app, and `github-setup.sh`,
-                    which applies the repository's settings and rulesets
+scripts/            `serve.sh`, which builds and runs the web app, `phone-cert.sh`, which
+                    makes the certificate a phone needs to install it, and
+                    `github-setup.sh`, which applies the repository's settings and rulesets
 .github/            CI workflows, Dependabot, issue and PR templates, rulesets
 ```
 
