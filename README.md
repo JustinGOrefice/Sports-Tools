@@ -350,7 +350,9 @@ Synthetic League (2026): Synthetic Squad
 - A league that re-seeds its bracket after each round pairs the best seed left with the
   worst, which the bracket as drawn does not follow. With two rounds, semifinals and a
   final, that changes no game, so the chance is given. With more rounds the title chance
-  is left out, with the reason, and the chance to make the playoffs below is still given.
+  is left out while it is open, with the reason, and the chance to make the playoffs below
+  is still given. A team that is out, and the winner once the final is played, are named
+  as before.
   Following the re-seeding is
   [#66](https://github.com/JustinGOrefice/Sports-Tools/issues/66).
 - `--league` looks at one league and `--source model` uses the usage model's projections.

@@ -1405,9 +1405,10 @@ rough order of value for the effort:
    others send 0. Re-seeding pairs the best seed left with the worst, which the path
    through the bracket as drawn does not follow. A bracket of two rounds, like the
    owner's league of four playoff teams, plays the same games either way, so its chance
-   is given. In a re-seeding league with more rounds, the title chance is left out, with
-   the reason, and the chance to make the playoffs is still given, since re-seeding does
-   not change who makes them.
+   is given. In a re-seeding league with more rounds, the title chance is left out while
+   it is open, with the reason, and the chance to make the playoffs is still given, since
+   re-seeding does not change who makes them. A team that is out, and the winner of a
+   final already played, are named as before.
 
    Left out so far: tiebreakers other than points, divisions, and the title chance in a
    re-seeding league of more than two rounds

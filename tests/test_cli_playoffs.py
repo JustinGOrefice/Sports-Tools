@@ -249,6 +249,51 @@ def test_re_seeding_two_rounds_changes_no_game(
     assert "  Chance to win the title: " in as_drawn
 
 
+@pytest.mark.parametrize(
+    ("bracket", "expected"),
+    [
+        # The user lost in round 1, which re-seeding does not change.
+        (
+            [
+                {"r": 1, "m": 1, "t1": 1, "t2": 6, "w": 6, "l": 1},
+                {"r": 1, "m": 2, "t1": 4, "t2": 5},
+                {"r": 2, "m": 3, "t1": 3, "t2": None, "t2_from": {"w": 2}},
+                {"r": 2, "m": 4, "t1": 2, "t2": None, "t2_from": {"w": 1}},
+                {"r": 3, "m": 5, "t1_from": {"w": 3}, "t2_from": {"w": 4}, "p": 1},
+            ],
+            playoffs_report.OUT,
+        ),
+        # The final has been played, and the user won it.
+        (
+            [
+                {"r": 1, "m": 1, "t1": 3, "t2": 6, "w": 3, "l": 6},
+                {"r": 1, "m": 2, "t1": 4, "t2": 5, "w": 4, "l": 5},
+                {"r": 2, "m": 3, "t1": 1, "t2": 4, "w": 1, "l": 4},
+                {"r": 2, "m": 4, "t1": 2, "t2": 3, "w": 2, "l": 3},
+                {"r": 3, "m": 5, "t1": 1, "t2": 2, "w": 1, "l": 2, "p": 1},
+            ],
+            playoffs_report.YOU_WON,
+        ),
+    ],
+)
+def test_a_re_seeding_bracket_still_says_who_is_out_and_who_won(
+    sleeper: FakeSleeper,
+    settings: Settings,
+    capsys: pytest.CaptureFixture[str],
+    bracket: list[dict[str, Any]],
+    expected: str,
+) -> None:
+    league_settings(sleeper, playoff_seed_type=RESEEDED)
+    sleeper.routes[BRACKET] = bracket
+
+    assert run(sleeper, settings, "--league", LEAGUE_ID) == 0
+
+    assert capsys.readouterr().out.splitlines()[2:4] == [
+        "Synthetic League (2026): Synthetic Squad",
+        f"  {expected}",
+    ]
+
+
 def test_a_team_without_players_has_no_chance_to_give(
     sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -461,6 +506,49 @@ def four_teams(sleeper: FakeSleeper) -> None:
             {"roster_id": roster_id, "matchup_id": 2, "points": 0.0, "starters": [], "players": []}
         )
     sleeper.routes[BRACKET] = [{"r": 1, "m": 1, "t1": 3, "t2": 2, "p": 1}]
+
+
+def test_before_the_playoffs_a_re_seeding_bracket_gives_no_title_chance(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The user is fifth, outside the bracket now, and may still make it this week."""
+    before_the_playoffs(sleeper, playoff_teams=4, playoff_seed_type=RESEEDED)
+    rosters = sleeper.routes[f"/league/{LEAGUE_ID}/rosters"]
+    rosters[1]["settings"] = rosters[1]["settings"] | {"fpts": 1460, "fpts_decimal": 0}
+    for roster_id, wins, points, matchup in (
+        (3, 10, 1500, 2),
+        (4, 10, 1400, 2),
+        (5, 9, 1300, 3),
+        (6, 2, 1100, 3),
+    ):
+        rosters.append(
+            roster_json(
+                roster_id=roster_id,
+                owner_id=None,
+                starters=[],
+                players=[],
+                reserve=[],
+                settings={"wins": wins, "losses": 14 - wins, "ties": 0, "fpts": points},
+            )
+        )
+        sleeper.routes[f"/league/{LEAGUE_ID}/matchups/15"].append(
+            {"roster_id": roster_id, "matchup_id": matchup, "points": 0.0, "starters": []}
+            | {"players": []}
+        )
+    # Sleeper's bracket from the standings now: the third and fourth seeds meet, the second
+    # seed meets the winner, and the first seed meets the winner of that in the final.
+    sleeper.routes[BRACKET] = [
+        {"r": 1, "m": 1, "t1": 5, "t2": 2},
+        {"r": 2, "m": 2, "t1": 4, "t2": None, "t2_from": {"w": 1}},
+        {"r": 3, "m": 3, "t1": 3, "t2": None, "t2_from": {"w": 2}, "p": 1},
+    ]
+
+    assert run(sleeper, settings, "--league", LEAGUE_ID) == 0
+
+    out = capsys.readouterr().out
+    assert "  Chance to make the playoffs: " in out
+    assert f"  {playoffs_report.RESEEDS}\n" in out
+    assert "Chance to win the title" not in out
 
 
 def test_a_team_outside_the_bracket_now_has_a_chance_at_the_title(
