@@ -256,10 +256,19 @@ export function WeekPicker({
 }
 
 /** A table of the engine's figures. It scrolls sideways on a narrow screen. */
-export function DataTable({ table, label }: { table: Table; label: string }) {
+export function DataTable({
+  table,
+  label,
+  className,
+}: {
+  table: Table;
+  label: string;
+  /** A class for the table, for a layout of its own. */
+  className?: string;
+}) {
   return (
     <div className="scroll">
-      <table aria-label={label}>
+      <table aria-label={label} className={className}>
         <thead>
           <tr>
             {table.header.map((cell, index) => (

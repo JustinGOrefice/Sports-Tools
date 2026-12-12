@@ -51,6 +51,7 @@ from sports_tools.config import Settings
 from sports_tools.exposure.tally import Exposure
 from sports_tools.lineup.alerts import AlertReport
 from sports_tools.lineup.matchup_report import MatchupReport
+from sports_tools.lineup.playoffs_report import PlayoffsReport
 from sports_tools.lineup.report import Report
 from sports_tools.odds import KeptPrices, OddsNotKeptError, OddsSource, TheOddsApiClient
 from sports_tools.odds.consensus import CONSENSUS_BOOKS
@@ -79,6 +80,7 @@ from sports_tools.weekly import (
     lineup_alerts,
     matchup_chances,
     start_sit,
+    title_chances,
     waiver_targets,
 )
 
@@ -276,6 +278,14 @@ class Engine:
         """The chance to win one league's matchup."""
         with self._week(week, refresh, league_id) as (context, lineups, weeks):
             return MatchupWeek(matchup_chances(context, lineups), weeks)
+
+    def playoffs(self, league_id: str, *, refresh: bool = False) -> PlayoffsReport:
+        """The chance to win one league's title, from the week it is now.
+
+        As with `sports-tools playoffs`, there is no other week to look from.
+        """
+        with self._week(None, refresh, league_id) as (context, lineups, _weeks):
+            return title_chances(context, lineups)
 
     def exposure(
         self, week: int | None = None, *, refresh: bool = False, bets: bool = True

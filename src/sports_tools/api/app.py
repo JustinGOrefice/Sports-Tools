@@ -205,6 +205,36 @@ def _add_backtest_routes(app: FastAPI, engine: Engine) -> None:
         return engine.run_backtest()
 
 
+def _add_league_routes(app: FastAPI, engine: Engine) -> None:
+    """The pages of one league: its lineup, matchup, waivers and playoffs."""
+
+    @app.get("/api/leagues/{league_id}/lineup")
+    def lineup(league_id: str, week: Week = None, refresh: Refresh = False) -> schemas.LineupPage:
+        """The recommended lineup for one league, with a confidence for each call."""
+        found = engine.lineup(league_id, week, refresh=refresh)
+        return schemas.lineup_page(found.report, found.weeks)
+
+    @app.get("/api/leagues/{league_id}/waivers")
+    def waivers(league_id: str, week: Week = None, refresh: Refresh = False) -> schemas.WaiversPage:
+        """The waiver targets for one league, each with a drop and a bid."""
+        found = engine.waivers(league_id, week, refresh=refresh)
+        return schemas.waivers_page(found.report, found.weeks)
+
+    @app.get("/api/leagues/{league_id}/matchup")
+    def matchup(league_id: str, week: Week = None, refresh: Refresh = False) -> schemas.MatchupPage:
+        """The chance to win one league's matchup, as set and with the start/sit changes."""
+        found = engine.matchup(league_id, week, refresh=refresh)
+        return schemas.matchup_page(found.report, found.weeks)
+
+    @app.get("/api/leagues/{league_id}/playoffs")
+    def playoffs(league_id: str, refresh: Refresh = False) -> schemas.PlayoffsPage:
+        """The chance to win one league's title, through its playoff bracket.
+
+        It is always from the week it is now, so the page takes no week.
+        """
+        return schemas.playoffs_page(engine.playoffs(league_id, refresh=refresh))
+
+
 def _add_routes(app: FastAPI, engine: Engine, betting: bool) -> None:
     @app.get("/api/health")
     def health() -> dict[str, str]:
@@ -238,24 +268,6 @@ def _add_routes(app: FastAPI, engine: Engine, betting: bool) -> None:
         """
         found = engine.alerts(week, refresh=refresh)
         return schemas.alerts_page(found.report, found.weeks)
-
-    @app.get("/api/leagues/{league_id}/lineup")
-    def lineup(league_id: str, week: Week = None, refresh: Refresh = False) -> schemas.LineupPage:
-        """The recommended lineup for one league, with a confidence for each call."""
-        found = engine.lineup(league_id, week, refresh=refresh)
-        return schemas.lineup_page(found.report, found.weeks)
-
-    @app.get("/api/leagues/{league_id}/waivers")
-    def waivers(league_id: str, week: Week = None, refresh: Refresh = False) -> schemas.WaiversPage:
-        """The waiver targets for one league, each with a drop and a bid."""
-        found = engine.waivers(league_id, week, refresh=refresh)
-        return schemas.waivers_page(found.report, found.weeks)
-
-    @app.get("/api/leagues/{league_id}/matchup")
-    def matchup(league_id: str, week: Week = None, refresh: Refresh = False) -> schemas.MatchupPage:
-        """The chance to win one league's matchup, as set and with the start/sit changes."""
-        found = engine.matchup(league_id, week, refresh=refresh)
-        return schemas.matchup_page(found.report, found.weeks)
 
     @app.get("/api/exposure")
     def exposure(week: Week = None, refresh: Refresh = False) -> reports.ExposurePage:
@@ -312,6 +324,7 @@ def create_app(
     _add_headers(app)
     _add_error_handlers(app)
     _add_routes(app, engine, betting)
+    _add_league_routes(app, engine)
     _add_betting_routes(app, engine, betting)
     _add_backtest_routes(app, engine)
     # Last, so that it only catches what none of the above is.

@@ -7,7 +7,7 @@ describe("parse", () => {
     expect(parse(hash)).toEqual({ page: "dashboard" });
   });
 
-  it("reads a league's lineup, its matchup and its waivers", () => {
+  it("reads a league's lineup, its matchup, its waivers and its playoffs", () => {
     expect(parse("#/leagues/8001")).toEqual({ page: "league", leagueId: "8001", tab: "lineup" });
     expect(parse("#/leagues/8001/matchup")).toEqual({
       page: "league",
@@ -18,6 +18,11 @@ describe("parse", () => {
       page: "league",
       leagueId: "8001",
       tab: "waivers",
+    });
+    expect(parse("#/leagues/8001/playoffs")).toEqual({
+      page: "league",
+      leagueId: "8001",
+      tab: "playoffs",
     });
   });
 
@@ -82,6 +87,7 @@ describe("parse", () => {
     "#/leagues",
     "#/leagues/8001/trades",
     "#/leagues/8001/matchup/more",
+    "#/leagues/8001/playoffs/2026",
     "#/exposure/more",
     "#/alerts/more",
     "#/settings/more",
@@ -120,6 +126,12 @@ describe("parse", () => {
       tab: "matchup",
       week: 16,
     });
+    expect(parse(links.playoffs("8001", 14))).toEqual({
+      page: "league",
+      leagueId: "8001",
+      tab: "playoffs",
+      week: 14,
+    });
     expect(parse(links.waivers("8001", 14))).toEqual({
       page: "league",
       leagueId: "8001",
@@ -151,6 +163,8 @@ describe("links", () => {
     expect(links.waivers("123", 14)).toBe("#/leagues/123/waivers?week=14");
     expect(links.matchup("123")).toBe("#/leagues/123/matchup");
     expect(links.matchup("123", 14)).toBe("#/leagues/123/matchup?week=14");
+    expect(links.playoffs("123")).toBe("#/leagues/123/playoffs");
+    expect(links.playoffs("123", 14)).toBe("#/leagues/123/playoffs?week=14");
     expect(links.exposure()).toBe("#/exposure");
     expect(links.exposure(14)).toBe("#/exposure?week=14");
     expect(links.alerts()).toBe("#/alerts");
