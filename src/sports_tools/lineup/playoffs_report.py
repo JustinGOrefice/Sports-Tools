@@ -30,6 +30,10 @@ NOT_IN_YET = "Your team is not in the playoff bracket as the standings stand now
 OUT = "Your team is out of the running for the title."
 YOU_WON = "Your team won the title."
 TWO_WEEKS = "A round over two weeks goes to the team that scores more over both of them."
+RESEEDS = (
+    "This league re-seeds its bracket after each round, which the chance to win the title "
+    "does not follow yet, so that chance is left out."
+)
 IN_FINAL = "You are in the final."
 TABLE_LEAD = "Each team that can still win it, with its chance to reach the final and to win it:"
 TABLE_HEADER = ("Team", "Final", "Title")

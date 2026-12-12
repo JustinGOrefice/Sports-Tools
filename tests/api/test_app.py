@@ -17,6 +17,7 @@ from sports_tools.exposure import report as exposure_report
 from sports_tools.lineup import alerts, matchup_report, playoffs_report
 from sports_tools.projections.models import Dataset
 from sports_tools.projections.nflverse import ATTRIBUTION, NflverseError
+from sports_tools.sleeper.models import RESEEDED
 from sports_tools.waivers import report as waiver_report
 from tests.api.builders import NOW, Recorder, make_client, make_engine, make_settings
 from tests.bets.builders import bet
@@ -495,6 +496,25 @@ def test_playoffs_say_why_there_is_no_chance_to_give(
 
     assert (body["playoffs"], body["skipped"]) == (None, playoffs_report.NO_BRACKET)
     assert body["notes"][-1] == ATTRIBUTION
+
+
+def test_playoffs_say_why_a_re_seeded_bracket_has_no_chance_to_give(
+    recorder: Recorder, client: TestClient
+) -> None:
+    for league in recorder.sleeper.routes[f"/user/{USER_ID}/leagues/nfl/2026"]:
+        league["settings"] = league["settings"] | {"playoff_seed_type": RESEEDED}
+    # Six teams over three rounds, with byes for the first two seeds.
+    recorder.sleeper.routes[f"/league/{LEAGUE_ID}/winners_bracket"] = [
+        {"r": 1, "m": 1, "t1": 3, "t2": 6},
+        {"r": 1, "m": 2, "t1": 4, "t2": 5},
+        {"r": 2, "m": 3, "t1": 1, "t2": None, "t2_from": {"w": 2}},
+        {"r": 2, "m": 4, "t1": 2, "t2": None, "t2_from": {"w": 1}},
+        {"r": 3, "m": 5, "t1_from": {"w": 3}, "t2_from": {"w": 4}, "p": 1},
+    ]
+
+    body = client.get(PLAYOFFS).json()
+
+    assert (body["playoffs"], body["skipped"]) == (None, playoffs_report.RESEEDS)
 
 
 def test_playoffs_for_a_league_without_a_team(client: TestClient) -> None:

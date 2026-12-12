@@ -12,6 +12,7 @@ from sports_tools.sleeper.client import (
     SleeperError,
     SleeperNotFoundError,
 )
+from sports_tools.sleeper.models import RESEEDED
 from tests.fakes import LEAGUE_ID, SEASON, USER_ID, FakeSleeper
 
 
@@ -120,6 +121,12 @@ def test_how_long_a_playoff_round_lasts_is_read(sleeper: FakeSleeper) -> None:
     sleeper.routes[f"/league/{LEAGUE_ID}"]["settings"]["playoff_round_type"] = 2
 
     assert sleeper.client().league(LEAGUE_ID).settings.playoff_round_type == 2
+
+
+def test_whether_the_bracket_is_re_seeded_is_read(sleeper: FakeSleeper) -> None:
+    sleeper.routes[f"/league/{LEAGUE_ID}"]["settings"]["playoff_seed_type"] = 1
+
+    assert sleeper.client().league(LEAGUE_ID).settings.playoff_seed_type == RESEEDED
 
 
 def test_transactions(sleeper: FakeSleeper) -> None:
