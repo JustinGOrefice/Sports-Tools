@@ -153,8 +153,12 @@ export interface Side {
 
 export interface Matchup {
   opponent: string;
-  /** The chance to win and the projected scores, as set and with the changes, in words. */
+  /**
+   * The chance to win and the projected scores, as set and with the changes, in words. In a
+   * playoff round over two weeks the chance is for the round, with the other week's score.
+   */
   headline: string[];
+  /** For the round, in a playoff round over two weeks, as is the recommended lineup's. */
   chance: number;
   chance_text: string;
   /** Null, and empty, when the start/sit engine would start the same players. */

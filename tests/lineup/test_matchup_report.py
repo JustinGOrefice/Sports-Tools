@@ -1,13 +1,14 @@
 from typing import Any
 
 from sports_tools.lineup.advice import Change
-from sports_tools.lineup.matchup import Basis, Entry, MatchupOutlook, Side, Swap
+from sports_tools.lineup.matchup import Basis, Counted, Entry, MatchupOutlook, OtherWeek, Side, Swap
 from sports_tools.lineup.matchup_report import (
     BEST_ALREADY,
     FAVOURITE,
     MEDIAN,
     NO_OPPONENT,
     NOTES,
+    ROUND,
     UNDERDOG,
     MatchupReport,
     TeamMatchup,
@@ -93,6 +94,75 @@ def test_a_favourite_is_told_a_steadier_score_helps() -> None:
     assert lead == FAVOURITE
     assert "gives up no expected points and raises the chance to win from 80% to 90%" in text
     assert describe_swap(swap, 0.8) == text
+
+
+def other(week: int, counted: Counted, mine: Side = MINE, theirs: Side = RIVAL) -> OtherWeek:
+    return OtherWeek((15, 16), week, counted, mine, theirs)
+
+
+def scored(team_name: str, points: float) -> Side:
+    return Side(team_name, (Entry("", None, Basis.SCORED, points, so_far=points),))
+
+
+def test_the_headline_of_a_round_s_first_week_follows_with_the_next() -> None:
+    better = Side(MINE.team_name, (MINE.entries[0], entry("WR", "Better", 15.0, 4.0)))
+    change = Change("WR", better.entries[1].player, MINE.entries[1].player, 3.0)
+    next_week = other(16, Counted.ADVISED)
+    outlook = MatchupOutlook(MINE, RIVAL, 0.71, (change,), better, 0.85, other=next_week)
+
+    assert headline(outlook) == [
+        "Chance to win the round of weeks 15 and 16: 71% with your lineup as set, 85% with the "
+        "start/sit changes.",
+        "Projected score in week 15: 32.0 ± 5.0 as set and 35.0 ± 5.0 with the changes, against "
+        "29.0 ± 5.0.",
+        "Projected score in week 16, with the lineup the start/sit engine would set for each "
+        "team: 32.0 ± 5.0 against 29.0 ± 5.0.",
+    ]
+
+
+def test_the_headline_of_a_round_s_second_week_starts_from_the_first() -> None:
+    first = OtherWeek(
+        (15, 16), 15, Counted.PLAYED, scored("Synthetic Squad", 90.25), scored("Rival", 101.5)
+    )
+
+    assert headline(MatchupOutlook(MINE, RIVAL, 0.02, other=first)) == [
+        "Chance to win the round of weeks 15 and 16: 2% with your lineup as set.",
+        "Final score in week 15: 90.25 against 101.50, so you start week 16 11.25 points behind.",
+        "Projected score in week 16: 32.0 ± 5.0 against 29.0 ± 5.0.",
+    ]
+    on = other(15, Counted.SET)
+    assert headline(MatchupOutlook(MINE, RIVAL, 0.6, other=on))[1] == (
+        "Projected score in week 15, as set, with the points so far: 32.0 ± 5.0 against 29.0 ± 5.0."
+    )
+
+
+def test_cautions_say_what_the_chance_over_a_round_rests_on() -> None:
+    defence = entry("DEF", "Defence", 0.0, position="DEF", basis=Basis.UNPROJECTED)
+    playing = entry("QB", "Playing", 14.5, basis=Basis.LIVE, so_far=4.5)
+    mine = Side("Synthetic Squad", (defence,))
+    earlier = other(15, Counted.SET, Side("Synthetic Squad", (defence, playing)))
+    later = other(16, Counted.ADVISED)
+
+    assert cautions(MatchupOutlook(mine, RIVAL, 0.5, other=earlier), median=False) == [
+        # The defence counts as 0 in both weeks, and is named once.
+        "No projection, so each counts as 0: Defence (DEF, KC).",
+        (
+            "Games on now, counted at the points so far and the share of each projection for the "
+            "time left, which is rough: Playing (WR, KC). Run this again once they end."
+        ),
+        ROUND,
+    ]
+    assert cautions(MatchupOutlook(MINE, RIVAL, 0.5, other=later), median=False) == [
+        ROUND,
+        (
+            "Nobody has set a lineup for week 16 yet, so each team counts as the start/sit "
+            "engine would set it, with the injury statuses of today. Either may change."
+        ),
+    ]
+    assert cautions(MatchupOutlook(MINE, RIVAL, 0.5), median=False, unpaired=16) == [
+        "This playoff round lasts two weeks, but Sleeper does not pair the same two teams in "
+        "week 16, so the chance is for this week alone."
+    ]
 
 
 def test_cautions_name_what_the_figures_rest_on() -> None:

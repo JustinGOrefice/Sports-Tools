@@ -146,8 +146,8 @@ def build_parser() -> argparse.ArgumentParser:
     matchups = commands.add_parser(
         "matchups",
         parents=[shared, one_league],
-        help="the chance to win this week's matchup in each league, as set and with the "
-        "start/sit changes",
+        help="the chance to win this week's matchup in each league, or the playoff round's "
+        "when it lasts two weeks, as set and with the start/sit changes",
     )
     playoffs = commands.add_parser(
         "playoffs",

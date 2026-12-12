@@ -14,7 +14,7 @@ from sports_tools.exposure.tally import Exposure, tally
 from sports_tools.lineup import matchup_report, playoffs_report
 from sports_tools.lineup.advice import advise
 from sports_tools.lineup.alerts import AlertReport, GameWeek, team_alerts
-from sports_tools.lineup.matchup import Side, assess, gap, side
+from sports_tools.lineup.matchup import GAME_LENGTH, Counted, OtherWeek, Side, assess, gap, side
 from sports_tools.lineup.matchup_report import MatchupReport, TeamMatchup
 from sports_tools.lineup.playoffs import round_chance, round_weeks, scored, title_odds, title_path
 from sports_tools.lineup.playoffs_report import (
@@ -46,6 +46,8 @@ from sports_tools.sleeper.lineup import (
 from sports_tools.sleeper.models import (
     EMPTY_SLOT,
     RESEEDED,
+    TWO_WEEK_FINAL,
+    TWO_WEEK_ROUNDS,
     BracketMatch,
     League,
     Matchup,
@@ -257,11 +259,57 @@ def _no_matchup(context: Week, entry: LeagueLineup, *, locked: bool) -> str | No
     return None
 
 
-def team_matchup(context: Week, entry: LeagueLineup, *, locked: bool = False) -> TeamMatchup:
+def _round_partner(context: Week, league: League) -> tuple[tuple[int, ...], int] | None:
+    """The weeks of the playoff round this week is in and its other week, when it lasts two.
+
+    None when the round lasts one week, and outside the playoffs.
+    """
+    settings = league.settings
+    start, kind = settings.playoff_week_start, settings.playoff_round_type
+    if not start or context.week < start or kind not in {TWO_WEEK_FINAL, TWO_WEEK_ROUNDS}:
+        return None
+    bracket = context.client.winners_bracket(league.league_id)
+    if not bracket:
+        return None
+    rounds = max(match.round_number for match in bracket)
+    for weeks in round_weeks(start, kind, rounds).values():
+        if context.week in weeks and len(weeks) > 1:
+            return weeks, next(week for week in weeks if week != context.week)
+    return None
+
+
+def _other_week(
+    context: Week,
+    league: League,
+    rosters: Sequence[Roster],
+    weeks: tuple[tuple[int, ...], int],
+    names: Mapping[int, str],
+) -> OtherWeek | None:
+    """The round's other week, or None when Sleeper does not pair the same two teams in it.
+
+    `weeks` is the round's weeks and its other week, and `names` the two teams' names by
+    roster id, yours first.
+    """
+    (played, week), (mine, theirs) = weeks, names
+    sides = context.client.matchups(league.league_id, week)
+    ours = next((item for item in sides if item.roster_id == mine), None)
+    paired = find_opponent(sides, ours) if ours else None
+    if paired is None or paired.roster_id != theirs:
+        return None
+    found = _LeagueWeeks(context, league, rosters, names)
+    return OtherWeek(
+        played, week, found.counted(week), found.side(mine, week), found.side(theirs, week)
+    )
+
+
+def team_matchup(
+    context: Week, entry: LeagueLineup, *, locked: bool = False, whole_round: bool = True
+) -> TeamMatchup:
     """The chance to win a team's matchup this week, or why there is none.
 
     Once every game of the week has kicked off, nothing is left to choose, so the matchup
-    is skipped unless `locked` asks for it all the same.
+    is skipped unless `locked` asks for it all the same. In a playoff round over two weeks
+    the chance is for the round, unless `whole_round` is False.
     """
     league, lineup = entry.league, entry.lineup
     skipped = _no_matchup(context, entry, locked=locked)
@@ -302,25 +350,45 @@ def team_matchup(context: Week, entry: LeagueLineup, *, locked: bool = False) ->
         now,
         scored,
     )
+    weeks = _round_partner(context, league) if whole_round else None
+    other = unpaired = None
+    if weeks is not None:
+        names = {mine.roster_id: ours.team_name, theirs.roster_id: rival.team_name}
+        other = _other_week(context, league, rosters, weeks, names)
+        unpaired = weeks[1] if other is None else None
     mine_only = {player_id: outlooks[player_id] for player_id in places(entry)}
-    outlook = assess(ours, advise(lineup, mine_only, now), rival, now, scored)
-    return TeamMatchup(entry, outlook, median=bool(league.settings.league_average_match))
+    outlook = assess(ours, advise(lineup, mine_only, now), rival, now, scored, other)
+    median = bool(league.settings.league_average_match)
+    return TeamMatchup(entry, outlook, median=median, unpaired=unpaired)
 
 
 def matchup_chances(
-    context: Week, lineups: Sequence[LeagueLineup], *, locked: bool = False
+    context: Week,
+    lineups: Sequence[LeagueLineup],
+    *,
+    locked: bool = False,
+    whole_round: bool = True,
 ) -> MatchupReport:
-    """The chance to win each team's matchup this week, and after every kickoff if `locked`."""
-    teams = [team_matchup(context, entry, locked=locked) for entry in lineups]
+    """The chance to win each team's matchup this week, and after every kickoff if `locked`.
+
+    In a playoff round over two weeks the chance is for the round, unless `whole_round` is
+    False.
+    """
+    teams = [
+        team_matchup(context, entry, locked=locked, whole_round=whole_round) for entry in lineups
+    ]
     source_note = notes_for(context.projector.source)[-1]
     return MatchupReport(context.season, context.week, context.now, teams, source_note)
 
 
 class _LeagueWeeks:
-    """Each team's starters in a week, worked out once each, for the playoffs and the race.
+    """Each team's starters in a week, worked out once each, for the playoffs, the race and a
+    playoff round over two weeks.
 
-    A week before this one counts at Sleeper's points, this week as each lineup is set, and a
-    later week as the start/sit engine would set each lineup, because nobody has set it yet.
+    A week before this one counts at Sleeper's points once its games are over, and as each
+    lineup is set, with the points so far, until then. This week counts as each lineup is set,
+    and a later week as the start/sit engine would set each lineup, because nobody has set
+    it yet.
     """
 
     def __init__(
@@ -374,6 +442,26 @@ class _LeagueWeeks:
         median = bool(self.league.settings.league_average_match)
         return RaceWeek(week, scores, games, median=median)
 
+    def counted(self, week: int) -> Counted:
+        """How a week counts: at Sleeper's points, as set, or as the start/sit engine would set it.
+
+        A week counts as played once every game of it has been on for as long as a game
+        lasts. A week the schedule has no games for counts as played too.
+        """
+        context = self.context
+        if week > context.week:
+            return Counted.ADVISED
+        if week == context.week:
+            return Counted.SET
+        end = context.now - GAME_LENGTH
+        games = context.projector.dataset.schedule.games
+        on = any(
+            game.kickoff is None or game.kickoff > end
+            for game in games
+            if game.season == context.season and game.week == week
+        )
+        return Counted.SET if on else Counted.PLAYED
+
     def side(self, roster_id: int, week: int) -> Side:
         key = (roster_id, week)
         if key not in self._sides:
@@ -383,9 +471,10 @@ class _LeagueWeeks:
     def _work_out(self, roster_id: int, week: int) -> Side:
         name = self.names.get(roster_id, f"Team {roster_id}")
         now = self.context.now
-        if week <= self.context.week:
+        counted = self.counted(week)
+        if counted is not Counted.ADVISED:
             played = self._matchups_in(week).get(roster_id)
-            if week < self.context.week:
+            if counted is Counted.PLAYED:
                 return scored(name, played.points or 0.0 if played else 0.0)
             if played is not None:
                 outlooks = self._outlooks_in(week)
@@ -411,7 +500,7 @@ class _LeagueWeeks:
         """Every bracket team's players in a week, in one run of the projections."""
         if week not in self._outlooks:
             ids = {player_id for roster in self.rosters.values() for player_id in roster.players}
-            if week == self.context.week:
+            if week <= self.context.week:
                 ids |= {
                     player_id
                     for item in self._matchups_in(week).values()
@@ -608,5 +697,5 @@ def exposure(
     A game on Monday night still rides on its starters once it has kicked off, so the
     matchups are read after every kickoff too.
     """
-    matchups = matchup_chances(context, lineups, locked=True)
+    matchups = matchup_chances(context, lineups, locked=True, whole_round=False)
     return tally(matchups, context.projector.dataset.schedule, bets)
