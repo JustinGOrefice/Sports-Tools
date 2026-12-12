@@ -6,7 +6,7 @@ import pytest
 from sports_tools import cli
 from sports_tools.cli import main
 from sports_tools.config import Settings
-from tests.fakes import LEAGUE_ID, FakeSleeper, standard_dataset
+from tests.fakes import LEAGUE_ID, FakeSleeper, set_week, standard_dataset
 
 # Every synthetic game in week 15 kicks off at 18:00 UTC on 20 December 2026.
 FRIDAY = datetime(2026, 12, 18, 12, tzinfo=UTC)
@@ -102,13 +102,15 @@ def test_alerts_skip_a_team_with_no_game_in_the_playoffs(
     )
 
 
-def test_alerts_for_a_week_already_played_say_the_lineup_is_locked(
+def test_alerts_once_every_game_of_the_week_has_kicked_off_say_the_lineup_is_locked(
     sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    # Sleeper still says week 14 after its games, until it moves on to the next.
+    set_week(sleeper, 14)
     # Week 14 is in the regular season, so it counts without a game in Sleeper's matchups.
     sleeper.routes[f"/league/{LEAGUE_ID}/matchups/14"] = []
 
-    assert run(sleeper, settings, "--league", LEAGUE_ID, "--week", "14") == 0
+    assert run(sleeper, settings, "--league", LEAGUE_ID) == 0
 
     assert capsys.readouterr().out == (
         "Lineup alerts for week 14 of 2026: none\n"

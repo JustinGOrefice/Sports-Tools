@@ -50,8 +50,9 @@ scripts/serve.sh                  # the web app at http://127.0.0.1:8000 (needs 
 
 `--league <id or part of the name>` shows one league, `--season 2025` looks at another
 season, and `--username` overrides the setting. `--week 15` on `projections`, `start-sit`,
-`waivers`, `alerts`, `matchups` and `exposure` looks at another week, and on `review` at that
-week alone.
+`waivers`, `alerts`, `matchups` and `exposure` looks at a later week, and on `review` at that
+week alone. Those six read each lineup as it is set now, so they refuse a week that is over,
+and an earlier season, and point to `review`, which grades the lineups you set then.
 `uv run sports-tools --help` lists everything.
 
 ## Sleeper
@@ -1215,9 +1216,11 @@ Under every page is the notice at the top of this README: a personal project, af
 with nobody, not betting advice, for people aged 21 and over, with the 1-800-GAMBLER
 helpline. Its words are the service's, and a test holds them to this file's.
 
-The leagues, alerts, league and exposure pages have a **week picker**. It lists the weeks of the
-season that have games and marks the current one, and the week you pick stays in the
-address as you move between pages.
+The leagues, alerts, league and exposure pages have a **week picker**. It lists this week
+and the later weeks of the season that have games, and marks this one. The week you pick
+stays in the address as you move between pages. A week that is over is not shown, because
+each lineup is read as it is set now; `sports-tools review --week 8` grades the one you set
+in week 8.
 
 "Refresh from Sleeper" on a page asks Sleeper again instead of using the cached answers.
 The first page after the service starts takes longer, because it loads past results and
@@ -1290,8 +1293,9 @@ under `/api`, described at `/api/openapi.json`:
 | `/api/backtest` | The last backtest run, and whether one is running |
 
 The dashboard, the alerts, the exposure and a league's lineup, matchup and waivers take
-`?week=15` for another week; the playoffs always look ahead from the week it is now. Each
-of them takes `?refresh=true` to skip the cache. Three more paths do something, and answer only a
+`?week=15` for a later week, and answer 404 for a week that is over; the playoffs always
+look ahead from the week it is now. Each of them takes `?refresh=true` to skip the cache.
+Three more paths do something, and answer only a
 `POST` from the app itself: `/api/promos/prices` and `/api/smart-bets/prices` read prices,
 and `/api/backtest/run` runs the backtest. Each needs the header `X-Sports-Tools: 1`,
 which another website cannot send through your browser.

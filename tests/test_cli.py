@@ -12,7 +12,14 @@ from sports_tools.projections.models import Dataset
 from sports_tools.projections.nflverse import NflverseError
 from sports_tools.sleeper.cache import FileCache
 from sports_tools.sleeper.lineup import LineupPlayer
-from tests.fakes import LEAGUE_ID, USER_ID, FakeSleeper, league_json, standard_dataset
+from tests.fakes import (
+    LEAGUE_ID,
+    USER_ID,
+    FakeSleeper,
+    league_json,
+    set_week,
+    standard_dataset,
+)
 from tests.waivers.builders import waiver_dataset, waiver_sleeper
 
 
@@ -249,6 +256,9 @@ def test_projections_show_every_player_under_the_league_s_scoring(
 def test_projections_for_another_week_and_one_league(
     sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    # Sleeper says it is week 13, so week 14 is a later week.
+    set_week(sleeper, 13)
+
     code = main(
         ["projections", "--week", "14", "--league", "synthetic"],
         settings=settings,
@@ -377,10 +387,10 @@ def test_projections_follow_the_season_asked_for(
 
     code = main(["projections", "--season", "2025"], settings=settings, client=sleeper.client())
 
-    # The synthetic data has no 2025 games, so there is nothing to project.
+    # The 2025 season is over, so there is nothing to project.
     assert code == 1
     assert loaded == [[2024, 2025]]
-    assert "week 15 of 2025" in capsys.readouterr().err
+    assert capsys.readouterr().err.startswith("error: the 2025 season is over. ")
 
 
 def test_projections_report_a_failed_download(
@@ -593,11 +603,14 @@ def test_start_sit_changes_nothing_once_the_games_have_started(
 
 
 @pytest.mark.usefixtures("friday")
-def test_start_sit_for_another_week(
+def test_start_sit_once_every_game_of_the_week_has_kicked_off(
     sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    # Sleeper still says week 14 after its games, until it moves on to the next.
+    set_week(sleeper, 14)
+
     code = main(
-        ["start-sit", "--week", "14", "--league", "synthetic"],
+        ["start-sit", "--league", "synthetic"],
         settings=settings,
         client=sleeper.client(),
         dataset=standard_dataset(),
@@ -608,6 +621,30 @@ def test_start_sit_for_another_week(
     assert out.startswith("Synthetic League (2026), week 14: Synthetic Squad\n")
     # Week 14 was played the Sunday before, so every slot is locked.
     assert "No changes to make." in out
+
+
+@pytest.mark.parametrize(
+    "command", ["projections", "start-sit", "waivers", "alerts", "matchups", "exposure"]
+)
+def test_a_week_that_is_over_is_refused(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    """Each lineup is read as it is set now, so a week before this one is not looked at."""
+    code = main(
+        [command, "--week", "14"],
+        settings=settings,
+        client=sleeper.client(),
+        dataset=standard_dataset(),
+    )
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    assert captured.err == (
+        "error: week 14 of 2026 is over. Each lineup is read as it is set now, so only week "
+        "15 and later can be looked at. `sports-tools review --week 14` grades the lineup you "
+        "set in week 14.\n"
+    )
 
 
 @pytest.mark.usefixtures("friday")

@@ -10,7 +10,7 @@ from sports_tools.cli import main
 from sports_tools.config import Settings
 from sports_tools.lineup.matchup_report import BEST_ALREADY, MEDIAN, NOTES
 from sports_tools.projections.models import Dataset, Schedule
-from tests.fakes import LEAGUE_ID, FakeSleeper, log, standard_dataset
+from tests.fakes import LEAGUE_ID, FakeSleeper, log, set_week, standard_dataset
 
 # Every synthetic game in week 15 kicks off at 18:00 UTC on 20 December 2026, unless a test
 # moves one.
@@ -328,10 +328,13 @@ def test_matchups_skip_a_best_ball_league(
     assert f"/league/{LEAGUE_ID}/matchups/15" not in sleeper.requests
 
 
-def test_matchups_for_a_week_already_played_read_nothing_more(
+def test_matchups_once_every_game_of_the_week_has_kicked_off_read_nothing_more(
     sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert run(sleeper, settings, "--league", LEAGUE_ID, "--week", "14") == 0
+    # Sleeper still says week 14 after its games, until it moves on to the next.
+    set_week(sleeper, 14)
+
+    assert run(sleeper, settings, "--league", LEAGUE_ID) == 0
 
     out = capsys.readouterr().out
     assert (

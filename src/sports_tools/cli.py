@@ -76,6 +76,7 @@ from sports_tools.weekly import (
     start_sit,
     title_chances,
     waiver_targets,
+    week_over,
 )
 
 SLOT_WIDTH = 12
@@ -139,7 +140,9 @@ def build_parser() -> argparse.ArgumentParser:
         parents=[shared, one_league],
         help="flag starters on a bye, ruled out or questionable, and empty slots, before kickoff",
     )
-    alerts_command.add_argument("--week", type=int, help="week to check (default: the current one)")
+    alerts_command.add_argument(
+        "--week", type=int, help="week to check, this one or a later one (default: this one)"
+    )
     matchups = commands.add_parser(
         "matchups",
         parents=[shared, one_league],
@@ -160,7 +163,9 @@ def build_parser() -> argparse.ArgumentParser:
         "and your open bets",
     )
     for weekly in (projections, start_sit, waivers, matchups, exposure_command):
-        weekly.add_argument("--week", type=int, help="week to project (default: the current one)")
+        weekly.add_argument(
+            "--week", type=int, help="week to project, this one or a later one (default: this one)"
+        )
     for weekly in (projections, start_sit, waivers, matchups, playoffs, exposure_command):
         weekly.add_argument(
             "--source",
@@ -332,11 +337,27 @@ def show_week(
     return 0
 
 
+def chosen_week(args: argparse.Namespace, client: SleeperClient, season: int) -> int | None:
+    """The week asked for, or this one. None, with an error printed, for a week that is over."""
+    state = client.state()
+    week: int = args.week or state.week
+    reason = week_over(state, season, week)
+    if reason is not None:
+        print(f"error: {reason}", file=sys.stderr)
+        return None
+    return week
+
+
 def week_context(
     args: argparse.Namespace, client: SleeperClient, user: User, projector: Projector, season: int
 ) -> Week | None:
-    """What the weekly commands share. None, with an error printed, for a week without games."""
-    week = args.week or client.state().week
+    """What the weekly commands share, or None with an error printed.
+
+    None is for a week that is over, or one without games.
+    """
+    week = chosen_week(args, client, season)
+    if week is None:
+        return None
     if not projector.dataset.schedule.has_games(season, week):
         # The playoffs command has no --week: it looks ahead from the week it is now.
         hint = "" if args.command == "playoffs" else " Pass --week to choose another."
@@ -357,7 +378,9 @@ def show_alerts(  # noqa: PLR0913, PLR0917 - what `run` has gathered, passed on 
     season: int,
 ) -> int:
     """The alerts on each lineup as it is set. They need the schedule and no projections."""
-    week = args.week or client.state().week
+    week = chosen_week(args, client, season)
+    if week is None:
+        return 1
     if not schedule.has_games(season, week):
         print(
             f"error: the schedule has no regular-season games in week {week} of {season}. "
