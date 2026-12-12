@@ -47,7 +47,8 @@ NO_LIMITS_NOTE = (
 
 RULES_NOTE = (
     "The stakes are held to your bankroll rules as they stand now, with your bet log "
-    "counted in. `sports-tools bets bankroll` shows them."
+    "counted in, and your open bets on a game count toward its maximum stake. "
+    "`sports-tools bets bankroll` shows the rules."
 )
 
 
@@ -70,6 +71,9 @@ class SmartBetReport:
     withheld: str | None = None
     # Whether the limits come from the bankroll rules and the bet log.
     from_rules: bool = False
+    # The numbers of the open bets in the log that could be on a game listed here but name
+    # no game at the odds provider, so no game's maximum stake counts them.
+    uncounted: Sequence[int] = ()
 
 
 def percent(share: float) -> str:
@@ -121,19 +125,41 @@ def _limits(report: SmartBetReport) -> str | None:
     )
 
 
+def _uncounted(report: SmartBetReport) -> str | None:
+    """The open bets that no game's maximum stake could count, when stakes are set."""
+    if report.limits is None or not report.bets or not report.uncounted:
+        return None
+    numbers = ", ".join(str(number) for number in report.uncounted)
+    if len(report.uncounted) == 1:
+        return (
+            f"1 open bet (number {numbers}) was logged in your own words, with no game at the "
+            "odds provider, so it is not counted toward any game's maximum stake. If it is on "
+            "a game listed here, the stakes shown for that game do not allow for it. A bet "
+            "logged with --game is matched to its game."
+        )
+    return (
+        f"{len(report.uncounted)} open bets (numbers {numbers}) were logged in your own words, "
+        "with no game at the odds provider, so they are not counted toward any game's maximum "
+        "stake. If one is on a game listed here, the stakes shown for that game do not allow "
+        "for it. A bet logged with --game is matched to its game."
+    )
+
+
 def _pot(report: SmartBetReport) -> str:
     """What the stakes are a share of: the bankroll the rules leave now, or a budget given."""
     return "bankroll" if report.from_rules else "budget"
 
 
-def _stake(stake: Stake, report: SmartBetReport) -> str:
+def _stake(bet: SmartBet, stake: Stake, report: SmartBetReport) -> str:
     share = f"{percent(report.kelly_fraction)} of the Kelly amount"
     if stake.held_by is None:
         return f"Stake: {money(stake.amount)}, which is {share}."
     amount = money(stake.amount) if stake.amount > 0.0 else "nothing"
+    on_game = report.limits.on_game(bet.leg.event.event_id) if report.limits else 0.0
+    already = f", and you have {money(on_game)} on this game in open bets" if on_game else ""
     reason = {
         "max_stake": "held to your maximum stake",
-        "game": "because bets on one game share one maximum stake",
+        "game": f"because bets on one game share one maximum stake{already}",
         "budget": f"which is what is left of your {_pot(report)}",
         "loss_limit": "which is what is left before your loss limit",
     }[stake.held_by]
@@ -169,7 +195,7 @@ def _bet(number: int, bet: SmartBet, report: SmartBetReport) -> str:
             "or the line is different."
         )
     if bet.stake is not None:
-        lines.append(f"     {_stake(bet.stake, report)}")
+        lines.append(f"     {_stake(bet, bet.stake, report)}")
     elif report.withheld is not None:
         lines.append("     Stake: nothing, under your bankroll rules.")
     else:
@@ -193,6 +219,8 @@ def summary(report: SmartBetReport) -> list[str]:
     lines = [_summary(report)]
     if (limits := _limits(report)) is not None:
         lines.append(limits)
+    if (uncounted := _uncounted(report)) is not None:
+        lines.append(uncounted)
     return lines
 
 

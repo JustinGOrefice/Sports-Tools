@@ -137,6 +137,8 @@ def test_results_move_the_bankroll_and_open_bets_are_held_back() -> None:
     # The period is in profit, so only the open stake counts against the limit.
     assert now.period_loss == 0
     assert now.loss_room == 85
+    # The bonus bet is open too, though none of the owner's money is on it.
+    assert [item.id for item in now.open_bets] == [3, 4]
 
 
 def test_losses_in_the_period_use_up_the_loss_limit() -> None:
@@ -185,6 +187,7 @@ def test_bets_from_before_the_budget_was_set_are_left_out() -> None:
     now = standing(rules, [before, after, bet(id=3)], NOW.replace(hour=20))
 
     assert (now.settled_profit, now.at_risk, now.period_loss) == (-10, 0, 10)
+    assert now.open_bets == ()
 
 
 def test_the_helpline_names_the_number_and_pennsylvania_s_page() -> None:

@@ -499,6 +499,24 @@ def test_the_smart_bets_page_says_what_the_command_line_says(
     assert len(odds_api.requests) == 1
 
 
+def test_the_smart_bets_page_counts_open_bets_as_the_command_line_does(
+    client: TestClient, settings: Settings, command_line: Any
+) -> None:
+    settings.bankroll_file.write_text(RULES, encoding="utf-8")
+    words = {"event": "Cowboys at Chiefs", "event_id": None}
+    write_log(settings.bets_file, [bet(id=1, stake=39), bet(id=2, stake=5, **words)])
+
+    page = client.post("/api/smart-bets/prices", headers=FROM_APP).json()
+
+    lines = [page["heading"], *page["summary"], *flat(page["bets"]), *page["notes"]]
+    assert lines == command_line("smart-bets")
+    assert page["summary"][2].startswith("1 open bet (number 2) was logged in your own words")
+    assert (
+        "Stake: $1.00, because bets on one game share one maximum stake, and you have $39.00 "
+        "on this game in open bets."
+    ) in flat(page["bets"])[4]
+
+
 def test_a_list_with_nothing_on_it_still_shows_the_helpline(
     client: TestClient, odds_api: FakeOddsApi
 ) -> None:

@@ -13,6 +13,7 @@ from sports_tools.smart_bets.rules import (
     plan_from_rules,
 )
 from tests.bets.builders import NOW, bet, settled
+from tests.odds.fakes import EVENT_ID, OTHER_EVENT_ID
 from tests.smart_bets.builders import bet as smart_bet
 
 RULES = BankrollRules(budget=500, max_stake=25, loss_limit=100)
@@ -38,8 +39,41 @@ def test_results_and_open_bets_move_the_limits() -> None:
 
     plan = plan_from_rules(now)
 
-    assert plan.limits == StakeLimits(budget=440.0, max_stake=25.0, loss_room=40.0)
+    assert plan.limits == StakeLimits(
+        budget=440.0, max_stake=25.0, loss_room=40.0, on_games={EVENT_ID: 20.0}
+    )
     assert plan.withheld is None
+
+
+def test_open_bets_count_toward_the_maximum_stake_on_their_own_game() -> None:
+    now = standing_with(
+        bet(stake=10),
+        bet(stake=5, selection="Dallas Cowboys", point=6.5),
+        bet(stake=8, event_id=OTHER_EVENT_ID),
+        # None of the owner's money is on a bonus bet, so it takes no room on its game.
+        bet(stake=50, bonus_bet=True),
+        # A settled bet is no longer riding on anything.
+        settled("won", stake=12),
+    )
+
+    plan = plan_from_rules(now)
+
+    assert plan.limits is not None
+    assert plan.limits.on_games == {EVENT_ID: 15.0, OTHER_EVENT_ID: 8.0}
+    assert plan.limits.on_game(EVENT_ID) == 15.0
+    assert plan.limits.on_game("a game with no bets") == 0.0
+    assert plan.unmatched == ()
+
+
+def test_an_open_bet_in_the_owners_words_names_no_game() -> None:
+    words = {"event": "Cowboys at Chiefs", "event_id": None}
+    now = standing_with(bet(stake=10, **words), bet(stake=10, bonus_bet=True, **words))
+
+    plan = plan_from_rules(now)
+
+    assert plan.limits is not None
+    assert plan.limits.on_games == {}
+    assert [item.id for item in plan.unmatched] == [1]
 
 
 def test_room_before_the_loss_limit_below_the_maximum_stake_holds_each_stake() -> None:

@@ -775,9 +775,21 @@ show it:
 - The output says that the edges are small estimates and names 1-800-GAMBLER.
 
 Left out so far: player props and other markets that are read one game at a time, and
-the chance of a push on a whole-number line. An open bet in the log lowers the bankroll
-and the room before the loss limit, but not the maximum stake on its own game, so the
-list can suggest a full stake on a game the owner has already bet.
+the chance of a push on a whole-number line
+([#80](https://github.com/JustinGOrefice/Sports-Tools/issues/80)).
+
+An open bet in the log once lowered the bankroll and the room before the loss limit, but
+not the maximum stake on its own game, so the list could suggest a full stake on a game
+the owner had already bet. Since 2026-12-11
+([#71](https://github.com/JustinGOrefice/Sports-Tools/issues/71)) the owner's own money on
+open bets counts toward each game's maximum stake, by the odds provider's id for the game,
+which a bet logged with `--game` keeps. A bonus bet puts none of the owner's money on its
+game, so it counts toward none, as it counts toward neither the bankroll nor the loss
+limit. A bet logged in the owner's words with `--event` has no id and could be on any game:
+the list names each such bet whose game is still to come in its sport, says that no game's
+maximum stake counts it, and says that `--game` matches a bet to its game. Matching the
+words to a game was the other choice, and it would guess. Without a rules file the bet log
+is not read, so the open bets count only under the rules.
 
 `smart-bets` was run against real prices on 2026-12-11, with the owner's bankroll rules
 set. No price at either book beat the fair price by 1% or more, across the games listed,

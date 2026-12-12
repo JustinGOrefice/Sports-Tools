@@ -231,6 +231,24 @@ def test_bets_on_one_game_share_one_maximum_stake() -> None:
     ]
 
 
+def test_open_bets_on_a_game_count_toward_its_maximum_stake() -> None:
+    bets = [
+        bet(+100, 0.56, "game-1"),
+        bet(+100, 0.52, "game-2"),
+        bet(+100, 0.56, "game-3"),
+    ]
+    # $25 is already on the first game, and more than the maximum on the third.
+    limits = StakeLimits(1000.0, 40.0, on_games={"game-1": 25.0, "game-3": 50.0})
+
+    sized = size_stakes(bets, limits)
+
+    assert [item.stake for item in sized] == [
+        Stake(15.0, pytest.approx(30.0), "game"),
+        Stake(10.0, pytest.approx(10.0)),
+        Stake(0.0, pytest.approx(30.0), "game"),
+    ]
+
+
 def test_the_stakes_together_never_pass_the_budget() -> None:
     bets = [bet(+100, 0.90, f"game-{number}") for number in range(4)]
 
@@ -311,6 +329,12 @@ def test_limits_are_amounts_above_zero(budget: float, max_stake: float, message:
 def test_room_before_a_loss_limit_is_an_amount_above_zero(loss_room: float) -> None:
     with pytest.raises(ValueError, match="a room before a loss limit is an amount above zero"):
         StakeLimits(100.0, 10.0, loss_room)
+
+
+@pytest.mark.parametrize("amount", [-1.0, float("nan"), float("inf")])
+def test_money_on_a_game_is_an_amount_of_zero_or_more(amount: float) -> None:
+    with pytest.raises(ValueError, match="the money on game game-1 is zero or more"):
+        StakeLimits(100.0, 10.0, on_games={"game-1": amount})
 
 
 def test_limits_for_a_budget_default_to_a_small_share_of_it() -> None:

@@ -272,6 +272,39 @@ def test_smart_bets_counts_the_bet_log_into_the_rules(
     ) in out
 
 
+def test_smart_bets_counts_an_open_bet_toward_its_games_maximum_stake(
+    odds_api: FakeOddsApi, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings.bankroll_file.write_text(RULES, encoding="utf-8")
+    words = {"event": "Cowboys at Chiefs", "event_id": None}
+    write_log(
+        settings.bets_file,
+        [
+            # $39 of the $40 maximum is already on the game the list finds a price in.
+            bet(id=1, stake=39),
+            # A bonus bet on it puts none of the owner's money there.
+            bet(id=2, stake=40, bonus_bet=True),
+            # Logged in the owner's words, so it could be on any game still to come.
+            bet(id=3, stake=5, **words),
+            # Another sport's, and one whose game has started: neither can be on the list.
+            bet(id=4, stake=5, sport="basketball_nba", **words),
+            bet(id=5, stake=5, **words, kickoff=NOW.replace(hour=13)),
+        ],
+    )
+
+    assert main(["smart-bets"], settings=settings, odds=odds_api.client()) == 0
+
+    out = capsys.readouterr().out
+    assert (
+        "     Stake: $1.00, because bets on one game share one maximum stake, and you have "
+        "$39.00 on this game in open bets. 25% of the Kelly amount would be $2.85."
+    ) in out
+    assert (
+        "1 open bet (number 3) was logged in your own words, with no game at the odds "
+        "provider, so it is not counted toward any game's maximum stake."
+    ) in out
+
+
 def test_smart_bets_figures_for_one_run_can_only_lower_the_rules(
     odds_api: FakeOddsApi, settings: Settings, capsys: pytest.CaptureFixture[str]
 ) -> None:
