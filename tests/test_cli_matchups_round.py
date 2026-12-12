@@ -103,11 +103,15 @@ def test_the_first_week_of_a_round_counts_next_week_as_each_team_would_set_it(
     # 2.3 behind as week 15 is set, and 8.6 ahead in week 16 with the empty flex filled: 6.3
     # ahead over both weeks, with a spread of about 2.4.
     assert headline(out) == [
-        "  Chance to win the round of weeks 15 and 16: >99% with your lineup as set, >99% with "
-        "the start/sit changes.",
+        (
+            "  Chance to win the round of weeks 15 and 16: >99% with your lineup as set, >99% with "
+            "the start/sit changes."
+        ),
         f"  Projected score in week 15: {AS_SET}.",
-        "  Projected score in week 16, with the lineup the start/sit engine would set for each "
-        "team: 66.2 ± 1.4 against 57.6 ± 1.2.",
+        (
+            "  Projected score in week 16, with the lineup the start/sit engine would set for each "
+            "team: 66.2 ± 1.4 against 57.6 ± 1.2."
+        ),
     ]
     assert cautions(out) == [ROUND, ADVISED]
     chance, title = both(sleeper, 15, FRIDAY)
@@ -131,8 +135,10 @@ def test_the_second_week_of_a_round_starts_from_the_first_week_s_final_score(
     # 2.0 ahead after week 15 and 2.35 behind as week 16 is set: 0.35 behind, with a spread
     # of about 1.55, is 41%. With the flex filled, 10.6 ahead.
     assert headline(out) == [
-        "  Chance to win the round of weeks 15 and 16: 41% with your lineup as set, >99% with "
-        "the start/sit changes.",
+        (
+            "  Chance to win the round of weeks 15 and 16: 41% with your lineup as set, >99% with "
+            "the start/sit changes."
+        ),
         "  Final score in week 15: 100.00 against 98.00, so you start week 16 2.00 points ahead.",
         f"  Projected score in week 16: {AS_SET}.",
     ]
@@ -178,10 +184,14 @@ def test_a_later_week_of_the_round_counts_this_week_as_set_with_the_points_so_fa
     out = capsys.readouterr().out
     # Week 15 has not kicked off, so it counts as set, as week 16 does: 2.3 behind in each.
     assert headline(out) == [
-        "  Chance to win the round of weeks 15 and 16: 2% with your lineup as set, >99% with "
-        "the start/sit changes.",
-        "  Projected score in week 15, as set, with the points so far: 55.3 ± 1.0 against "
-        "57.6 ± 1.2.",
+        (
+            "  Chance to win the round of weeks 15 and 16: 2% with your lineup as set, >99% with "
+            "the start/sit changes."
+        ),
+        (
+            "  Projected score in week 15, as set, with the points so far: 55.3 ± 1.0 against "
+            "57.6 ± 1.2."
+        ),
         f"  Projected score in week 16: {AS_SET}.",
     ]
     assert cautions(out) == [ROUND]
@@ -222,8 +232,10 @@ def test_a_round_sleeper_does_not_pair_the_same_teams_in_is_for_this_week_alone(
         f"  Projected score: {AS_SET}.",
     ]
     assert cautions(out) == [
-        "This playoff round lasts two weeks, but Sleeper does not pair the same two teams in "
-        "week 16, so the chance is for this week alone."
+        (
+            "This playoff round lasts two weeks, but Sleeper does not pair the same two teams in "
+            "week 16, so the chance is for this week alone."
+        )
     ]
 
 

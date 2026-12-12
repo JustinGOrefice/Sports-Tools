@@ -111,12 +111,18 @@ def test_the_headline_of_a_round_s_first_week_follows_with_the_next() -> None:
     outlook = MatchupOutlook(MINE, RIVAL, 0.71, (change,), better, 0.85, other=next_week)
 
     assert headline(outlook) == [
-        "Chance to win the round of weeks 15 and 16: 71% with your lineup as set, 85% with the "
-        "start/sit changes.",
-        "Projected score in week 15: 32.0 ± 5.0 as set and 35.0 ± 5.0 with the changes, against "
-        "29.0 ± 5.0.",
-        "Projected score in week 16, with the lineup the start/sit engine would set for each "
-        "team: 32.0 ± 5.0 against 29.0 ± 5.0.",
+        (
+            "Chance to win the round of weeks 15 and 16: 71% with your lineup as set, 85% with the "
+            "start/sit changes."
+        ),
+        (
+            "Projected score in week 15: 32.0 ± 5.0 as set and 35.0 ± 5.0 with the changes, "
+            "against 29.0 ± 5.0."
+        ),
+        (
+            "Projected score in week 16, with the lineup the start/sit engine would set for each "
+            "team: 32.0 ± 5.0 against 29.0 ± 5.0."
+        ),
     ]
 
 
@@ -160,8 +166,10 @@ def test_cautions_say_what_the_chance_over_a_round_rests_on() -> None:
         ),
     ]
     assert cautions(MatchupOutlook(MINE, RIVAL, 0.5), median=False, unpaired=16) == [
-        "This playoff round lasts two weeks, but Sleeper does not pair the same two teams in "
-        "week 16, so the chance is for this week alone."
+        (
+            "This playoff round lasts two weeks, but Sleeper does not pair the same two teams in "
+            "week 16, so the chance is for this week alone."
+        )
     ]
 
 
