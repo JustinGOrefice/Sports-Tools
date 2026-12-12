@@ -19,6 +19,7 @@ from pydantic import TypeAdapter, ValidationError
 from sports_tools import __version__
 from sports_tools.sleeper.cache import Cache, MemoryCache
 from sports_tools.sleeper.models import (
+    BracketMatch,
     Draft,
     DraftPick,
     League,
@@ -53,6 +54,7 @@ LEAGUE_MAX_AGE = 15 * MINUTE
 LEAGUE_USERS_MAX_AGE = HOUR
 ROSTERS_MAX_AGE = 5 * MINUTE
 MATCHUPS_MAX_AGE = 5 * MINUTE
+BRACKET_MAX_AGE = 5 * MINUTE
 TRENDING_MAX_AGE = HOUR
 DRAFTS_MAX_AGE = HOUR
 DRAFT_PICKS_MAX_AGE = HOUR
@@ -71,6 +73,7 @@ _LEAGUES = TypeAdapter(list[League])
 _ROSTERS = TypeAdapter(list[Roster])
 _LEAGUE_USERS = TypeAdapter(list[LeagueUser])
 _MATCHUPS = TypeAdapter(list[Matchup])
+_BRACKET = TypeAdapter(list[BracketMatch])
 _TRENDING = TypeAdapter(list[TrendingPlayer])
 _DRAFT = TypeAdapter(Draft)
 _DRAFTS = TypeAdapter(list[Draft])
@@ -169,6 +172,15 @@ class SleeperClient:
     def matchups(self, league_id: str, week: int) -> list[Matchup]:
         path = f"{self._league_path(league_id)}/matchups/{week}"
         return _parse(_MATCHUPS, self._get(path, max_age=MATCHUPS_MAX_AGE) or [], "matchups")
+
+    def winners_bracket(self, league_id: str) -> list[BracketMatch]:
+        """The playoff bracket for the title, with the games for third and fifth place.
+
+        Empty when Sleeper has none, as for a league without playoffs. Before the playoffs
+        Sleeper fills it from the standings as they are.
+        """
+        path = f"{self._league_path(league_id)}/winners_bracket"
+        return _parse(_BRACKET, self._get(path, max_age=BRACKET_MAX_AGE) or [], "playoff bracket")
 
     def transactions(self, league_id: str, week: int) -> list[Transaction]:
         """The league's trades, waiver claims and free-agent moves in one week."""

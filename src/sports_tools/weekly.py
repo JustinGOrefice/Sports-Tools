@@ -1,6 +1,6 @@
 """One week's work for a set of leagues: the outlooks, the start/sit calls, the waiver targets,
-the alerts on the lineups as they are set, the chance to win each matchup and what rides on
-each game.
+the alerts on the lineups as they are set, the chance to win each matchup, the chance to win
+each title and what rides on each game.
 
 The command line and the web service both call these, so each shows the same answers.
 """
@@ -11,15 +11,23 @@ from datetime import datetime
 
 from sports_tools.bets.models import Bet
 from sports_tools.exposure.tally import Exposure, tally
-from sports_tools.lineup import matchup_report
+from sports_tools.lineup import matchup_report, playoffs_report
 from sports_tools.lineup.advice import advise
 from sports_tools.lineup.alerts import AlertReport, GameWeek, team_alerts
-from sports_tools.lineup.matchup import assess, side
+from sports_tools.lineup.matchup import Side, assess, side
 from sports_tools.lineup.matchup_report import MatchupReport, TeamMatchup
+from sports_tools.lineup.playoffs import round_chance, round_weeks, scored, title_odds, title_path
+from sports_tools.lineup.playoffs_report import PlayoffOutlook, PlayoffsReport, TeamPlayoffs
 from sports_tools.lineup.report import Report, TeamAdvice, notes_for
 from sports_tools.projections.outlook import PlayerOutlook, Projector
 from sports_tools.sleeper import SleeperClient
-from sports_tools.sleeper.lineup import UNKNOWN_SLOT, LeagueLineup, find_opponent, find_roster
+from sports_tools.sleeper.lineup import (
+    UNKNOWN_SLOT,
+    LeagueLineup,
+    build_lineup,
+    find_opponent,
+    find_roster,
+)
 from sports_tools.sleeper.models import EMPTY_SLOT, League, Matchup, Player, Roster, User
 from sports_tools.waivers.pool import budget_left, free_agents, open_spots
 from sports_tools.waivers.report import TeamWaivers, WaiverReport
@@ -170,7 +178,7 @@ def team_name(
 
 
 def _opponent_starters(league: League, theirs: Matchup) -> list[tuple[str, str | None]]:
-    """The opponent's starters by slot, with None for an empty slot."""
+    """A team's starters as set for a week, by slot, with None for an empty slot."""
     slots = league.roster_slots.starting
     starters: list[tuple[str, str | None]] = [
         (slots[index] if index < len(slots) else UNKNOWN_SLOT, None if pid == EMPTY_SLOT else pid)
@@ -255,6 +263,128 @@ def matchup_chances(
     teams = [team_matchup(context, entry, locked=locked) for entry in lineups]
     source_note = notes_for(context.projector.source)[-1]
     return MatchupReport(context.season, context.week, context.now, teams, source_note)
+
+
+class _PlayoffWeeks:
+    """Each bracket team's starters in each week of the playoffs, worked out once each.
+
+    A week before this one counts at Sleeper's points, this week as each lineup is set, and a
+    later week as the start/sit engine would set each lineup, because nobody has set it yet.
+    """
+
+    def __init__(
+        self, context: Week, league: League, rosters: Sequence[Roster], names: Mapping[int, str]
+    ) -> None:
+        self.context = context
+        self.league = league
+        self.names = names
+        self.rosters = {roster.roster_id: roster for roster in rosters if roster.roster_id in names}
+        self._sides: dict[tuple[int, int], Side] = {}
+        self._matchups: dict[int, dict[int, Matchup]] = {}
+        self._outlooks: dict[int, dict[str, PlayerOutlook]] = {}
+
+    def chance(self, weeks: tuple[int, ...], first: int, second: int) -> float:
+        """The chance the first team outscores the second over a round's weeks."""
+        return round_chance([(self.side(first, week), self.side(second, week)) for week in weeks])
+
+    def side(self, roster_id: int, week: int) -> Side:
+        key = (roster_id, week)
+        if key not in self._sides:
+            self._sides[key] = self._work_out(roster_id, week)
+        return self._sides[key]
+
+    def _work_out(self, roster_id: int, week: int) -> Side:
+        name = self.names[roster_id]
+        now = self.context.now
+        if week <= self.context.week:
+            played = self._matchups_in(week).get(roster_id)
+            if week < self.context.week:
+                return scored(name, played.points or 0.0 if played else 0.0)
+            if played is not None:
+                outlooks = self._outlooks_in(week)
+                starters = [
+                    (slot, outlooks[player_id] if player_id else None)
+                    for slot, player_id in _opponent_starters(self.league, played)
+                ]
+                return side(name, starters, now, played.players_points)
+        roster = self.rosters.get(roster_id)
+        if roster is None:
+            return Side(name, ())
+        lineup = build_lineup(self.league, roster, self.context.players, name)
+        advice = advise(lineup, self._outlooks_in(week), now)
+        return side(name, [(call.slot, call.player) for call in advice.calls], now, {})
+
+    def _matchups_in(self, week: int) -> dict[int, Matchup]:
+        if week not in self._matchups:
+            found = self.context.client.matchups(self.league.league_id, week)
+            self._matchups[week] = {item.roster_id: item for item in found}
+        return self._matchups[week]
+
+    def _outlooks_in(self, week: int) -> dict[str, PlayerOutlook]:
+        """Every bracket team's players in a week, in one run of the projections."""
+        if week not in self._outlooks:
+            ids = {player_id for roster in self.rosters.values() for player_id in roster.players}
+            if week == self.context.week:
+                ids |= {
+                    player_id
+                    for item in self._matchups_in(week).values()
+                    for player_id in item.starters
+                    if player_id != EMPTY_SLOT
+                }
+            found = self.context.projector.outlooks(
+                self.league, sorted(ids), self.context.players, self.context.season, week
+            )
+            self._outlooks[week] = {outlook.player_id: outlook for outlook in found}
+        return self._outlooks[week]
+
+
+def _no_title(entry: LeagueLineup) -> str | None:
+    """Why a league has no chance at the title to give, before its bracket is read."""
+    league, lineup = entry.league, entry.lineup
+    if lineup is None:
+        return playoffs_report.NO_TEAM
+    if league.settings.best_ball:
+        return playoffs_report.BEST_BALL
+    if not has_players(lineup):
+        return playoffs_report.NO_PLAYERS
+    if not league.settings.playoff_week_start:
+        return playoffs_report.NO_PLAYOFFS
+    return None
+
+
+def team_playoffs(context: Week, entry: LeagueLineup) -> TeamPlayoffs:
+    """The chance to win a league's title from this week, or why there is none."""
+    league, lineup = entry.league, entry.lineup
+    skipped = _no_title(entry)
+    first_week = league.settings.playoff_week_start
+    if skipped is not None or lineup is None or not first_week:
+        return TeamPlayoffs(entry, skipped=skipped)
+    bracket = context.client.winners_bracket(league.league_id)
+    path = title_path(bracket)
+    if not path:
+        return TeamPlayoffs(entry, skipped=playoffs_report.NO_BRACKET)
+    rosters = context.client.rosters(league.league_id)
+    roster = find_roster(rosters, context.user.user_id)
+    teams = {team for match in path for team in match.teams}
+    if roster is None or roster.roster_id not in teams:
+        early = context.week < first_week
+        return TeamPlayoffs(
+            entry, skipped=playoffs_report.NOT_IN_YET if early else playoffs_report.NOT_IN
+        )
+    names = {team: team_name(context.client, league, rosters, team) for team in teams}
+    names[roster.roster_id] = lineup.team_name
+    rounds = max(match.round_number for match in bracket)
+    weeks = round_weeks(first_week, league.settings.playoff_round_type, rounds)
+    odds = title_odds(path, weeks, _PlayoffWeeks(context, league, rosters, names).chance)
+    outlook = PlayoffOutlook(roster.roster_id, names, odds, context.week, first_week)
+    return TeamPlayoffs(entry, outlook)
+
+
+def title_chances(context: Week, lineups: Sequence[LeagueLineup]) -> PlayoffsReport:
+    """The chance to win each league's title, through its playoff bracket."""
+    teams = [team_playoffs(context, entry) for entry in lineups]
+    source_note = notes_for(context.projector.source)[-1]
+    return PlayoffsReport(context.season, context.week, context.now, teams, source_note)
 
 
 def exposure(

@@ -1,0 +1,257 @@
+from dataclasses import replace
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from sports_tools import cli
+from sports_tools.cli import main
+from sports_tools.config import Settings
+from sports_tools.lineup import playoffs_report
+from sports_tools.lineup.playoffs_report import NOTES, TABLE_LEAD, TWO_WEEKS
+from sports_tools.projections.models import Dataset, Schedule
+from sports_tools.projections.outlook import Projector
+from sports_tools.sleeper.lineup import fetch_leagues, fetch_lineups
+from sports_tools.sleeper.models import TWO_WEEK_FINAL
+from sports_tools.weekly import Week, team_matchup, team_playoffs
+from tests.fakes import LEAGUE_ID, SEASON, USER_ID, FakeSleeper, standard_sleeper
+from tests.test_cli_matchups import (
+    ATTRIBUTION,
+    FRIDAY,
+    RIVAL_STARTERS,
+    SOURCE_NOTE,
+    rival_dataset,
+    with_rival,
+)
+
+FOOT = "\n".join([*NOTES, SOURCE_NOTE, ATTRIBUTION]) + "\n"
+BRACKET = f"/league/{LEAGUE_ID}/winners_bracket"
+# The final between the two made-up teams, as Sleeper lists a bracket of two.
+FINAL = [{"r": 1, "m": 1, "t1": 1, "t2": 2, "w": None, "l": None, "p": 1}]
+
+
+@pytest.fixture
+def settings(tmp_path: Path) -> Settings:
+    return Settings(sleeper_username="test_manager", cache_dir=tmp_path / "cache")
+
+
+@pytest.fixture(autouse=True)
+def friday(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli, "current_time", lambda: FRIDAY)
+
+
+@pytest.fixture
+def sleeper() -> FakeSleeper:
+    """The made-up league in its playoffs: a rival with a lineup and a roster, and a final."""
+    fake = standard_sleeper()
+    with_rival(fake)
+    fake.routes[f"/league/{LEAGUE_ID}/rosters"][1] |= {
+        "starters": RIVAL_STARTERS,
+        "players": RIVAL_STARTERS,
+    }
+    fake.routes[BRACKET] = FINAL
+    return fake
+
+
+def league_settings(sleeper: FakeSleeper, **settings: Any) -> None:
+    """Change the made-up league's settings wherever Sleeper sends the league."""
+    leagues = [
+        sleeper.routes[f"/league/{LEAGUE_ID}"],
+        *sleeper.routes[f"/user/{USER_ID}/leagues/nfl/{SEASON}"],
+    ]
+    for league in leagues:
+        if league["league_id"] == LEAGUE_ID:
+            league["settings"] = league["settings"] | settings
+
+
+def later_weeks() -> Dataset:
+    """The rival's made-up past, with week 15's games played again in weeks 16 and 17."""
+    base = rival_dataset()
+    week_15 = [game for game in base.schedule.games if game.week == 15]
+    later = [
+        replace(game, week=week, kickoff=game.kickoff + timedelta(weeks=week - 15))
+        for week in (16, 17)
+        for game in week_15
+        if game.kickoff is not None
+    ]
+    return replace(base, schedule=Schedule([*base.schedule.games, *later]))
+
+
+def run(sleeper: FakeSleeper, settings: Settings, *argv: str) -> int:
+    return main(
+        ["playoffs", *argv], settings=settings, client=sleeper.client(), dataset=later_weeks()
+    )
+
+
+def test_a_final_this_week_has_the_chance_to_win_the_matchup(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(sleeper, settings) == 0
+
+    # The same lineups as `matchups` counts as set, so the same 7%.
+    assert capsys.readouterr().out == (
+        "Chance to win the championship, from week 15 of 2026\n"
+        "\n"
+        "Synthetic League (2026): Synthetic Squad\n"
+        "  Chance to win the title: 7%. You are in the final.\n"
+        "  Next: the final, in week 15, against Rival Manager. Chance to win it: 7%.\n"
+        f"  {TABLE_LEAD}\n"
+        "    Team                                      Final  Title\n"
+        "    Rival Manager                              100%    93%\n"
+        "    Synthetic Squad (you)                      100%     7%\n"
+        "\n"
+        "Commissioner Only (2026)\n"
+        "  You have no team in this league.\n"
+        "\n"
+        f"{FOOT}"
+    )
+
+
+def test_one_week_of_a_round_gives_exactly_the_chance_to_win_the_matchup(
+    sleeper: FakeSleeper,
+) -> None:
+    with sleeper.client() as client:
+        user, _, leagues = fetch_leagues(client, "test_manager")
+        entry = fetch_lineups(client, user, leagues[:1])[0]
+        dataset = later_weeks()
+        context = Week(client, user, Projector(dataset), client.players(), 2026, 15, FRIDAY)
+
+        playoffs = team_playoffs(context, entry).outlook
+        matchup = team_matchup(context, entry).outlook
+
+    assert playoffs is not None
+    assert matchup is not None
+    assert playoffs.odds.title(1) == matchup.chance
+
+
+def test_a_final_over_two_weeks_counts_the_lineups_each_team_would_set_next_week(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    league_settings(sleeper, playoff_round_type=TWO_WEEK_FINAL)
+
+    assert run(sleeper, settings, "--league", LEAGUE_ID) == 0
+
+    out = capsys.readouterr().out
+    # 2.3 behind as week 15 is set, and 8.6 ahead in week 16 with the empty flex filled: 6.3
+    # ahead over both weeks, with a spread of about 2.4.
+    assert "  Chance to win the title: >99%. You are in the final.\n" in out
+    assert "  Next: the final, in weeks 15 and 16, against Rival Manager." in out
+    assert f"  {TWO_WEEKS}\n" in out
+
+
+def test_a_week_of_the_round_already_played_counts_at_sleeper_s_points(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    league_settings(sleeper, playoff_week_start=14, playoff_round_type=TWO_WEEK_FINAL)
+    sleeper.routes[f"/league/{LEAGUE_ID}/matchups/14"] = [
+        {"roster_id": 1, "matchup_id": 1, "points": 95.0},
+        {"roster_id": 2, "matchup_id": 1, "points": 120.0},
+    ]
+
+    assert run(sleeper, settings, "--league", LEAGUE_ID) == 0
+
+    # 25 behind after week 14, and 2.3 more behind as week 15 is set: no chance to speak of.
+    assert "  Chance to win the title: <1%. You are in the final.\n" in capsys.readouterr().out
+
+
+def test_a_team_sleeper_lists_no_lineup_for_counts_for_nothing(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A team with no roster and no side of this week's matchups, as a made-up third team.
+    sleeper.routes[BRACKET] = [{"r": 1, "m": 1, "t1": 1, "t2": 3, "p": 1}]
+
+    assert run(sleeper, settings, "--league", LEAGUE_ID) == 0
+
+    out = capsys.readouterr().out
+    assert "  Next: the final, in week 15, against Team 3. Chance to win it: >99%.\n" in out
+
+
+def test_before_the_playoffs_the_bracket_may_still_change(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    league_settings(sleeper, playoff_week_start=16)
+    sleeper.routes[BRACKET] = [
+        {"r": 1, "m": 1, "t1": 1, "t2": 3},
+        {"r": 2, "m": 2, "t1": 2, "t2": None, "t2_from": {"w": 1}, "p": 1},
+    ]
+
+    assert run(sleeper, settings, "--league", LEAGUE_ID) == 0
+
+    out = capsys.readouterr().out
+    assert "  Next: round 1, in week 16, against Team 3. Chance to win it: " in out
+    assert (
+        "  The playoffs start in week 16. The bracket is Sleeper's from the standings as they "
+        "are, so the games before then can still change it.\n"
+    ) in out
+
+
+@pytest.mark.parametrize(
+    ("settings_changed", "bracket", "expected"),
+    [
+        ({"playoff_week_start": 0}, FINAL, playoffs_report.NO_PLAYOFFS),
+        ({"best_ball": 1}, FINAL, playoffs_report.BEST_BALL),
+        ({}, None, playoffs_report.NO_BRACKET),
+        ({}, [{"r": 1, "m": 1, "t1": 3, "t2": 4}], playoffs_report.NOT_IN),
+        (
+            {"playoff_week_start": 16},
+            [{"r": 1, "m": 1, "t1": 3, "t2": 4}],
+            playoffs_report.NOT_IN_YET,
+        ),
+    ],
+)
+def test_a_league_without_a_chance_to_give_says_why(  # noqa: PLR0913, PLR0917 - the fixtures and the cases' parts
+    sleeper: FakeSleeper,
+    settings: Settings,
+    capsys: pytest.CaptureFixture[str],
+    settings_changed: dict[str, Any],
+    bracket: list[dict[str, Any]] | None,
+    expected: str,
+) -> None:
+    league_settings(sleeper, **settings_changed)
+    sleeper.routes[BRACKET] = bracket
+
+    assert run(sleeper, settings, "--league", LEAGUE_ID) == 0
+
+    assert capsys.readouterr().out.splitlines()[2:4] == [
+        "Synthetic League (2026): Synthetic Squad",
+        f"  {expected}",
+    ]
+
+
+def test_a_team_without_players_has_no_chance_to_give(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sleeper.routes[f"/league/{LEAGUE_ID}/rosters"][0] |= {
+        "starters": [],
+        "players": [],
+        "reserve": [],
+    }
+
+    assert run(sleeper, settings, "--league", LEAGUE_ID) == 0
+
+    assert f"  {playoffs_report.NO_PLAYERS}\n" in capsys.readouterr().out
+
+
+def test_once_the_final_is_decided_its_winner_is_named(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sleeper.routes[BRACKET] = [FINAL[0] | {"w": 2, "l": 1}]
+
+    assert run(sleeper, settings, "--league", LEAGUE_ID) == 0
+
+    out = capsys.readouterr().out
+    assert "  Rival Manager won the title.\n" in out
+    assert TABLE_LEAD not in out
+
+
+def test_a_week_without_games_is_refused_without_offering_another(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sleeper.routes["/state/nfl"] |= {"week": 18}
+
+    assert run(sleeper, settings) == 1
+
+    assert capsys.readouterr().err == (
+        "error: the schedule has no regular-season games in week 18 of 2026.\n"
+    )

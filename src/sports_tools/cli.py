@@ -28,6 +28,7 @@ from sports_tools.exposure.report import render_text as render_exposure
 from sports_tools.lineup import alerts
 from sports_tools.lineup.alerts import GameWeek
 from sports_tools.lineup.matchup_report import render_text as render_matchups
+from sports_tools.lineup.playoffs_report import render_text as render_playoffs
 from sports_tools.lineup.report import Report, render_html, render_text
 from sports_tools.odds import OddsError, OddsSource, TheOddsApiClient
 from sports_tools.odds.models import FEATURED_MARKETS
@@ -73,6 +74,7 @@ from sports_tools.weekly import (
     places,
     roster_outlooks,
     start_sit,
+    title_chances,
     waiver_targets,
 )
 
@@ -144,6 +146,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="the chance to win this week's matchup in each league, as set and with the "
         "start/sit changes",
     )
+    playoffs = commands.add_parser(
+        "playoffs",
+        parents=[shared, one_league],
+        help="the chance to win the championship in each league, through its playoff bracket",
+    )
+    # It looks ahead from the week it is now: the weeks before are over.
+    playoffs.set_defaults(week=None)
     exposure_command = commands.add_parser(
         "exposure",
         parents=[shared, one_league],
@@ -152,6 +161,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     for weekly in (projections, start_sit, waivers, matchups, exposure_command):
         weekly.add_argument("--week", type=int, help="week to project (default: the current one)")
+    for weekly in (projections, start_sit, waivers, matchups, playoffs, exposure_command):
         weekly.add_argument(
             "--source",
             choices=SOURCES,
@@ -328,9 +338,10 @@ def week_context(
     """What the weekly commands share. None, with an error printed, for a week without games."""
     week = args.week or client.state().week
     if not projector.dataset.schedule.has_games(season, week):
+        # The playoffs command has no --week: it looks ahead from the week it is now.
+        hint = "" if args.command == "playoffs" else " Pass --week to choose another."
         print(
-            f"error: the schedule has no regular-season games in week {week} of {season}. "
-            "Pass --week to choose another.",
+            f"error: the schedule has no regular-season games in week {week} of {season}.{hint}",
             file=sys.stderr,
         )
         return None
@@ -380,6 +391,9 @@ def run_week(
         return show_projections(lineups, outlooks, context.week)
     if args.command == "matchups":
         print(render_matchups(matchup_chances(context, lineups)))
+        return 0
+    if args.command == "playoffs":
+        print(render_playoffs(title_chances(context, lineups)))
         return 0
     if args.command == "exposure":
         return show_exposure(context, lineups, settings)
