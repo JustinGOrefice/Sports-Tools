@@ -17,10 +17,9 @@ the backtest and the performance review have been run on real data, and on 2026-
 were `start-sit`, `waivers`, `alerts`, `smart-bets`, the bet log with the owner's bankroll
 rules and a first real bet, the web app's service and, with the example promotions,
 `promos`. Still to come are a look at the web app in a browser and on a phone, the owner's
-own promotions, a settled bet and a closing price. The first two of the extras, lineup
-alerts and the chance to win a week's matchup, are built as commands. Not built yet are
-hosting and a login
-for the web app, the scheduled jobs and notifications that wait for them, and the other
+own promotions, a settled bet and a closing price. Three of the extras are built: lineup
+alerts, the chance to win a week's matchup and the exposure view, the last two in the web
+app as well. Not built yet are hosting and a login for the web app, the scheduled jobs and notifications that wait for them, and the other
 extras.
 
 On 2026-12-10 the template was initialized as `sports-tools`, and the facts the first draft
@@ -433,6 +432,11 @@ skipped by the command shows the command's reason. It was drawn in a headless br
 phone's width against the owner's leagues: a league with a matchup and a league in which
 the owner has no players, which showed that reason once. No result of that run is recorded
 here.
+
+An Exposure page followed on 2026-12-11, beside the leagues in the main links. It shows
+what `sports-tools exposure` prints, from `/api/exposure`, with the report module's own
+lines as an outline, and takes the week picker's week. It reads the bet log, so when the
+betting pages are off it leaves the bets out and says so.
 
 Left out so far: hosting, the login and a deployed copy, which wait for the owner's choice
 of host; settings that can be changed in the app, which would let a service with no login
@@ -1289,7 +1293,34 @@ rough order of value for the effort:
    does yet: reading them every day is one of the points where "Decisions" moves the odds
    data off its free plan.
 4. **Exposure view.** How much rides on one player or one game across every league and every
-   open bet.
+   open bet. Built on 2026-12-11 in `src/sports_tools/exposure/`, with
+   `sports-tools exposure` to show it and an Exposure page in the web app:
+
+   - Each game still to finish lists the starters in it for the owner and against him, in
+     every league, with the points each still has to score under that league's scoring,
+     and the open bets on it, with the owner's own money on them and what they would win.
+     The players who start in more than one of the week's lineups, on either side, are
+     listed with their leagues.
+   - The points are those the chance to win counts, from the matchups as they stand, so a
+     league that `matchups` skips is left out for the same reason. It reads them after
+     the week's last kickoff too, so a Monday night game still counts while it is on. A
+     starter who will not score as he stands, and a game that is over, ride on nothing.
+   - A bet is tied to a game by the day of its kickoff and the teams its game names, by
+     nickname, from a table of the NFL's teams in `src/sports_tools/odds/teams.py`: every
+     team named must play in that one game. A bet that cannot be tied to one game still to
+     finish, such as a parlay with legs in two games, is listed apart.
+   - It shows where things ride and gives no advice on them: no hedge and no pick.
+
+   Left out so far: player props, which the log holds only in the owner's words, with no
+   player to tie them to; how far the chance to win moves with one player's score, which
+   would weigh a player by more than his points; and a game a parlay spans, which is
+   listed apart rather than counted on each of its games.
+
+   It was run against the owner's leagues and bet log on 2026-12-11, the Friday of week 14,
+   on the command line and on the web page at a phone's width. The Thursday game, which
+   was over, was left out, a player started against the owner in two leagues was listed,
+   a bet on another sport was listed apart, and the league in which the owner has no
+   players was left out. No result of that run is recorded here.
 5. **Trade analyzer.** Rest-of-season value for both sides, set against each roster's needs.
    It builds on the player values in
    [#1](https://github.com/JustinGOrefice/Sports-Tools/issues/1).
@@ -1310,6 +1341,7 @@ src/sports_tools/
   projections/   projection sources behind one interface; scoring under league rules
   lineup/        lineup optimizer, start/sit confidence and the alerts on a lineup as set
   waivers/       free-agent ranking, drop candidates, bid suggestions
+  exposure/      what rides on each game across the leagues and the open bets
   review/        past lineups graded against the best there were and the tool's own,
                  the draft's picks against the going rate, the trades and the waiver moves
   odds/          odds provider client and odds maths
@@ -1320,7 +1352,8 @@ src/sports_tools/
   api/           FastAPI service
   cli.py         the command line
   config.py      settings from the environment and `.env`
-  weekly.py      one week's lineup and waiver work, shared by the CLI and the service
+  weekly.py      one week's lineup, waiver, alert, matchup and exposure work, shared by
+                 the CLI and the service
   betting.py     the promotions and smart bets work, shared the same way
   store.py       SQLite, for the backtest runs the web app shows
 web/             React and TypeScript PWA

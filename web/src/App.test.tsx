@@ -530,6 +530,7 @@ describe("the main links", () => {
       .map((link) => [link.textContent, link.getAttribute("href")]);
     expect(found).toEqual([
       ["Leagues", "#/"],
+      ["Exposure", "#/exposure"],
       ["Promotions", "#/promos"],
       ["Smart bets", "#/smart-bets"],
       ["Bets", "#/bets"],

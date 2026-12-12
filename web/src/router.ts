@@ -11,6 +11,7 @@ export type LeagueTab = "lineup" | "matchup" | "waivers";
 export type Route =
   | { page: "dashboard"; week?: number }
   | { page: "league"; leagueId: string; tab: LeagueTab; week?: number }
+  | { page: "exposure"; week?: number }
   | { page: "promos" }
   | { page: "smart-bets" }
   | { page: "bets"; tab: BetsTab; year?: number }
@@ -78,6 +79,9 @@ export function parse(hash: string): Route {
     }
     return { page: "unknown" };
   }
+  if (first === "exposure") {
+    return parts.length === 1 ? { page: "exposure", week } : { page: "unknown" };
+  }
   if (first === "bets") return bets(parts);
   return (parts.length === 1 ? PLAIN.get(first) : undefined) ?? { page: "unknown" };
 }
@@ -94,6 +98,7 @@ export const links = {
     `#/leagues/${encodeURIComponent(leagueId)}/waivers${withWeek(week)}`,
   matchup: (leagueId: string, week?: number) =>
     `#/leagues/${encodeURIComponent(leagueId)}/matchup${withWeek(week)}`,
+  exposure: (week?: number) => `#/exposure${withWeek(week)}`,
   promos: "#/promos",
   smartBets: "#/smart-bets",
   bets: "#/bets",

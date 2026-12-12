@@ -1,24 +1,27 @@
-"""The betting pages: promotions, smart bets, the bet log and the backtest.
+"""The pages that show a report's own lines: promotions, smart bets, the bet log, the backtest
+and exposure.
 
 Each page carries the lines the command line prints for the same report, as an outline,
 so the web app words nothing and works nothing out. What the pages add is where the
 prices stand, because the web app never reads them unasked: a read costs credits.
 
-The pages hold the owner's own promotions, bets and bankroll. They are sent to the
-browser and stored nowhere.
+The pages hold the owner's own promotions, bets and bankroll, and the exposure page his
+leagues as well. They are sent to the browser and stored nowhere.
 """
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from sports_tools.api.schemas import Schema
+from sports_tools.api.schemas import Schema, Weeks
 from sports_tools.backtest.page import BacktestRun
 from sports_tools.bets import report as bets_report
 from sports_tools.bets import summary as bets_summary
 from sports_tools.bets.bankroll import Standing
 from sports_tools.bets.models import Bet
 from sports_tools.bets.summary import YearSummary
+from sports_tools.exposure import report as exposure_report
+from sports_tools.exposure.tally import Exposure
 from sports_tools.odds.models import Usage
 from sports_tools.odds.the_odds_api import API_KEY_SETTING, ODDS_MAX_AGE
 from sports_tools.promos import report as promos_report
@@ -118,6 +121,23 @@ class SummaryPage(Schema):
     title: list[str]
     sections: list[ItemOut]
     remarks: list[str]
+    notes: list[str]
+
+
+class SectionOut(Schema):
+    title: str
+    items: list[ItemOut]
+
+
+class ExposurePage(Schema):
+    season: int
+    week: int
+    weeks: list[int]
+    current_week: int
+    generated: datetime
+    heading: str
+    remarks: list[str]
+    sections: list[SectionOut]
     notes: list[str]
 
 
@@ -317,3 +337,25 @@ def summary_page(summary: YearSummary, years: Sequence[int], now: datetime) -> S
 
 def backtest_page(run: BacktestRun | None, running: bool) -> BacktestPage:
     return BacktestPage(run=run, running=running, how=list(BACKTEST_HOW))
+
+
+BETS_OFF = "Your bets are left out, because the betting pages are off."
+
+
+def exposure_page(report: Exposure, weeks: Weeks, *, bets_off: bool = False) -> ExposurePage:
+    """What rides on each game, as `exposure` prints it. `bets_off` says the bets are left out."""
+    remarks = exposure_report.remarks(report)
+    return ExposurePage(
+        season=report.season,
+        week=report.week,
+        weeks=list(weeks.choices),
+        current_week=weeks.current,
+        generated=report.generated,
+        heading=exposure_report.heading(report),
+        remarks=[*remarks, BETS_OFF] if bets_off else remarks,
+        sections=[
+            SectionOut(title=title, items=outline(lines))
+            for title, lines in exposure_report.sections(report)
+        ],
+        notes=exposure_report.notes(report),
+    )

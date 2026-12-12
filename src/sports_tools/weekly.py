@@ -1,5 +1,6 @@
 """One week's work for a set of leagues: the outlooks, the start/sit calls, the waiver targets,
-the alerts on the lineups as they are set and the chance to win each matchup.
+the alerts on the lineups as they are set, the chance to win each matchup and what rides on
+each game.
 
 The command line and the web service both call these, so each shows the same answers.
 """
@@ -8,6 +9,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
+from sports_tools.bets.models import Bet
+from sports_tools.exposure.tally import Exposure, tally
 from sports_tools.lineup import matchup_report
 from sports_tools.lineup.advice import advise
 from sports_tools.lineup.alerts import AlertReport, GameWeek, team_alerts
@@ -173,8 +176,11 @@ def _opponent_starters(league: League, theirs: Matchup) -> list[tuple[str, str |
     return starters
 
 
-def _no_matchup(context: Week, entry: LeagueLineup) -> str | None:
-    """Why a team's matchup is not worth judging, before anything is read for it."""
+def _no_matchup(context: Week, entry: LeagueLineup, *, locked: bool) -> str | None:
+    """Why a team's matchup is not worth judging, before anything is read for it.
+
+    With `locked`, a week whose every game has kicked off is judged all the same.
+    """
     if entry.lineup is None:
         return matchup_report.NO_TEAM
     if entry.league.settings.best_ball:
@@ -182,15 +188,20 @@ def _no_matchup(context: Week, entry: LeagueLineup) -> str | None:
     if not has_players(entry.lineup):
         return matchup_report.NO_PLAYERS
     schedule = context.projector.dataset.schedule
-    if not GameWeek(schedule, context.season, context.week, context.now).games_to_come():
+    week = GameWeek(schedule, context.season, context.week, context.now)
+    if not locked and not week.games_to_come():
         return matchup_report.LOCKED
     return None
 
 
-def team_matchup(context: Week, entry: LeagueLineup) -> TeamMatchup:
-    """The chance to win a team's matchup this week, or why there is none."""
+def team_matchup(context: Week, entry: LeagueLineup, *, locked: bool = False) -> TeamMatchup:
+    """The chance to win a team's matchup this week, or why there is none.
+
+    Once every game of the week has kicked off, nothing is left to choose, so the matchup
+    is skipped unless `locked` asks for it all the same.
+    """
     league, lineup = entry.league, entry.lineup
-    skipped = _no_matchup(context, entry)
+    skipped = _no_matchup(context, entry, locked=locked)
     if skipped is not None or lineup is None:
         return TeamMatchup(entry, skipped=skipped)
     rosters = context.client.rosters(league.league_id)
@@ -233,8 +244,22 @@ def team_matchup(context: Week, entry: LeagueLineup) -> TeamMatchup:
     return TeamMatchup(entry, outlook, median=bool(league.settings.league_average_match))
 
 
-def matchup_chances(context: Week, lineups: Sequence[LeagueLineup]) -> MatchupReport:
-    """The chance to win each team's matchup this week."""
-    teams = [team_matchup(context, entry) for entry in lineups]
+def matchup_chances(
+    context: Week, lineups: Sequence[LeagueLineup], *, locked: bool = False
+) -> MatchupReport:
+    """The chance to win each team's matchup this week, and after every kickoff if `locked`."""
+    teams = [team_matchup(context, entry, locked=locked) for entry in lineups]
     source_note = notes_for(context.projector.source)[-1]
     return MatchupReport(context.season, context.week, context.now, teams, source_note)
+
+
+def exposure(
+    context: Week, lineups: Sequence[LeagueLineup], bets: Sequence[Bet] | None
+) -> Exposure:
+    """What rides on each game this week. `bets` is the bet log, or None to leave it out.
+
+    A game on Monday night still rides on its starters once it has kicked off, so the
+    matchups are read after every kickoff too.
+    """
+    matchups = matchup_chances(context, lineups, locked=True)
+    return tally(matchups, context.projector.dataset.schedule, bets)

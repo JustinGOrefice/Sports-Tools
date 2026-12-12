@@ -13,6 +13,7 @@ from sports_tools import __version__
 from sports_tools.api.command import add_serve_command, run_serve
 from sports_tools.backtest.command import add_backtest_command, run_backtest
 from sports_tools.bets import commands as bets
+from sports_tools.bets.log import read_log
 from sports_tools.bets.models import BetsError
 from sports_tools.betting import (
     SmartBetChoices,
@@ -23,6 +24,7 @@ from sports_tools.betting import (
     stake_plan,
 )
 from sports_tools.config import Settings, load_settings
+from sports_tools.exposure.report import render_text as render_exposure
 from sports_tools.lineup import alerts
 from sports_tools.lineup.alerts import GameWeek
 from sports_tools.lineup.matchup_report import render_text as render_matchups
@@ -65,6 +67,7 @@ from sports_tools.waivers import report as waiver_report
 from sports_tools.waivers.report import WaiverReport
 from sports_tools.weekly import (
     Week,
+    exposure,
     lineup_alerts,
     matchup_chances,
     places,
@@ -141,7 +144,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="the chance to win this week's matchup in each league, as set and with the "
         "start/sit changes",
     )
-    for weekly in (projections, start_sit, waivers, matchups):
+    exposure_command = commands.add_parser(
+        "exposure",
+        parents=[shared, one_league],
+        help="what rides on each NFL game this week, across your lineups, your opponents' "
+        "and your open bets",
+    )
+    for weekly in (projections, start_sit, waivers, matchups, exposure_command):
         weekly.add_argument("--week", type=int, help="week to project (default: the current one)")
         weekly.add_argument(
             "--source",
@@ -351,14 +360,29 @@ def show_alerts(  # noqa: PLR0913, PLR0917 - what `run` has gathered, passed on 
     return 0
 
 
-def run_week(args: argparse.Namespace, context: Week, lineups: Sequence[LeagueLineup]) -> int:
-    """The commands that look at one week: projections, start-sit, waivers and matchups."""
+def show_exposure(context: Week, lineups: Sequence[LeagueLineup], settings: Settings) -> int:
+    """What rides on each game, with the open bets in the log when there is one."""
+    try:
+        log = read_log(settings.bets_file, missing_ok=True)
+    except BetsError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    print(render_exposure(exposure(context, lineups, log)))
+    return 0
+
+
+def run_week(
+    args: argparse.Namespace, context: Week, lineups: Sequence[LeagueLineup], settings: Settings
+) -> int:
+    """The commands that look at one week, from projections to exposure."""
     if args.command == "projections":
         outlooks = [roster_outlooks(context, entry) for entry in lineups]
         return show_projections(lineups, outlooks, context.week)
     if args.command == "matchups":
         print(render_matchups(matchup_chances(context, lineups)))
         return 0
+    if args.command == "exposure":
+        return show_exposure(context, lineups, settings)
     return show_week(args.command, context, lineups, args.html)
 
 
@@ -386,7 +410,7 @@ def run_with_dataset(  # noqa: PLR0913, PLR0917 - what `run` has gathered, passe
         return run_review(args, client, user, lineups, past)
     source = build_source(chosen, dataset)
     context = week_context(args, client, user, Projector(dataset, source=source), season)
-    return 1 if context is None else run_week(args, context, lineups)
+    return 1 if context is None else run_week(args, context, lineups, settings)
 
 
 def run(
