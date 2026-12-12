@@ -45,6 +45,7 @@ from sports_tools.sleeper.lineup import (
 )
 from sports_tools.sleeper.models import (
     EMPTY_SLOT,
+    RESEEDED,
     BracketMatch,
     League,
     Matchup,
@@ -67,6 +68,10 @@ from sports_tools.waivers.targets import (
 
 # How many of Sleeper's most-added players are asked for. Many are taken in any one league.
 TRENDING_LIMIT = 50
+
+# The most rounds a bracket can have and play the same games re-seeded or not: semifinals
+# and a final.
+SAME_RESEEDED = 2
 
 
 @dataclass(frozen=True)
@@ -568,6 +573,10 @@ def _title(  # noqa: PLR0913, PLR0917 - what `team_playoffs` has read, passed on
             entry, skipped=playoffs_report.NOT_IN_YET if early else playoffs_report.NOT_IN
         )
     rounds = max(match.round_number for match in bracket)
+    # Re-seeding pairs the best seed left with the worst after each round, which the path
+    # through the bracket as drawn does not follow.
+    if entry.league.settings.playoff_seed_type == RESEEDED and rounds > SAME_RESEEDED:
+        return TeamPlayoffs(entry, skipped=playoffs_report.RESEEDS)
     round_type = entry.league.settings.playoff_round_type
     played = round_weeks(first_week, round_type, rounds)
     odds = title_odds(path, played, weeks.chance)

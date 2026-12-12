@@ -347,6 +347,12 @@ Synthetic League (2026): Synthetic Squad
   the standings as they are, says the games still to play can change it, and says so when
   that bracket leaves your team out.
 - A best-ball league is skipped, and so is a league without playoffs.
+- A league that re-seeds its bracket after each round pairs the best seed left with the
+  worst, which the bracket as drawn does not follow. With two rounds, semifinals and a
+  final, that changes no game, so the chance is given. With more rounds the title chance
+  is left out, with the reason, and the chance to make the playoffs below is still given.
+  Following the re-seeding is
+  [#66](https://github.com/JustinGOrefice/Sports-Tools/issues/66).
 - `--league` looks at one league and `--source model` uses the usage model's projections.
   It has no `--week`: it looks ahead from the week it is now.
 - The output is real league data, other teams included, so it stays out of the

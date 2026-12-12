@@ -14,7 +14,7 @@ from sports_tools.lineup.playoffs_report import NOTES, RACE_LEAD, TABLE_LEAD, TW
 from sports_tools.projections.models import Dataset, Schedule
 from sports_tools.projections.outlook import Projector
 from sports_tools.sleeper.lineup import fetch_leagues, fetch_lineups
-from sports_tools.sleeper.models import TWO_WEEK_FINAL
+from sports_tools.sleeper.models import RESEEDED, TWO_WEEK_FINAL
 from sports_tools.weekly import Week, team_matchup, team_playoffs
 from tests.fakes import (
     LEAGUE_ID,
@@ -37,6 +37,19 @@ FOOT = "\n".join([*NOTES, SOURCE_NOTE, ATTRIBUTION]) + "\n"
 BRACKET = f"/league/{LEAGUE_ID}/winners_bracket"
 # The final between the two made-up teams, as Sleeper lists a bracket of two.
 FINAL = [{"r": 1, "m": 1, "t1": 1, "t2": 2, "w": None, "l": None, "p": 1}]
+# A bracket of six with byes for the first two seeds, which re-seeding would pair otherwise.
+SIX_TEAMS = [
+    {"r": 1, "m": 1, "t1": 3, "t2": 6},
+    {"r": 1, "m": 2, "t1": 4, "t2": 5},
+    {"r": 2, "m": 3, "t1": 1, "t2": None, "t2_from": {"w": 2}},
+    {"r": 2, "m": 4, "t1": 2, "t2": None, "t2_from": {"w": 1}},
+    {"r": 3, "m": 5, "t1_from": {"w": 3}, "t2_from": {"w": 4}, "p": 1},
+]
+# Two rounds: the user against team 3, and the winner against the rival on a bye.
+TWO_ROUNDS = [
+    {"r": 1, "m": 1, "t1": 1, "t2": 3},
+    {"r": 2, "m": 2, "t1": 2, "t2": None, "t2_from": {"w": 1}, "p": 1},
+]
 
 
 @pytest.fixture
@@ -179,10 +192,7 @@ def test_before_the_playoffs_the_bracket_may_still_change(
     sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
 ) -> None:
     league_settings(sleeper, playoff_week_start=16)
-    sleeper.routes[BRACKET] = [
-        {"r": 1, "m": 1, "t1": 1, "t2": 3},
-        {"r": 2, "m": 2, "t1": 2, "t2": None, "t2_from": {"w": 1}, "p": 1},
-    ]
+    sleeper.routes[BRACKET] = TWO_ROUNDS
 
     assert run(sleeper, settings, "--league", LEAGUE_ID) == 0
 
@@ -201,6 +211,7 @@ def test_before_the_playoffs_the_bracket_may_still_change(
         ({"best_ball": 1}, FINAL, playoffs_report.BEST_BALL),
         ({}, None, playoffs_report.NO_BRACKET),
         ({}, [{"r": 1, "m": 1, "t1": 3, "t2": 4}], playoffs_report.NOT_IN),
+        ({"playoff_seed_type": RESEEDED}, SIX_TEAMS, playoffs_report.RESEEDS),
     ],
 )
 def test_a_league_without_a_chance_to_give_says_why(  # noqa: PLR0913, PLR0917 - the fixtures and the cases' parts
@@ -220,6 +231,22 @@ def test_a_league_without_a_chance_to_give_says_why(  # noqa: PLR0913, PLR0917 -
         "Synthetic League (2026): Synthetic Squad",
         f"  {expected}",
     ]
+
+
+def test_re_seeding_two_rounds_changes_no_game(
+    sleeper: FakeSleeper, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Semifinals and a final are played alike re-seeded or not, so the chance is given."""
+    league_settings(sleeper, playoff_week_start=16)
+    sleeper.routes[BRACKET] = TWO_ROUNDS
+    assert run(sleeper, settings, "--league", LEAGUE_ID) == 0
+    as_drawn = capsys.readouterr().out
+
+    league_settings(sleeper, playoff_seed_type=RESEEDED)
+    assert run(sleeper, settings, "--league", LEAGUE_ID) == 0
+
+    assert capsys.readouterr().out == as_drawn
+    assert "  Chance to win the title: " in as_drawn
 
 
 def test_a_team_without_players_has_no_chance_to_give(

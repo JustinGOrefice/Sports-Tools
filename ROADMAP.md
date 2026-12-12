@@ -817,7 +817,11 @@ came of it:
   prices, which no bet in the log could be given. The report now says that when no open
   bet can have one, and what kind of bet can.
 
-Still to do: settle a bet, and read a closing price for a moneyline, a spread or a total.
+The owner settled that bet on the night of 2026-12-11. It had won with a profit boost,
+so it was settled with `--payout` at what the book paid, and the report, the bankroll and
+the year's record all took in the boosted win.
+
+Still to do: read a closing price for a moneyline, a spread or a total.
 
 ### Phase 7: Model quality
 
@@ -1396,10 +1400,18 @@ rough order of value for the effort:
 
    Sleeper sends a `playoff_seed_type` with the league's settings, which the
    documentation does not describe. The owner's leagues with 0 and with 1 both seeded
-   their brackets by record and then points. Whether 1 re-seeds the later rounds is not
-   known, and with four playoff teams it would not show.
+   their brackets by record and then points. On 2026-12-11 the owner confirmed in the
+   Sleeper app that the league sending 1 re-seeds its bracket after each round; the
+   others send 0. Re-seeding pairs the best seed left with the worst, which the path
+   through the bracket as drawn does not follow. A bracket of two rounds, like the
+   owner's league of four playoff teams, plays the same games either way, so its chance
+   is given. In a re-seeding league with more rounds, the title chance is left out, with
+   the reason, and the chance to make the playoffs is still given, since re-seeding does
+   not change who makes them.
 
-   Left out so far: tiebreakers other than points, and divisions.
+   Left out so far: tiebreakers other than points, divisions, and the title chance in a
+   re-seeding league of more than two rounds
+   ([#66](https://github.com/JustinGOrefice/Sports-Tools/issues/66)).
 
    It was run against the owner's leagues on 2026-12-11, the Friday of week 14, the last
    week of one league's regular season. The chances added up to the number of playoff

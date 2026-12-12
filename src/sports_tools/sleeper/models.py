@@ -27,6 +27,11 @@ DYNASTY_LEAGUE_TYPE = 2
 TWO_WEEK_FINAL = 1
 TWO_WEEK_ROUNDS = 2
 
+# The value of a league's playoff_seed_type when it re-seeds its bracket after each round.
+# Sleeper does not document it; the owner's league that sends it re-seeds. 0 keeps the
+# bracket as it was drawn.
+RESEEDED = 1
+
 # The status of a draft in which every pick has been made, and the type of a draft in
 # which players are bought and not picked in turn.
 DRAFT_COMPLETE = "complete"
@@ -137,6 +142,8 @@ class LeagueSettings(SleeperModel):
     playoff_week_start: int | None = None
     # How many weeks a playoff round lasts: see TWO_WEEK_FINAL and TWO_WEEK_ROUNDS.
     playoff_round_type: int | None = None
+    # Whether the bracket is re-seeded after each round: see RESEEDED.
+    playoff_seed_type: int | None = None
     # How many teams make the playoffs.
     playoff_teams: int | None = None
     # How many divisions the league has. None or 0 without any.
