@@ -498,7 +498,14 @@ because each lineup is read as it is set now. The week picker now lists this wee
 later ones. The service and the six weekly commands refuse an earlier week, and an earlier
 season, and point to `review`, which grades the lineups that were set.
 
-Still to do: look at it on a phone, and install it on a phone over https.
+The owner installed it on an Android phone over https the same night, with the steps that
+README.md now gives under "On a phone". A certificate authority, made by the openssl steps
+that `scripts/phone-cert.sh` now runs, could vouch for the computer's address alone and had
+its key deleted, and Windows passed the port on to WSL. Chrome showed the page as not secure until it was
+allowed to find nearby devices. The app then installed, opened in a window of its own, and
+showed the Leagues, Alerts and Smart bets pages at the phone's width.
+
+Still to do: a league's own page on a phone, and an iPhone.
 
 ### Phase 5: Odds and promotion maximizer
 
