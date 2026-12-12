@@ -503,12 +503,13 @@ season, and point to `review`, which grades the lineups that were set.
 
 The Settings page's own install button did not show that evening, though Chrome offered the
 install from the address bar ([#69](https://github.com/JustinGOrefice/Sports-Tools/issues/69)).
-The cause was not found. Chrome's rule that held a page's offer back until the page had been
-clicked and viewed for 30 seconds, which web.dev still lists, left Chromium in December 2024,
-and a fresh profile of Chrome 159 sends the offer within a second of opening any page of the
-app. Chrome makes no offer on a device where the app is installed already, so the page now
-says so when a browser that makes offers has not, and its steps name the install entry in
-Chrome's and Edge's menus.
+What held it back that evening was not pinned down. Chrome's rule that held a page's offer
+back until the page had been clicked and viewed for 30 seconds, which web.dev still lists,
+left Chromium in December 2024, and a fresh profile of Chrome 159 sends the offer within a
+second of opening any page of the app. Chrome makes no offer on a device where the app is
+installed already, so the page now says so when a browser that makes offers has not, and its
+steps name the install entry in Chrome's and Edge's menus. Tried again after midnight, on
+2026-12-12, in the same Chrome: the button showed, and installing from it worked.
 
 The owner installed it on an Android phone over https the same night, with the steps that
 README.md now gives under "On a phone". A certificate authority whose name constraints
