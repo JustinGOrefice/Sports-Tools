@@ -237,28 +237,31 @@ def describe_alternative(alternative: Alternative, more: int) -> str:
     return f"{player.name} {player.points:.2f}, {where}{others}"
 
 
-def pick_cells(graded: GradedPick, *, mark_trades: bool = False) -> tuple[str, ...]:
+# A pick's cells, in the order of `PICK_COLUMNS`.
+PickCells = tuple[str, str, str, str, str, str, str]
+
+
+def pick_cells(graded: GradedPick, *, mark_trades: bool = False) -> PickCells:
     """One pick as the cells of a row, in the order of `PICK_COLUMNS`.
 
     A pick with no statistics, or one kept from last season, says so in the last cell.
     """
-    start = (label(graded, mark_trades=mark_trades), describe(graded))
+    pick, player = label(graded, mark_trades=mark_trades), describe(graded)
     outcome = graded.pick.outcome
     if outcome is None:
-        return (*start, "", "", "", "", NO_STATISTICS)
-    figures = (f"{outcome.points:.2f}", str(outcome.games))
+        return (pick, player, "", "", "", "", NO_STATISTICS)
+    points, games = f"{outcome.points:.2f}", str(outcome.games)
     if graded.pick.keeper:
-        return (*start, *figures, "", "", KEPT)
+        return (pick, player, points, games, "", "", KEPT)
+    rate, against = "", ""
     margin = graded.against_rate
-    if graded.going_rate is None or margin is None:
-        rate = ("", "")
-    else:
-        rate = (f"{graded.going_rate:.2f}", f"{margin:+.2f}")
+    if graded.going_rate is not None and margin is not None:
+        rate, against = f"{graded.going_rate:.2f}", f"{margin:+.2f}"
     if graded.best_available is None:
         best = "nobody scored more"
     else:
         best = describe_alternative(graded.best_available, graded.outscored_by - 1)
-    return (*start, *figures, *rate, best)
+    return (pick, player, points, games, rate, against, best)
 
 
 def pick_row(graded: GradedPick, *, mark_trades: bool = False) -> str:

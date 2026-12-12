@@ -121,7 +121,11 @@ def best_free_agent(pickup: Pickup) -> str:
     return f"{pickup.best_available.name} {pickup.best_available.points:.2f}{others}"
 
 
-def pickup_cells(pickup: Pickup) -> tuple[str, ...]:
+# A row's cells, in the order of `PICKUP_COLUMNS`.
+PickupCells = tuple[str, str, str, str, str]
+
+
+def pickup_cells(pickup: Pickup) -> PickupCells:
     """A pickup as the cells of a row, in the order of `PICKUP_COLUMNS`."""
     since = "" if pickup.since is None else f"{pickup.since.points:.2f}"
     started = f"{pickup.weeks_started} of {pickup.weeks_rostered}"

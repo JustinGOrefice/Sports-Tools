@@ -88,7 +88,11 @@ def describe_pick(pick: TradedPick, names: Mapping[int, str]) -> str:
     return f"{possessive(team(names, pick.roster_id))} {pick.season} round {pick.round} pick"
 
 
-def player_cells(player: Moved) -> tuple[str, ...]:
+# A row's cells, in the order of `PLAYER_COLUMNS`.
+PlayerCells = tuple[str, str, str, str]
+
+
+def player_cells(player: Moved) -> PlayerCells:
     """A player in a trade as the cells of a row, in the order of `PLAYER_COLUMNS`."""
     since = "" if player.since is None else f"{player.since.points:.2f}"
     started = f"{player.weeks_started} of {player.weeks_rostered}"
