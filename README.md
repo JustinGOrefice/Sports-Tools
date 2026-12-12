@@ -7,23 +7,26 @@ league's scoring, recommends who to start, with a confidence for each call, and 
 free agents worth picking up, with a drop for each. It flags what a change before kickoff
 can still fix in the lineups you have set: a starter on a bye, ruled out or questionable,
 and an empty slot. It gives the chance to win each week's matchup, as you have set the
-lineup and with the start/sit changes, and the chance to win each league's title through
-its playoff bracket. It looks back as well, and grades the lineups you set, the picks you
-drafted, the trades you made and the players you picked up and dropped. It also values the
-sportsbook promotions you enter and picks the best play for each, lists the prices at your
-books that beat the fair price, and keeps a log of your bets with their return and
-closing-line value. A backtest replays past seasons to check the projections and the
-confidence figures. A web app shows most of it in a browser on your own computer: the
-lineup and waiver calls, the lineup alerts, the chance to win each matchup, what rides on
-each game, the promotions, the smart bets, the bet log and the backtest.
-[ROADMAP.md](ROADMAP.md) has the plan, the
-phases and the legal and compliance rules that all work here follows.
+lineup and with the start/sit changes, the chance to make each league's playoffs and to win
+its title through its playoff bracket, and what rides on each game across your lineups,
+your opponents' and your open bets. It looks back as well, and grades the lineups you set,
+the picks you drafted, the trades you made and the players you picked up and dropped. It
+also values the sportsbook promotions you enter and picks the best play for each, lists the
+prices at your books that beat the fair price, and keeps a log of your bets with their
+return and closing-line value. A backtest replays past seasons to check the projections and
+the confidence figures. A web app shows most of it in a browser on your own computer: the
+lineup and waiver calls, the lineup alerts, the chance to win each matchup and each
+league's title, what rides on each game, the review of your season, the promotions, the
+smart bets, the bet log and the backtest. [ROADMAP.md](ROADMAP.md) has the plan, the phases
+and the legal and compliance rules that all work here follows.
 
 This is a personal project. It is not affiliated with Sleeper, FanDuel, DraftKings, the NFL
 or nflverse, and nothing in it is betting advice. Sports betting is for people aged 21 and over. If
 gambling is a problem for you or someone you know, call 1-800-GAMBLER.
 
 ## Quick start
+
+It needs [uv](https://docs.astral.sh/uv/), which installs Python 3.15 for the project.
 
 ```bash
 uv sync                       # create .venv with the project and its dev tools
@@ -48,12 +51,13 @@ uv run sports-tools backtest      # how the projections and the confidence figur
 scripts/serve.sh                  # the web app at http://127.0.0.1:8000 (needs Node.js)
 ```
 
-`--league <id or part of the name>` shows one league, `--season 2025` looks at another
-season, and `--username` overrides the setting. `--week 15` on `projections`, `start-sit`,
-`waivers`, `alerts`, `matchups` and `exposure` looks at a later week, and on `review` at that
-week alone. Those six read each lineup as it is set now, so they refuse a week that is over,
-and an earlier season, and point to `review`, which grades the lineups you set then.
-`uv run sports-tools --help` lists everything.
+`--league <id or part of the name>` shows one league, and `--username` overrides the
+setting. `--week 15` on `projections`, `start-sit`, `waivers`, `alerts`, `matchups` and
+`exposure` looks at a later week, and on `review` at that week alone. Those six read each
+lineup as it is set now, so they refuse a week that is over, and an earlier season, and
+point to `review`, which grades the lineups you set then. `playoffs` refuses an earlier
+season the same way. `--season 2025` looks at another season with `leagues`, `lineup` and
+`review`. `uv run sports-tools --help` lists everything.
 
 ## Sleeper
 
@@ -62,9 +66,10 @@ read-only and needs no login, so it can never change a lineup or submit a claim.
 only documented endpoints and stays far below Sleeper's limit of 1,000 calls a minute.
 
 Responses are cached in your user cache directory, outside the repository: rosters,
-matchups and playoff brackets for five minutes, leagues and drafts for up to an hour, and the player list for a
-day, as Sleeper asks. `--refresh` fetches everything again except the player list. Set
-`SPORTS_TOOLS_CACHE_DIR` to keep the cache somewhere else.
+matchups and playoff brackets for five minutes, transactions for fifteen, leagues and
+drafts for up to an hour, and the player list for a day, as Sleeper asks. `--refresh`
+fetches everything again except the player list. Set `SPORTS_TOOLS_CACHE_DIR` to keep the
+cache somewhere else.
 
 ## Projections
 
@@ -100,9 +105,9 @@ defences and individual defenders are not.
 
 ### A second source: the usage model
 
-`projections`, `start-sit` and `waivers` take `--source model`, and
-`SPORTS_TOOLS_PROJECTIONS=model` in `.env` sets it for every command and for the web
-app's service. The baseline stays the default.
+`projections`, `start-sit`, `waivers`, `matchups`, `playoffs`, `exposure`, `review` and
+`backtest` take `--source model`, and `SPORTS_TOOLS_PROJECTIONS=model` in `.env` sets it
+for every command and for the web app's service. The baseline stays the default.
 
 ```bash
 uv run sports-tools start-sit --source model
@@ -381,7 +386,8 @@ Synthetic League (2026): Synthetic Squad
 - The web app's league page shows the same figures and words on its Playoffs tab.
 
 While the regular season has games left, it also gives each team's chance to make the
-playoffs. With made-up teams, in the last week of the regular season:
+playoffs. With made-up teams, in the last week of the regular season, and the title
+chance after it left out:
 
 ```
 Synthetic League (2026): Synthetic Squad
@@ -466,12 +472,12 @@ Leagues left out
 - **Players in more than one lineup or bet** lists anyone in two places or more: the
   week's lineups, yours or your opponents', and the props on him. Each shows the leagues
   he starts in for you and against you, and his open bets with your money on them.
-- **Bets.** An open bet counts on a game that kicks off on the bet's day when every team its
-  game names, by nickname such as "Chiefs", plays in that game. A bet logged with `bets add
-  --game` always does. One logged without a kickoff, on another sport or on more than one
-  game, such as a parlay with legs in two games, is listed apart, and so is one on a game
-  that is over and not yet settled. "Of your own money" leaves out bonus bets, which put
-  none at risk; "to win" is the profit, without the stake back. The log is
+- **Bets.** An open bet counts on a game that kicks off on the bet's day when every team
+  its game names, by nickname such as "Chiefs", plays in that game. A bet logged with
+  `bets add --game` always does. One logged without a kickoff, on another week or sport or
+  on more than one game, such as a parlay with legs in two games, is listed apart, and so
+  is one on a game that is over and not yet settled. "Of your own money" leaves out bonus
+  bets, which put none at risk; "to win" is the profit, without the stake back. The log is
   `SPORTS_TOOLS_BETS_FILE`, as for `bets`; without one, only the lineups count.
 - **Props.** A prop logged with `--player` counts on its player as well as on its game,
   when he starts in one of the week's lineups in that game. His name is matched in full,
@@ -479,6 +485,7 @@ Leagues left out
   own words and names no team, such as `--event "Passing yards"`, is tied to the game
   through its player, when it kicks off that day. A prop on a player in no lineup, or on a
   name two starters share, counts on its game alone.
+- `--league`, `--week` and `--source model` work as for `matchups`.
 - It shows what rides where and gives no advice on it. The output is real league and bet
   data, so it stays out of the repository.
 
@@ -665,22 +672,18 @@ output holds your real league data, so it should not be committed or posted anyw
 ### Trades
 
 `sports-tools review trades` grades each trade your team made on what followed it. With
-made-up players:
+made-up players, and some rows left out:
 
 ```
 Review of your teams' trades in 2026
 Graded on weeks 1 to 14.
 
 Synthetic League (2026): Synthetic Squad
-  Your team made 2 trades. The players you got scored 54.00 points in your lineup, and the
-  players you gave up 44.00 in the lineups of the teams that got them: +10.00 to you. By
-  that measure you came out ahead in 1 and behind in 1.
+  Your team made 2 trades. The players you got scored 54.00 points in your lineup, and the players you gave up 44.00 in the lineups of the teams that got them: +10.00 to you. By that measure you came out ahead in 1 and behind in 1.
 
   Week 10 trade with Rival Manager, graded on weeks 11 to 14.
-    You got 30.00 points in your lineup from it, and Rival Manager got 16.00 in theirs
-    from the players you gave up: +14.00 to you.
-    Since the trade, wherever they played, the players you got scored 42.00 and the ones
-    you gave up or released 40.00.
+    You got 30.00 points in your lineup from it, and Rival Manager got 16.00 in theirs from the players you gave up: +14.00 to you.
+    Since the trade, wherever they played, the players you got scored 42.00 and the ones you gave up or released 40.00.
       Player                              In the lineup  Weeks started  Since the trade
     You got
       Flex Option (WR)                            30.00         3 of 4            42.00
@@ -722,20 +725,17 @@ output holds your real league data, so it should not be committed or posted anyw
 ### Waiver moves
 
 `sports-tools review waivers` grades each waiver claim and free-agent move your team made
-on what the players did next, and lists the claims that failed. With made-up players:
+on what the players did next, and lists the claims that failed. With made-up players, and
+some rows left out:
 
 ```
 Review of your teams' waiver claims and free-agent moves in 2026
 Graded on weeks 1 to 14.
 
 Synthetic League (2026): Synthetic Squad
-  Your team made 2 moves that went through, picking up 2 players and dropping 1, for $15
-  of waiver budget. 1 claim failed.
-  The players you picked up scored 86.00 points in your lineup. Since the moves, wherever
-  they played, the players you picked up scored 123.00 and the players you dropped 0.00:
-  +123.00 to you.
-  With the results in hand, 1 of your 2 graded pickups was the best free agent at his
-  position, and a free agent of the same position outscored the other 1.
+  Your team made 2 moves that went through, picking up 2 players and dropping 1, for $15 of waiver budget. 1 claim failed.
+  The players you picked up scored 86.00 points in your lineup. Since the moves, wherever they played, the players you picked up scored 123.00 and the players you dropped 0.00: +123.00 to you.
+  With the results in hand, 1 of your 2 graded pickups was the best free agent at his position, and a free agent of the same position outscored the other 1.
 
   Week 6 free-agent move, graded on weeks 6 to 14.
       Pickup                              In the lineup  Weeks started  Since the move  Best free agent at his position since
@@ -788,15 +788,19 @@ uv run sports-tools promos            # the best play for each promotion
 ```
 
 `promos.toml` is ignored by git. `--file` reads another file, and `SPORTS_TOOLS_PROMOS_FILE`
-changes the default. With made-up prices:
+changes the default. Prices under 10 minutes old are reused; `--refresh` reads them again,
+which costs credits. With made-up prices:
 
 ```
+Promotions at Thu Dec 10, 4:00 PM EST
+
 Sunday bonus bet: FanDuel bonus bet of $25.00
   Expires Sun Dec 20, 11:59 PM EST
   Best play:
     Dallas Cowboys moneyline +180 at FanDuel
       Dallas Cowboys at Kansas City Chiefs, Sun Dec 13, 1:00 PM EST
       Fair chance 34.4% from 2 books. Price seen 6 h 0 min ago.
+      Only 2 books price this line, so its fair chance is a rough estimate, and so is the value worked out from it.
     Stake: the whole $25.00 bonus bet
     Expected value: $15.47, which is 62% of its face value
   With a hedge, on the same bet:
@@ -964,14 +968,14 @@ changes the default. A bet imported twice is added once. Git ignores only `bets.
 - **Settling.** The result is `won`, `lost`, `push`, `void` or `cash_out`. What the bet paid
   is worked out from the odds unless `--payout` gives it, which a cash-out needs.
 - **Closing-line value.** `bets close` reads the price at your own book for each open bet
-  whose game kicks off within the hour, and the fair chance across the books at that
-  moment. It costs one credit for each kind of market, reads nothing when no game is
-  about to start, and has to be run by you before kickoff: The Odds API sells past prices
-  on paid plans only. Run it again nearer kickoff and the later price replaces the
-  earlier one. The report then shows how often your price beat the close, which says
-  whether your picks beat the market long before the win-loss record means anything.
-  Parlays, props, bets logged with `--event` and a spread or total with no line get no
-  closing price.
+  whose game kicks off within the hour, or the minutes `--within` gives, and the fair
+  chance across the books at that moment. It costs one credit for each kind of market,
+  reads nothing when no game is about to start, and has to be run by you before kickoff:
+  The Odds API sells past prices on paid plans only. Run it again nearer kickoff and the
+  later price replaces the earlier one. The report then shows how often your price beat the
+  close, which says whether your picks beat the market long before the win-loss record
+  means anything. Parlays, props, bets logged with `--event` and a spread or total with no
+  line get no closing price.
 - **Return.** Profit as a share of your own money staked on settled bets, overall and at
   each book. A bonus bet's stake is not your money, so it is not counted as staked.
 - **Year-end summary.** The winnings, losses and net of the bets that settled in a year,
@@ -995,6 +999,10 @@ max_stake = 25        # the most to put on one bet
 loss_limit = 100      # the most to lose in one loss_period
 loss_period = "month" # or "week", which runs Tuesday to Monday, or "year"
 ```
+
+`bets bankroll --rules` reads another rules file, and `SPORTS_TOOLS_BANKROLL_FILE` changes
+the default. `since = 2026-09-01` leaves out the bets placed before the day the budget was
+set.
 
 The bankroll moves with the log: settled bets add to it or take from it, and your own
 money on open bets is held back. The same open stakes count against the loss limit until
@@ -1030,6 +1038,7 @@ With made-up seasons, and some rows left out:
 Backtest of the projections and the start/sit confidence
 Season 2026: 17 finished weeks replayed, 476 projections graded.
 Scoring: standard, with 0.5 points for each reception.
+Projections: the baseline, an average of each player's recent games.
 Made-up leagues: 5 a week, each of 2 teams starting QB, RB, RB, WR, WR, TE, FLEX, K with a bench of 6 (seed 1).
 Spreads: the typical past miss times 1.06, the setting the weekly commands use (SPREAD_SCALE).
 
@@ -1173,8 +1182,8 @@ weekly commands see an earlier one.
 
 ## Odds
 
-`src/sports_tools/odds/` holds the three pieces that `promos`, `smart-bets` and
-`bets close` stand on:
+`src/sports_tools/odds/` holds the three pieces that `promos`, `smart-bets`,
+`bets add --game` and `bets close` stand on:
 
 - **Odds maths.** Conversion between American and decimal prices, a book's margin and the
   fair price with the margin removed, expected value, hedges, arbitrage and Kelly staking.
@@ -1182,9 +1191,9 @@ weekly commands see an earlier one.
   sum.
 - **A client for [The Odds API](https://the-odds-api.com/).** It lists games for free, and
   reads prices only for the markets and the books it is asked for, because each market
-  costs a credit. Answers are cached in your user cache directory for ten minutes, every
-  price carries the time the book last showed it, and the credits left are kept between
-  runs.
+  costs a credit. Prices are cached in your user cache directory for ten minutes and the
+  list of games for an hour, every price carries the time the book last showed it, and the
+  credits left are kept between runs.
 - **The consensus fair chance.** The average, across the books that show the same line,
   of each book's prices with its margin removed, as [Promotions](#promotions) and
   [Smart bets](#smart-bets) describe.
@@ -1238,7 +1247,7 @@ code the command line runs, so the two cannot disagree:
 - **Promotions.** What `promos` prints: each active promotion in `promos.toml` with its
   best play, with and without a hedge.
 - **Smart bets.** What `smart-bets` prints with its defaults, with the stakes held to your
-  bankroll rules when `bankroll.toml` exists.
+  bankroll rules when your rules file exists.
 - **Bets.** What `bets report`, `bets list`, `bets bankroll` and `bets summary` print, on
   three tabs: the log with its return and closing-line value, the bankroll rules and where
   they stand, and the year's record. The log can be narrowed to the open bets.
@@ -1254,8 +1263,8 @@ code the command line runs, so the two cannot disagree:
   calibration chart and tables. "Run the backtest" runs it with the defaults, which takes
   a few minutes.
 - **Settings.** Which Sleeper username the service reads, whether an Odds API key is set
-  (never the key itself), the version, the data credits and how to install the app. It is
-  read-only: settings still live in `.env`.
+  (never the key itself), the version, the sources of its data and how to install the app.
+  It is read-only: settings still live in `.env`.
 
 Under every page is the notice at the top of this README: a personal project, affiliated
 with nobody, not betting advice, for people aged 21 and over, with the 1-800-GAMBLER
@@ -1282,8 +1291,9 @@ prices are read, the Promotions page lists your promotions as you entered them.
 The service reads your leagues, your promotions, your bet log and your bankroll rules, and
 changes none of them. It cannot change a lineup, make a waiver claim, add or settle a bet
 or place one: those stay with Sleeper, the `bets` commands and you. The pages load nothing
-from outside the service: no fonts, scripts or logos. The only thing it writes is the
-backtest runs it keeps, in the SQLite file described under [Backtest](#backtest).
+from outside the service: no fonts, scripts or logos. Besides the answers it caches in your
+user cache directory, as the command line does, the only thing it writes is the backtest
+runs it keeps, in the SQLite file described under [Backtest](#backtest).
 
 **It has no login, so it listens on this computer only.** `--host 0.0.0.0` would let a
 phone on the same network open it, and would let everyone else on that network read your
@@ -1417,7 +1427,7 @@ under `/api`, described at `/api/openapi.json`:
 | `/api/health` | That the service is up, and its version |
 | `/api/settings` | The settings page |
 | `/api/notice` | The notice under every page |
-| `/api/overview` | The dashboard |
+| `/api/overview` | The Leagues page |
 | `/api/alerts` | What needs fixing in each league's lineup |
 | `/api/leagues/{league_id}/lineup` | One league's recommended lineup |
 | `/api/leagues/{league_id}/matchup` | The chance to win one league's matchup |
@@ -1435,16 +1445,16 @@ under `/api`, described at `/api/openapi.json`:
 | `/api/bets/summary` | The year's record; `?year=2025` for another year |
 | `/api/backtest` | The last backtest run, and whether one is running |
 
-The dashboard, the alerts, the exposure and a league's lineup, matchup and waivers take
-`?week=15` for a later week, and answer 404 for a week that is over, with a `review` link
-to that week's review; the playoffs always look ahead from the week it is now. The reviews
-take `?season=2025` for another season, and the lineups' `?week=8` for one finished week
-alone. Each
-of them takes `?refresh=true` to skip the cache.
-Three more paths do something, and answer only a
-`POST` from the app itself: `/api/promos/prices` and `/api/smart-bets/prices` read prices,
-and `/api/backtest/run` runs the backtest. Each needs the header `X-Sports-Tools: 1`,
-which another website cannot send through your browser.
+The Leagues page, the alerts, the exposure and a league's lineup, matchup and waivers
+take `?week=15` for a later week, and answer 404 for a week that is over, with a `review`
+link to that week's review; the playoffs always look ahead from the week it is now. The
+reviews take `?season=2025` for another season, and the lineups' `?week=8` for one
+finished week alone. Each of them takes `?refresh=true` to skip the cache.
+
+Three more paths do something, and answer only a `POST` from the app itself:
+`/api/promos/prices` and `/api/smart-bets/prices` read prices, and `/api/backtest/run` runs
+the backtest. Each needs the header `X-Sports-Tools: 1`, which another website cannot send
+through your browser.
 
 The front end is React and TypeScript in `web/`, built by Vite. To work on it, run the
 service and Vite's dev server side by side. The dev server reloads on each change and
@@ -1479,7 +1489,10 @@ made-up league too, and never reach the service. The integration tests are skipp
 unless asked for. The ones for The Odds API are also skipped without `ODDS_API_KEY`, and
 one of them costs one credit.
 
-Every check runs again in CI. `main` is protected: changes go through a pull request, the
+Every check runs again in CI, which also audits the locked dependencies of both the Python
+package and the web app, and reviews the dependencies a pull request adds. CodeQL scans
+each pull request, and a ruleset blocks the merge while it reports a warning or a security
+alert of medium or higher. `main` is protected: changes go through a pull request, the
 checks must pass, and pull requests are squash-merged. Dependabot opens weekly pull
 requests. Minor and patch updates merge themselves once CI passes; majors wait for review,
 and so do updates to actions.
@@ -1500,12 +1513,14 @@ src/sports_tools/   the package
   sleeper/          the Sleeper client, its models and the lineup view
   projections/      past results from nflverse, the baseline, the usage model and the spread
   lineup/           the lineup optimizer, the confidence in each call, the report, the
-                    alerts on the lineup as it is set, the chance to win the matchup and
-                    the chance to win the title
+                    alerts on the lineup as it is set, the chance to win the matchup, the
+                    chance to make the playoffs and the chance to win the title
   waivers/          the free-agent pool, the ranked targets with drops and bids
   exposure/         what rides on each game across the leagues and the open bets
   review/           past weeks' lineups against the best there were and the tool's own,
-                    the draft's picks against the going rate, the trades and the waiver moves
+                    the draft's picks against the going rate, the trades and the waiver
+                    moves, the `review` command, and the layout and HTML pages that the
+                    web app and `review --html` share
   odds/             odds maths, the client for The Odds API, the consensus fair chance and
                     the NFL's team names
   promos/           promotion types, their valuation, the best-play search and the report
@@ -1514,10 +1529,12 @@ src/sports_tools/   the package
   backtest/         past weeks replayed to grade the projections, the confidence figures and one
                     projection source against another
   api/              the FastAPI service behind the web app, and the `serve` command
-  weekly.py         one week's lineup, waiver, alert, matchup and exposure work, shared by
-                    the CLI and the service
+  weekly.py         one week's lineup, waiver, alert, matchup, playoff and exposure work,
+                    shared by the CLI and the service
   betting.py        the promotions and smart bets work, shared the same way
   store.py          the SQLite file that keeps backtest runs for the web app
+  outline.py        a report's indented lines as an outline, for the web app and the HTML
+                    pages
   cli.py            the command line
   config.py         the settings, read from the environment and `.env`
 web/                the web app: React and TypeScript, built by Vite
