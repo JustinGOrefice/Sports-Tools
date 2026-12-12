@@ -35,7 +35,7 @@ describe("the exposure page", () => {
 
     for (const title of [
       "Games still to finish",
-      "Players in more than one lineup",
+      "Players in more than one lineup or bet",
       "Open bets on no game above",
       "Leagues left out",
     ]) {

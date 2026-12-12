@@ -1,15 +1,16 @@
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
 
 from sports_tools.bets.models import Bet
-from sports_tools.exposure.tally import Stake, game_of, is_over, tally, to_win
+from sports_tools.exposure.tally import Stake, game_of, is_over, name_key, tally, to_win
 from sports_tools.lineup.matchup import GAME_LENGTH, Basis, Entry
 from sports_tools.lineup.matchup_report import NO_OPPONENT, NO_TEAM
 from sports_tools.promos.models import PENNSYLVANIA
 from tests.bets.builders import bet, settled
-from tests.exposure.builders import GAMES, SCHEDULE, report, skipped, starter, team
+from tests.exposure.builders import GAMES, LATE, SCHEDULE, report, skipped, starter, team
 from tests.lineup.builders import KICKOFF
 
 KC_GAME, LATE_GAME, UNTIMED_GAME, THURSDAY_GAME, LAST_WEEK = GAMES
@@ -19,6 +20,12 @@ SUNDAY = datetime(2026, 12, 20, 13, tzinfo=PENNSYLVANIA)
 def wager(**fields: Any) -> Bet:
     """An open bet on KC to cover in this week's Sunday game, unless the fields say otherwise."""
     return bet(**({"kickoff": KICKOFF} | fields))
+
+
+def prop(player: str, **fields: Any) -> Bet:
+    """An open prop on a player's passing yards, on this week's Sunday game of KC and DAL."""
+    values = {"market": "player_pass_yds", "selection": "Over", "point": 250.5, "player": player}
+    return wager(**(values | fields))
 
 
 def summary(held: tuple[Stake, ...]) -> list[tuple[str, str, float]]:
@@ -119,7 +126,7 @@ def test_a_player_in_more_than_one_lineup_is_listed_with_each() -> None:
     # Solo starts only once, so he is not listed.
     quinn, twice = found.players
     assert quinn.player.name == "Quinn"
-    assert quinn.lineups == 3
+    assert quinn.places == 3
     assert summary(quinn.mine) == [("Alpha League", "Quinn", 19.5), ("Beta League", "Quinn", 18.0)]
     assert summary(quinn.theirs) == [("Gamma League", "Quinn", 19.5)]
     assert summary(twice.mine) == [("Gamma League", "Twice", 8.0)]
@@ -235,3 +242,92 @@ def test_without_the_bet_log_no_bet_is_counted() -> None:
     assert found.open_bets is None
     assert found.other_bets == ()
     assert found.games == ()
+
+
+def test_two_ways_of_writing_a_name_share_a_key() -> None:
+    assert name_key("D.J. Moore Jr.") == name_key("DJ Moore") == "dj moore"
+    assert name_key("Amon-Ra St. Brown") == "amon ra st brown"
+    assert name_key("Kenneth Walker III") == "kenneth walker"
+    assert name_key("Ja'Marr Chase") == "jamarr chase"
+
+
+def test_a_prop_rides_on_its_player_and_on_his_game() -> None:
+    alpha = team("Alpha League", [starter("Quinn Backer", "KC", 19.5, position="QB")], [])
+    on_him = prop("QUINN BACKER", id=4)
+    on_nobody = prop("Not Started", id=5)
+
+    found = tally(report(alpha), SCHEDULE, [on_him, on_nobody])
+
+    (game,) = found.games
+    assert game.bets == (on_him, on_nobody)
+    # One lineup and one prop are two places, so he is listed.
+    (player,) = found.players
+    assert player.player.name == "Quinn Backer"
+    assert (player.bets, player.places, player.staked) == ((on_him,), 2, 20.0)
+    assert player.to_win == pytest.approx(18.18, abs=0.005)
+
+
+def test_a_prop_in_other_words_is_tied_to_its_game_through_its_player() -> None:
+    alpha = team("Alpha League", [starter("Wade Receiver", "MIA", 9.0)], [])
+    typed = prop("Wade Receiver", event="Receiving yards", kickoff=LATE)
+    undated = prop("Wade Receiver", id=2, event="Receiving yards", kickoff=None)
+
+    found = tally(report(alpha), SCHEDULE, [typed, undated])
+
+    (game,) = found.games
+    assert (game.game, game.bets) == (LATE_GAME, (typed,))
+    assert found.players[0].bets == (typed,)
+    # Without a kickoff, the week is unknown.
+    assert found.other_bets == (undated,)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        # Another sport, on the same Sunday, with a player who shares a starter's name.
+        {"sport": "basketball_nba", "event": "Made-up Hoops at Other Hoops"},
+        # A parlay over two games of the day, one of them his.
+        {"event": "Parlay: Chiefs and Dolphins", "market": "parlay", "point": None},
+        # A game the week has not got.
+        {"event": "Arizona Cardinals at Denver Broncos"},
+    ],
+)
+def test_a_prop_apart_from_every_game_is_not_tied_to_a_player_either(
+    fields: dict[str, object],
+) -> None:
+    alpha = team("Alpha League", [starter("Wade Receiver", "MIA", 9.0)], [])
+    apart = prop("Wade Receiver", **fields)
+
+    found = tally(report(alpha), SCHEDULE, [apart])
+
+    (game,) = found.games
+    assert game.bets == ()
+    assert found.players == ()
+    assert found.other_bets == (apart,)
+
+
+def test_a_prop_is_not_tied_to_a_player_outside_its_game() -> None:
+    # The bet is on the KC game, and the only Wade Receiver plays in the late game.
+    alpha = team("Alpha League", [starter("Wade Receiver", "MIA", 9.0)], [])
+    elsewhere = prop("Wade Receiver")
+
+    found = tally(report(alpha), SCHEDULE, [elsewhere])
+
+    first, late = found.games
+    assert (first.game, first.bets) == (KC_GAME, (elsewhere,))
+    assert (late.game, late.bets) == (LATE_GAME, ())
+    assert found.players == ()
+
+
+def test_a_prop_on_a_name_two_starters_share_is_tied_to_neither() -> None:
+    first = starter("Same Name", "KC", 10.0)
+    second = starter("Same Name", "DAL", 8.0)
+    assert second.player is not None
+    second = replace(second, player=replace(second.player, player_id="same-name-2"))
+    shared = prop("Same Name")
+
+    found = tally(report(team("Alpha League", [first], [second])), SCHEDULE, [shared])
+
+    (game,) = found.games
+    assert game.bets == (shared,)
+    assert found.players == ()

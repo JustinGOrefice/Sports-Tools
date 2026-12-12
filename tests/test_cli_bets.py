@@ -138,6 +138,34 @@ def test_a_prop_on_a_looked_up_game_keeps_your_own_words(
     assert bet.event == "Dallas Cowboys at Kansas City Chiefs"
 
 
+def test_a_prop_names_its_player(
+    bets: Bets, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = bets(
+        "add",
+        *("--book", "draftkings", "--game", "chiefs", "--market", "player_pass_yds"),
+        *("--pick", "Over", "--point", "250.5", "--player", "Made-up Passer"),
+        *("--odds", "-115", "--stake", "5"),
+    )
+
+    assert code == 0
+    assert capsys.readouterr().out.splitlines()[0] == (
+        "Logged bet #1: Made-up Passer Over 250.5 (player_pass_yds) -115 at DraftKings, $5.00"
+    )
+    (bet,) = read_log(settings.bets_file)
+    assert (bet.player, bet.selection, bet.point) == ("Made-up Passer", "Over", 250.5)
+
+
+def test_a_bet_on_a_team_names_no_player(
+    bets: Bets, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = bets("add", *MONEYLINE, "--player", "Made-up Passer", "--odds", "+180", "--stake", "5")
+
+    assert code == 1
+    assert "a moneyline, a spread or a total is on a team" in capsys.readouterr().err
+    assert not settings.bets_file.exists()
+
+
 @pytest.mark.parametrize(("market", "pick"), [("spreads", "chiefs"), ("totals", "over")])
 def test_a_spread_or_a_total_on_a_game_needs_its_line(
     bets: Bets, settings: Settings, capsys: pytest.CaptureFixture[str], market: str, pick: str

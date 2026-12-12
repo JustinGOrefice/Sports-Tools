@@ -193,6 +193,7 @@ def _identity(bet: Bet) -> tuple[object, ...]:
         bet.event.casefold(),
         bet.market,
         bet.selection.casefold(),
+        (bet.player or "").casefold(),
         bet.point,
         bet.odds,
         bet.stake,

@@ -100,6 +100,11 @@ def add_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         help="h2h (moneyline), spreads, totals, or any other name, such as parlay",
     )
     add.add_argument("--pick", required=True, help="the side: a team, over or under")
+    add.add_argument(
+        "--player",
+        metavar="NAME",
+        help='for a player prop: the player\'s full name, such as "Patrick Mahomes"',
+    )
     add.add_argument("--point", type=float, help="the line: -6.5 for a spread, 44.5 for a total")
     add.add_argument("--odds", required=True, type=float, help="American odds: -110 or +150")
     add.add_argument("--stake", required=True, type=float, help="the stake in dollars")
@@ -347,6 +352,7 @@ def _add(
             "kickoff": event.kickoff if event else kickoff,
             "market": args.market,
             "selection": _side(args.market, args.pick, event),
+            "player": args.player,
             "point": args.point,
             "odds": args.odds,
             "stake": args.stake,

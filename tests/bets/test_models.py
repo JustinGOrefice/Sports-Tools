@@ -112,6 +112,9 @@ def test_a_payout_overrides_what_the_odds_would_pay() -> None:
         ({"book": "betmgm"}, "fanduel"),
         ({"closing_fair": 1.2}, "less than 1"),
         ({"unknown": 1}, "Extra inputs"),
+        ({"player": "Quinn Backer"}, "a moneyline, a spread or a total is on a team"),
+        ({"market": "h2h", "point": None, "player": "Quinn Backer"}, "is on a team"),
+        ({"market": "player_pass_yds", "player": ""}, "at least 1 character"),
     ],
 )
 def test_a_bet_that_does_not_add_up_is_rejected(changes: dict[str, object], message: str) -> None:
@@ -130,3 +133,10 @@ def test_a_book_and_a_result_are_read_as_a_spreadsheet_writes_them() -> None:
     assert bet(book="DRAFTKINGS", result="Cash-Out", payout=12).result == "cash_out"
     with pytest.raises(ValidationError):
         bet(book="another book")
+
+
+def test_a_prop_names_its_player() -> None:
+    prop = bet(market="player_pass_yds", selection="Over", point=250.5, player=" Quinn Backer ")
+
+    assert prop.player == "Quinn Backer"
+    assert bet().player is None
