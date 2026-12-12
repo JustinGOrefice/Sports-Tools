@@ -8,7 +8,7 @@ as the review of the lineups does.
 from sports_tools.projections.nflverse import ATTRIBUTION
 from sports_tools.review.draft import NEIGHBOURS, Alternative, DraftSummary, GradedPick
 from sports_tools.review.draft_review import DraftReview, DraftsReview, TeamDrafts
-from sports_tools.review.report import amount, counted
+from sports_tools.review.report import amount, counted, graded_line
 from sports_tools.waivers.report import KEEPER_TYPES, weeks_label
 
 NOTES = (
@@ -51,10 +51,29 @@ TRADED_AWAY_TITLE = "Picks your team traded away, and what was taken with them"
 
 PLAYER_WIDTH = 34
 
-HEADER = (
-    f"  {'Pick':<7}{'Player':<{PLAYER_WIDTH}}{'Points':>9}{'Games':>7}{'Going rate':>12}"
-    f"{'Against it':>12}  Best still on the board at his position"
+# The columns of a table of picks.
+PICK_COLUMNS = (
+    "Pick",
+    "Player",
+    "Points",
+    "Games",
+    "Going rate",
+    "Against it",
+    "Best still on the board at his position",
 )
+
+NO_STATISTICS = "no statistics for his position"
+KEPT = "kept from last season, so not picked from the board"
+
+
+def _header() -> str:
+    pick, player, points, games, rate, against, best = PICK_COLUMNS
+    return (
+        f"  {pick:<7}{player:<{PLAYER_WIDTH}}{points:>9}{games:>7}{rate:>12}{against:>12}  {best}"
+    )
+
+
+HEADER = _header()
 
 
 def title(report: DraftsReview) -> str:
@@ -218,33 +237,54 @@ def describe_alternative(alternative: Alternative, more: int) -> str:
     return f"{player.name} {player.points:.2f}, {where}{others}"
 
 
-def pick_row(graded: GradedPick, *, mark_trades: bool = False) -> str:
-    """One pick as a row of the table."""
-    start = f"  {label(graded, mark_trades=mark_trades):<7}{describe(graded):<{PLAYER_WIDTH}}"
+def pick_cells(graded: GradedPick, *, mark_trades: bool = False) -> tuple[str, ...]:
+    """One pick as the cells of a row, in the order of `PICK_COLUMNS`.
+
+    A pick with no statistics, or one kept from last season, says so in the last cell.
+    """
+    start = (label(graded, mark_trades=mark_trades), describe(graded))
     outcome = graded.pick.outcome
     if outcome is None:
-        return f"{start}no statistics for his position"
-    figures = f"{outcome.points:>9.2f}{outcome.games:>7}"
+        return (*start, "", "", "", "", NO_STATISTICS)
+    figures = (f"{outcome.points:.2f}", str(outcome.games))
     if graded.pick.keeper:
-        return f"{start}{figures}  kept from last season, so not picked from the board"
+        return (*start, *figures, "", "", KEPT)
     margin = graded.against_rate
     if graded.going_rate is None or margin is None:
-        rate = f"{'':>24}"
+        rate = ("", "")
     else:
-        rate = f"{graded.going_rate:>12.2f}{margin:>+12.2f}"
+        rate = (f"{graded.going_rate:.2f}", f"{margin:+.2f}")
     if graded.best_available is None:
         best = "nobody scored more"
     else:
         best = describe_alternative(graded.best_available, graded.outscored_by - 1)
-    return f"{start}{figures}{rate}  {best}"
+    return (*start, *figures, *rate, best)
+
+
+def pick_row(graded: GradedPick, *, mark_trades: bool = False) -> str:
+    """One pick as a row of the table."""
+    pick, player, points, games, rate, against, best = pick_cells(graded, mark_trades=mark_trades)
+    start = f"  {pick:<7}{player:<{PLAYER_WIDTH}}"
+    if graded.pick.outcome is None:
+        return f"{start}{best}"
+    figures = f"{points:>9}{games:>7}"
+    if graded.pick.keeper:
+        return f"{start}{figures}  {best}"
+    return f"{start}{figures}{rate:>12}{against:>12}  {best}"
+
+
+def traded_for_note(review: DraftReview) -> str | None:
+    """What the mark on a pick means, when a pick of the team's has it."""
+    return TRADED_FOR_NOTE if any(graded.pick.traded_from for graded in review.picks) else None
 
 
 def _text_draft(review: DraftReview) -> list[str]:
     lines = [f"  {line}" for line in summary_lines(review)]
     if review.picks:
         lines += ["", HEADER, *(pick_row(pick, mark_trades=True) for pick in review.picks)]
-        if any(graded.pick.traded_from for graded in review.picks):
-            lines.append(f"  {TRADED_FOR_NOTE}")
+        note = traded_for_note(review)
+        if note:
+            lines.append(f"  {note}")
     if review.traded_away:
         lines += ["", f"  {TRADED_AWAY_TITLE}", HEADER]
         lines += [pick_row(pick) for pick in review.traded_away]
@@ -268,7 +308,7 @@ def _text_team(team: TeamDrafts) -> str:
 
 def render_text(report: DraftsReview) -> str:
     """The review for the terminal."""
-    header = f"{title(report)}\nGraded on {weeks_label(report.weeks)}."
+    header = f"{title(report)}\n{graded_line(report.weeks)}"
     sections = [_text_team(team) for team in report.teams]
     notes = "\n".join((*NOTES, ATTRIBUTION))
     return "\n\n".join([header, *sections, notes])

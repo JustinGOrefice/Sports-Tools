@@ -10,7 +10,7 @@ from collections.abc import Sequence
 
 from sports_tools.projections.sources import DEFAULT_SOURCE, SOURCES
 from sports_tools.review import draft_report, trade_report, waiver_report
-from sports_tools.review.draft_review import Results, review_drafts
+from sports_tools.review.draft_review import Results, review_drafts, rookie_years
 from sports_tools.review.report import not_finished, nothing_finished, render_text
 from sports_tools.review.season import Past, review_season
 from sports_tools.review.trade_review import review_trades
@@ -85,9 +85,8 @@ def run_draft_review(
         return 2
     if not past.finished:
         return _nothing_finished(past.season)
-    # Sleeper counts a player's seasons from the one he was a rookie in.
-    rookie_years = max(int(client.state().season) - past.season, 0)
-    results = Results(past.dataset, past.season, past.finished, rookie_years)
+    rookies = rookie_years(client, past.season)
+    results = Results(past.dataset, past.season, past.finished, rookies)
     print(draft_report.render_text(review_drafts(client, user, lineups, results)))
     return 0
 

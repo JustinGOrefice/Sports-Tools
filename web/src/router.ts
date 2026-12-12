@@ -8,12 +8,17 @@ export type BetsTab = "log" | "bankroll" | "year";
 
 export type LeagueTab = "lineup" | "matchup" | "waivers" | "playoffs";
 
+/** The reviews that look at a whole season, beside the lineups. */
+export const ROSTER_TABS = ["draft", "trades", "waivers"] as const;
+export type RosterTab = (typeof ROSTER_TABS)[number];
+export type ReviewTab = "lineups" | RosterTab;
+
 export type Route =
   | { page: "dashboard"; week?: number }
   | { page: "alerts"; week?: number }
   | { page: "league"; leagueId: string; tab: LeagueTab; week?: number }
   | { page: "exposure"; week?: number }
-  | { page: "review"; season?: number; week?: number }
+  | { page: "review"; tab: ReviewTab; season?: number; week?: number }
   | { page: "promos" }
   | { page: "smart-bets" }
   | { page: "bets"; tab: BetsTab; year?: number }
@@ -50,6 +55,16 @@ function weekIn(query: string): number | undefined {
 function seasonIn(query: string): number | undefined {
   const text = new URLSearchParams(query).get("season");
   return text !== null && /^\d{4}$/.test(text) ? Number(text) : undefined;
+}
+
+/** The review's tabs: only the lineups are reviewed a week at a time. */
+function review(parts: string[], query: string, week: number | undefined): Route {
+  const [, second] = parts;
+  const season = seasonIn(query);
+  if (parts.length === 1) return { page: "review", tab: "lineups", season, week };
+  const tab = ROSTER_TABS.find((name) => name === second);
+  if (parts.length === 2 && tab !== undefined) return { page: "review", tab, season };
+  return { page: "unknown" };
 }
 
 function bets(parts: string[]): Route {
@@ -94,15 +109,16 @@ export function parse(hash: string): Route {
     return parts.length === 1 ? { page: first, week } : { page: "unknown" };
   }
   if (first === "bets") return bets(parts);
-  if (first === "review") {
-    if (parts.length > 1) return { page: "unknown" };
-    return { page: "review", season: seasonIn(query), week };
-  }
+  if (first === "review") return review(parts, query, week);
   return (parts.length === 1 ? PLAIN.get(first) : undefined) ?? { page: "unknown" };
 }
 
 function withWeek(week: number | undefined): string {
   return week === undefined ? "" : `?week=${String(week)}`;
+}
+
+function withSeason(season: number | undefined): string {
+  return season === undefined ? "" : `?season=${String(season)}`;
 }
 
 export const links = {
@@ -127,6 +143,9 @@ export const links = {
     const text = query.toString();
     return text === "" ? "#/review" : `#/review?${text}`;
   },
+  reviewDraft: (season?: number) => `#/review/draft${withSeason(season)}`,
+  reviewTrades: (season?: number) => `#/review/trades${withSeason(season)}`,
+  reviewWaivers: (season?: number) => `#/review/waivers${withSeason(season)}`,
   promos: "#/promos",
   smartBets: "#/smart-bets",
   bets: "#/bets",

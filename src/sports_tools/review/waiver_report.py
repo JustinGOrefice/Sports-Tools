@@ -9,7 +9,7 @@ from collections.abc import Mapping
 
 from sports_tools.projections.nflverse import ATTRIBUTION
 from sports_tools.review.draft import Outcome
-from sports_tools.review.report import amount, counted
+from sports_tools.review.report import amount, counted, graded_line
 from sports_tools.review.trade_report import joined, nothing_to_grade, out_line, possessive, team
 from sports_tools.review.waiver_review import TeamWaivers, WaiversReview
 from sports_tools.review.waivers import Dropped, Move, Pickup, WaiversSummary
@@ -52,10 +52,22 @@ KEEPER_NOTE = (
 
 PLAYER_WIDTH = 34
 
-HEADER = (
-    f"      {'Pickup':<{PLAYER_WIDTH}}{'In the lineup':>15}{'Weeks started':>15}"
-    f"{'Since the move':>16}  Best free agent at his position since"
+# The columns of a table of the players a move picked up.
+PICKUP_COLUMNS = (
+    "Pickup",
+    "In the lineup",
+    "Weeks started",
+    "Since the move",
+    "Best free agent at his position since",
 )
+
+
+def _header() -> str:
+    pickup, started, weeks, since, best = PICKUP_COLUMNS
+    return f"      {pickup:<{PLAYER_WIDTH}}{started:>15}{weeks:>15}{since:>16}  {best}"
+
+
+HEADER = _header()
 
 
 def title(report: WaiversReview) -> str:
@@ -109,13 +121,16 @@ def best_free_agent(pickup: Pickup) -> str:
     return f"{pickup.best_available.name} {pickup.best_available.points:.2f}{others}"
 
 
-def pickup_row(pickup: Pickup) -> str:
+def pickup_cells(pickup: Pickup) -> tuple[str, ...]:
+    """A pickup as the cells of a row, in the order of `PICKUP_COLUMNS`."""
     since = "" if pickup.since is None else f"{pickup.since.points:.2f}"
     started = f"{pickup.weeks_started} of {pickup.weeks_rostered}"
-    return (
-        f"      {describe(pickup):<{PLAYER_WIDTH}}{pickup.started:>15.2f}{started:>15}"
-        f"{since:>16}  {best_free_agent(pickup)}"
-    )
+    return (describe(pickup), f"{pickup.started:.2f}", started, since, best_free_agent(pickup))
+
+
+def pickup_row(pickup: Pickup) -> str:
+    label, points, started, since, best = pickup_cells(pickup)
+    return f"      {label:<{PLAYER_WIDTH}}{points:>15}{started:>15}{since:>16}  {best}"
 
 
 def missed_line(move: Move) -> str | None:
@@ -143,11 +158,15 @@ def drops_line(move: Move) -> str | None:
     return f"You {verb} {joined(described)}."
 
 
+def failed_lines(move: Move) -> list[str]:
+    """What a failed claim asked for scored since, and whom it would have dropped."""
+    return [line for line in (missed_line(move), drops_line(move)) if line]
+
+
 def move_lines(move: Move, roster: int, names: Mapping[int, str]) -> list[str]:
     lines = [f"  {heading(move, roster, names)}"]
     if move.failed:
-        extras = [missed_line(move), drops_line(move)]
-        return lines + [f"    {line}" for line in extras if line]
+        return lines + [f"    {line}" for line in failed_lines(move)]
     if move.adds:
         lines += [HEADER, *(pickup_row(pickup) for pickup in move.adds)]
     dropped = drops_line(move)
@@ -210,16 +229,19 @@ def hindsight_line(compared: int, unbeaten: int) -> str:
     )
 
 
+def team_lines(summary: WaiversSummary, out_after: int | None) -> list[str]:
+    """A league's moves in a few sentences, and from when nothing is graded."""
+    out = out_line(out_after)
+    return [*summary_lines(summary, out_after), *([out] if out else [])]
+
+
 def _text_team(waivers: TeamWaivers) -> str:
     entry = waivers.entry
     name = f": {entry.lineup.team_name}" if entry.lineup else ""
     lines = [f"{entry.league.name} ({entry.league.season}){name}"]
     if waivers.skipped is not None or waivers.summary is None or waivers.roster is None:
         return "\n".join([*lines, f"  {waivers.skipped or ''}"])
-    lines += [f"  {line}" for line in summary_lines(waivers.summary, waivers.out_after)]
-    out = out_line(waivers.out_after)
-    if out:
-        lines.append(f"  {out}")
+    lines += [f"  {line}" for line in team_lines(waivers.summary, waivers.out_after)]
     for move in waivers.moves:
         lines += ["", *move_lines(move, waivers.roster, waivers.names)]
     if entry.league.settings.type in KEEPER_TYPES:
@@ -229,7 +251,7 @@ def _text_team(waivers: TeamWaivers) -> str:
 
 def render_text(report: WaiversReview) -> str:
     """The review for the terminal."""
-    header = f"{title(report)}\nGraded on {weeks_label(report.weeks)}."
+    header = f"{title(report)}\n{graded_line(report.weeks)}"
     sections = [_text_team(team) for team in report.teams]
     notes = "\n".join((*NOTES, ATTRIBUTION))
     return "\n\n".join([header, *sections, notes])

@@ -12,35 +12,25 @@ from sports_tools.projections.models import Dataset, Schedule
 from sports_tools.projections.nflverse import ATTRIBUTION
 from sports_tools.review.report import NOTES, TABLE_HEADER
 from sports_tools.review.season import NO_TEAM
-from tests.api.builders import Recorder, make_client, make_engine, make_settings
-from tests.fakes import USER_ID, league_json, standard_dataset
+from tests.api.builders import (
+    ReviewRecorder,
+    leagues_from,
+    leagues_path,
+    make_client,
+    make_engine,
+    make_settings,
+)
+from tests.fakes import league_json, standard_dataset
 from tests.review.builders import review_dataset, review_sleeper
 
 REVIEW = "/api/review"
 SOURCE = "Projections: the baseline, an average of each player's recent games."
 
 
-def leagues_path(season: int) -> str:
-    return f"/user/{USER_ID}/leagues/nfl/{season}"
-
-
-class Reviewed(Recorder):
-    """Hands the engine the made-up season whose weeks the test manager set lineups in."""
-
-    dataset: Dataset | None = None
-
-    def datasets(self, seasons: list[int]) -> Dataset:
-        self.seasons.append(seasons)
-        return self.dataset or review_dataset()
-
-
 @pytest.fixture
-def recorder() -> Reviewed:
+def recorder() -> ReviewRecorder:
     """The made-up league of the review command's tests, with no leagues before 2026."""
-    sleeper = review_sleeper()
-    for season in range(2017, 2026):
-        sleeper.routes[leagues_path(season)] = []
-    return Reviewed(sleeper)
+    return ReviewRecorder(leagues_from(review_sleeper()), review_dataset())
 
 
 def test_the_review_grades_every_finished_week(client: TestClient) -> None:
@@ -104,7 +94,7 @@ def texts(items: list[dict[str, Any]]) -> list[str]:
 
 
 def test_the_review_says_what_the_command_says(
-    recorder: Reviewed, client: TestClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    recorder: ReviewRecorder, client: TestClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     body = client.get(REVIEW).json()
     settings = Settings(sleeper_username="test_manager", cache_dir=tmp_path / "cli")
@@ -139,7 +129,7 @@ def test_a_week_not_finished_has_nothing_to_review(client: TestClient) -> None:
 
 
 def test_a_season_with_no_finished_week_has_nothing_to_review(
-    recorder: Reviewed, client: TestClient
+    recorder: ReviewRecorder, client: TestClient
 ) -> None:
     standard = standard_dataset()
     unplayed = Schedule(game for game in standard.schedule.games if not game.played)
@@ -152,7 +142,7 @@ def test_a_season_with_no_finished_week_has_nothing_to_review(
     assert not [path for path in recorder.sleeper.requests if "/matchups/" in path]
 
 
-def test_an_earlier_season_can_be_chosen(recorder: Reviewed, client: TestClient) -> None:
+def test_an_earlier_season_can_be_chosen(recorder: ReviewRecorder, client: TestClient) -> None:
     recorder.sleeper.routes[leagues_path(2024)] = [league_json(season="2024")]
 
     body = client.get(REVIEW, params={"season": 2024}).json()
@@ -178,7 +168,7 @@ def test_a_week_or_season_that_cannot_be_one_is_refused(
     assert client.get(REVIEW, params=params).status_code == 422
 
 
-def test_the_review_needs_a_sleeper_username(recorder: Reviewed, tmp_path: Path) -> None:
+def test_the_review_needs_a_sleeper_username(recorder: ReviewRecorder, tmp_path: Path) -> None:
     engine = make_engine(recorder, make_settings(tmp_path, username=None))
 
     response = make_client(engine).get(REVIEW)
@@ -187,7 +177,9 @@ def test_the_review_needs_a_sleeper_username(recorder: Reviewed, tmp_path: Path)
     assert response.json()["detail"].startswith("No Sleeper username is set.")
 
 
-def test_a_season_that_is_over_links_to_its_review(recorder: Reviewed, client: TestClient) -> None:
+def test_a_season_that_is_over_links_to_its_review(
+    recorder: ReviewRecorder, client: TestClient
+) -> None:
     # Sleeper's leagues are still last season's while its state has moved on.
     recorder.sleeper.routes["/state/nfl"] |= {"league_season": "2025"}
     recorder.sleeper.routes[leagues_path(2025)] = [league_json(season="2025")]

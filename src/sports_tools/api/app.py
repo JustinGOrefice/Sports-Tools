@@ -264,6 +264,48 @@ def _add_league_routes(app: FastAPI, engine: Engine) -> None:
         return schemas.playoffs_page(engine.playoffs(league_id, refresh=refresh))
 
 
+def _add_review_routes(app: FastAPI, engine: Engine) -> None:
+    """The reviews of a season: the lineups, the draft, the trades and the waiver moves."""
+
+    @app.get("/api/review")
+    def review(
+        season: Season = None, week: ReviewedWeek = None, refresh: Refresh = False
+    ) -> reports.ReviewPage:
+        """The review of the lineups the user set in a season, every finished week or one."""
+        found = engine.review(season, week, refresh=refresh)
+        return reports.review_page(
+            found.report,
+            seasons=found.seasons,
+            finished=found.finished,
+            week=found.week,
+            message=found.message,
+        )
+
+    @app.get("/api/review/draft")
+    def review_draft(season: Season = None, refresh: Refresh = False) -> reports.RosterReviewPage:
+        """The review of the picks the user's teams made in a season's drafts."""
+        found = engine.review_draft(season, refresh=refresh)
+        return reports.draft_page(
+            found.report, season=found.season, seasons=found.seasons, message=found.message
+        )
+
+    @app.get("/api/review/trades")
+    def review_trades(season: Season = None, refresh: Refresh = False) -> reports.RosterReviewPage:
+        """The review of the trades the user's teams made in a season."""
+        found = engine.review_trades(season, refresh=refresh)
+        return reports.trades_page(
+            found.report, season=found.season, seasons=found.seasons, message=found.message
+        )
+
+    @app.get("/api/review/waivers")
+    def review_waivers(season: Season = None, refresh: Refresh = False) -> reports.RosterReviewPage:
+        """The review of the players the user's teams picked up and dropped in a season."""
+        found = engine.review_waivers(season, refresh=refresh)
+        return reports.waivers_page(
+            found.report, season=found.season, seasons=found.seasons, message=found.message
+        )
+
+
 def _add_routes(app: FastAPI, engine: Engine, betting: bool) -> None:
     @app.get("/api/health")
     def health() -> dict[str, str]:
@@ -282,20 +324,6 @@ def _add_routes(app: FastAPI, engine: Engine, betting: bool) -> None:
     def notice() -> schemas.NoticeOut:
         """The notice the app shows under every page."""
         return schemas.NoticeOut(lines=list(NOTICE))
-
-    @app.get("/api/review")
-    def review(
-        season: Season = None, week: ReviewedWeek = None, refresh: Refresh = False
-    ) -> reports.ReviewPage:
-        """The review of the lineups the user set in a season, every finished week or one."""
-        found = engine.review(season, week, refresh=refresh)
-        return reports.review_page(
-            found.report,
-            seasons=found.seasons,
-            finished=found.finished,
-            week=found.week,
-            message=found.message,
-        )
 
     @app.get("/api/overview")
     def overview(week: Week = None, refresh: Refresh = False) -> schemas.OverviewOut:
@@ -370,6 +398,7 @@ def create_app(
     _add_league_routes(app, engine)
     _add_betting_routes(app, engine, betting)
     _add_backtest_routes(app, engine)
+    _add_review_routes(app, engine)
     # Last, so that it only catches what none of the above is.
     _add_unknown_route(app)
     _add_web_app(app, web_dir)

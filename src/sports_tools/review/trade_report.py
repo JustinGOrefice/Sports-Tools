@@ -8,7 +8,7 @@ as the other reviews do.
 from collections.abc import Mapping, Sequence
 
 from sports_tools.projections.nflverse import ATTRIBUTION
-from sports_tools.review.report import amount, counted
+from sports_tools.review.report import amount, counted, graded_line
 from sports_tools.review.trade_review import TeamTrades, TradesReview
 from sports_tools.review.trades import Moved, Released, Trade, TradesSummary, ledger
 from sports_tools.sleeper.models import BudgetMove, TradedPick
@@ -44,10 +44,20 @@ KEEPER_NOTE = (
 
 PLAYER_WIDTH = 34
 
-HEADER = (
-    f"      {'Player':<{PLAYER_WIDTH}}{'In the lineup':>15}{'Weeks started':>15}"
-    f"{'Since the trade':>17}"
-)
+# The columns of a table of the players in a trade.
+PLAYER_COLUMNS = ("Player", "In the lineup", "Weeks started", "Since the trade")
+
+# Each side of a trade, as the table heads its players.
+GOT = "You got"
+GAVE = "You gave up"
+
+
+def _header() -> str:
+    player, started, weeks, since = PLAYER_COLUMNS
+    return f"      {player:<{PLAYER_WIDTH}}{started:>15}{weeks:>15}{since:>17}"
+
+
+HEADER = _header()
 
 
 def title(report: TradesReview) -> str:
@@ -78,11 +88,16 @@ def describe_pick(pick: TradedPick, names: Mapping[int, str]) -> str:
     return f"{possessive(team(names, pick.roster_id))} {pick.season} round {pick.round} pick"
 
 
-def player_row(player: Moved) -> str:
-    label = describe(player)
+def player_cells(player: Moved) -> tuple[str, ...]:
+    """A player in a trade as the cells of a row, in the order of `PLAYER_COLUMNS`."""
     since = "" if player.since is None else f"{player.since.points:.2f}"
     started = f"{player.weeks_started} of {player.weeks_rostered}"
-    return f"      {label:<{PLAYER_WIDTH}}{player.started:>15.2f}{started:>15}{since:>17}"
+    return (describe(player), f"{player.started:.2f}", started, since)
+
+
+def player_row(player: Moved) -> str:
+    label, points, started, since = player_cells(player)
+    return f"      {label:<{PLAYER_WIDTH}}{points:>15}{started:>15}{since:>17}"
 
 
 def heading(trade: Trade, roster: int, names: Mapping[int, str]) -> str:
@@ -198,27 +213,44 @@ def released_line(released: Sequence[Released]) -> str | None:
     return f"To make room you released {joined(described)}."
 
 
-def trade_lines(trade: Trade, roster: int, names: Mapping[int, str]) -> list[str]:
-    lines = [f"  {heading(trade, roster, names)}"]
-    got, gave = trade.got(roster), trade.gave(roster)
-    if trade.weeks:
-        sentences = [result_line(trade, roster, names), since_line(trade, roster)]
-        lines += [f"    {line}" for line in sentences if line]
-    if got or gave:
-        lines.append(HEADER)
-        if got:
-            lines.append("    You got")
-            lines += [player_row(player) for player in got]
-        if gave:
-            lines.append("    You gave up")
-            lines += [player_row(player) for player in gave]
+def result_lines(trade: Trade, roster: int, names: Mapping[int, str]) -> list[str]:
+    """What each side of a trade got, once a week has finished since it."""
+    if not trade.weeks:
+        return []
+    sentences = [result_line(trade, roster, names), since_line(trade, roster)]
+    return [line for line in sentences if line]
+
+
+def sides(trade: Trade, roster: int) -> list[tuple[str, Sequence[Moved]]]:
+    """The players each side got, under the words the table heads them with."""
+    return [
+        (words, players)
+        for words, players in ((GOT, trade.got(roster)), (GAVE, trade.gave(roster)))
+        if players
+    ]
+
+
+def extra_lines(trade: Trade, roster: int, names: Mapping[int, str]) -> list[str]:
+    """What else a trade brought: the picks behind its players, releases, picks and budget."""
     extras = [
         drafted_line(trade, roster, names),
         released_line(trade.let_go(roster)),
         *pick_lines(trade.picks, roster, names),
         *budget_lines(trade.budget, roster, names),
     ]
-    lines += [f"    {line}" for line in extras if line]
+    return [line for line in extras if line]
+
+
+def trade_lines(trade: Trade, roster: int, names: Mapping[int, str]) -> list[str]:
+    lines = [f"  {heading(trade, roster, names)}"]
+    lines += [f"    {line}" for line in result_lines(trade, roster, names)]
+    both = sides(trade, roster)
+    if both:
+        lines.append(HEADER)
+        for words, players in both:
+            lines.append(f"    {words}")
+            lines += [player_row(player) for player in players]
+    lines += [f"    {line}" for line in extra_lines(trade, roster, names)]
     return lines
 
 
@@ -255,16 +287,19 @@ def summary_line(summary: TradesSummary, out_after: int | None = None) -> str:
     return f"{made} {total} {record}"
 
 
+def team_lines(summary: TradesSummary, out_after: int | None) -> list[str]:
+    """A league's trades in a sentence or two, and from when nothing is graded."""
+    out = out_line(out_after)
+    return [summary_line(summary, out_after), *([out] if out else [])]
+
+
 def _text_team(trades: TeamTrades) -> str:
     entry = trades.entry
     name = f": {entry.lineup.team_name}" if entry.lineup else ""
     lines = [f"{entry.league.name} ({entry.league.season}){name}"]
     if trades.skipped is not None or trades.summary is None or trades.roster is None:
         return "\n".join([*lines, f"  {trades.skipped or ''}"])
-    lines.append(f"  {summary_line(trades.summary, trades.out_after)}")
-    out = out_line(trades.out_after)
-    if out:
-        lines.append(f"  {out}")
+    lines += [f"  {line}" for line in team_lines(trades.summary, trades.out_after)]
     for trade in trades.trades:
         lines += ["", *trade_lines(trade, trades.roster, trades.names)]
     if entry.league.settings.type in KEEPER_TYPES:
@@ -274,7 +309,7 @@ def _text_team(trades: TeamTrades) -> str:
 
 def render_text(report: TradesReview) -> str:
     """The review for the terminal."""
-    header = f"{title(report)}\nGraded on {weeks_label(report.weeks)}."
+    header = f"{title(report)}\n{graded_line(report.weeks)}"
     sections = [_text_team(team) for team in report.teams]
     notes = "\n".join((*NOTES, ATTRIBUTION))
     return "\n\n".join([header, *sections, notes])

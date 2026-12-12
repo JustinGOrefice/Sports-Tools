@@ -314,8 +314,9 @@ footer {
   padding: 1rem 1rem max(1rem, env(safe-area-inset-bottom));
 }
 
-/* A report laid out as the command line lays it out: a card for each indented block. */
-.outline .card h3 {
+/* A report laid out as the command line lays it out: a card for each indented block, and a
+   review's card for each draft, trade or waiver move. */
+.card h3 {
   font-size: 1rem;
   margin: 0 0 0.25rem;
 }
@@ -431,6 +432,59 @@ th {
 .weeks td:last-child {
   min-width: 7rem;
   white-space: normal;
+}
+
+/* The players of a draft, a trade or a waiver move: a name or a note that wraps, and
+   narrow gaps, so that a phone shows each row without a scroll. */
+.moves {
+  font-size: 0.9rem;
+}
+
+.moves th,
+.moves td {
+  padding-left: 0.25rem;
+  padding-right: 0.25rem;
+}
+
+.moves th {
+  vertical-align: bottom;
+  white-space: normal;
+}
+
+.moves th:first-child,
+.moves td:first-child {
+  padding-left: 0;
+}
+
+.moves td:first-child,
+.moves td:last-child {
+  min-width: 6rem;
+  white-space: normal;
+}
+
+/* A draft's table has the pick first and the player second. */
+.picks td:first-child {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.picks th:nth-child(2),
+.picks td:nth-child(2) {
+  min-width: 6rem;
+  text-align: left;
+  white-space: normal;
+}
+
+/* The best player still there is a sentence: wide enough to take two or three lines, with
+   the table scrolling sideways to it, rather than a word to a line. */
+.picks td:last-child,
+.pickups td:last-child {
+  min-width: 11rem;
+}
+
+h4 {
+  font-size: 0.95rem;
+  margin: 0.75rem 0 0;
 }
 
 .chart {

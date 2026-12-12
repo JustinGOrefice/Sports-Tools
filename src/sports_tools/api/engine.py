@@ -68,7 +68,10 @@ from sports_tools.promos.models import (
     load_promotions,
 )
 from sports_tools.review import report as review_report
-from sports_tools.review.season import SeasonReview, past_weeks, review_season
+from sports_tools.review.draft_review import DraftsReview, Results, review_drafts, rookie_years
+from sports_tools.review.season import Past, SeasonReview, past_weeks, review_season
+from sports_tools.review.trade_review import TradesReview, review_trades
+from sports_tools.review.waiver_review import WaiversReview, review_waivers
 from sports_tools.sleeper import SleeperClient
 from sports_tools.sleeper.cache import Cache, FileCache
 from sports_tools.sleeper.client import MAX_CALLS_PER_MINUTE, MINUTE
@@ -156,6 +159,18 @@ class LineupsReview:
     # The week reviewed alone, or None for every finished week.
     week: int | None
     # Why nothing is reviewed: no finished week, or the week asked for is not finished.
+    message: str | None = None
+
+
+@dataclass(frozen=True)
+class RosterReview[R]:
+    """The review of a season's draft, trades or waiver moves, with the seasons to choose."""
+
+    # None when no week of the season is finished, which `message` says.
+    report: R | None
+    season: int
+    # Every season the user has leagues in, the latest first.
+    seasons: list[int]
     message: str | None = None
 
 
@@ -335,17 +350,7 @@ class Engine:
         """
         username = self._username()
         with self._lock, self._clients(refresh) as client:
-            user = client.user(username)
-            current = int(client.state().current_league_season)
-            seasons = [
-                year
-                for year in range(current, FIRST_SEASON - 1, -1)
-                if client.leagues(user.user_id, str(year))
-            ]
-            # Until the user joins a league of the new season, the latest one with leagues.
-            year = season or (seasons[0] if seasons else current)
-            if year not in seasons:
-                raise NotFoundError(f"{user.name} has no NFL leagues in {year}.")
+            user, seasons, year = self._review_season(client, username, season)
             source = self.settings.projection_source
             past = past_weeks(self._projector(year).dataset, year, source, week)
             empty = SeasonReview(year, past.weeks, source, [])
@@ -360,6 +365,88 @@ class Engine:
             return LineupsReview(
                 review_season(client, user, lineups, past), seasons, finished, week
             )
+
+    def review_draft(
+        self, season: int | None = None, *, refresh: bool = False
+    ) -> RosterReview[DraftsReview]:
+        """The review of the picks the user's teams made in a season's drafts.
+
+        It is what `sports-tools review draft` prints, for the season asked for or the
+        latest one with leagues.
+        """
+
+        def grade(
+            client: SleeperClient, user: User, lineups: list[LeagueLineup], past: Past
+        ) -> DraftsReview:
+            rookies = rookie_years(client, past.season)
+            results = Results(past.dataset, past.season, past.finished, rookies)
+            return review_drafts(client, user, lineups, results)
+
+        return self._review_roster(season, refresh, grade)
+
+    def review_trades(
+        self, season: int | None = None, *, refresh: bool = False
+    ) -> RosterReview[TradesReview]:
+        """The review of the trades the user's teams made in a season, as `review trades`."""
+
+        def grade(
+            client: SleeperClient, user: User, lineups: list[LeagueLineup], past: Past
+        ) -> TradesReview:
+            results = Results(past.dataset, past.season, past.finished)
+            return review_trades(client, user, lineups, results)
+
+        return self._review_roster(season, refresh, grade)
+
+    def review_waivers(
+        self, season: int | None = None, *, refresh: bool = False
+    ) -> RosterReview[WaiversReview]:
+        """The review of the players the user's teams picked up and dropped, as `review waivers`."""
+
+        def grade(
+            client: SleeperClient, user: User, lineups: list[LeagueLineup], past: Past
+        ) -> WaiversReview:
+            results = Results(past.dataset, past.season, past.finished)
+            return review_waivers(client, user, lineups, results)
+
+        return self._review_roster(season, refresh, grade)
+
+    def _review_roster[R](
+        self,
+        season: int | None,
+        refresh: bool,
+        grade: Callable[[SleeperClient, User, list[LeagueLineup], Past], R],
+    ) -> RosterReview[R]:
+        """A review of a season's draft, trades or waiver moves, graded by `grade`."""
+        username = self._username()
+        with self._lock, self._clients(refresh) as client:
+            user, seasons, year = self._review_season(client, username, season)
+            source = self.settings.projection_source
+            past = past_weeks(self._projector(year).dataset, year, source)
+            if not past.finished:
+                message = sentence(review_report.nothing_finished(year))
+                return RosterReview(None, year, seasons, message)
+            lineups = fetch_lineups(client, user, client.leagues(user.user_id, str(year)))
+            return RosterReview(grade(client, user, lineups, past), year, seasons)
+
+    def _review_season(
+        self, client: SleeperClient, username: str, season: int | None
+    ) -> tuple[User, list[int], int]:
+        """The user, every season with leagues of theirs, latest first, and the one to review.
+
+        Until the user joins a league of the new season, the latest one with leagues is the
+        one reviewed when none is asked for.
+        """
+        user = client.user(username)
+        current = int(client.state().current_league_season)
+        seasons = [
+            year
+            for year in range(current, FIRST_SEASON - 1, -1)
+            if client.leagues(user.user_id, str(year))
+        ]
+        year = season or (seasons[0] if seasons else current)
+        if year not in seasons:
+            raise NotFoundError(f"{user.name} has no NFL leagues in {year}.")
+        return user, seasons, year
 
     def promos(self) -> reports.PromosPage:
         """The best use of each active promotion, from the prices already kept.

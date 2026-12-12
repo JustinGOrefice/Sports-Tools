@@ -5,6 +5,8 @@ belongs outside the repository. Projections are estimates and get one decimal pl
 other reports. The figures here are results, so they keep Sleeper's two.
 """
 
+from collections.abc import Sequence
+
 from sports_tools.lineup.report import percent
 from sports_tools.projections.nflverse import ATTRIBUTION
 from sports_tools.projections.sources import DESCRIPTIONS
@@ -269,6 +271,11 @@ def _text_team(team: TeamReview) -> str:
     lines += ["", HEADER, *(_row(week) for week in team.weeks), ""]
     lines += [f"  {line}" for week in team.weeks for line in week_lines(week)]
     return "\n".join(lines)
+
+
+def graded_line(weeks: Sequence[int]) -> str:
+    """The weeks a draft, trades or waiver moves are graded on."""
+    return f"Graded on {weeks_label(weeks)}."
 
 
 def notes() -> list[str]:
