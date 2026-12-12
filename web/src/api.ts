@@ -1,12 +1,17 @@
 // Reads from the service. Every address is under /api on the app's own origin.
 
+import type { ReviewLink } from "./types";
+
 export class ApiError extends Error {
   readonly status: number;
+  /** Where to look back instead, when the week asked for is over. */
+  readonly review: ReviewLink | null;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, review: ReviewLink | null = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.review = review;
   }
 }
 
@@ -27,16 +32,34 @@ export function address(path: string, params: Params = {}): string {
   return text === "" ? base : `${base}?${text}`;
 }
 
-async function detail(response: Response): Promise<string> {
+function isReviewLink(value: unknown): value is ReviewLink {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "season" in value &&
+    typeof value.season === "number" &&
+    "week" in value &&
+    (value.week === null || typeof value.week === "number") &&
+    "text" in value &&
+    typeof value.text === "string"
+  );
+}
+
+/** The error the service answered with, in its words. */
+async function refusal(response: Response): Promise<ApiError> {
   try {
     const body: unknown = await response.json();
     if (typeof body === "object" && body !== null && "detail" in body) {
-      if (typeof body.detail === "string") return body.detail;
+      if (typeof body.detail === "string") {
+        const review = "review" in body && isReviewLink(body.review) ? body.review : null;
+        return new ApiError(response.status, body.detail, review);
+      }
     }
   } catch {
     // Not JSON: fall through to the status.
   }
-  return `The service answered with an error (HTTP ${String(response.status)}).`;
+  const message = `The service answered with an error (HTTP ${String(response.status)}).`;
+  return new ApiError(response.status, message);
 }
 
 async function ask<T>(to: string, init: RequestInit): Promise<T> {
@@ -46,7 +69,7 @@ async function ask<T>(to: string, init: RequestInit): Promise<T> {
   } catch {
     throw new ApiError(0, UNREACHABLE);
   }
-  if (!response.ok) throw new ApiError(response.status, await detail(response));
+  if (!response.ok) throw await refusal(response);
   return (await response.json()) as T;
 }
 
@@ -80,6 +103,7 @@ export const paths = {
   matchup: (leagueId: string) => `/api/leagues/${encodeURIComponent(leagueId)}/matchup`,
   playoffs: (leagueId: string) => `/api/leagues/${encodeURIComponent(leagueId)}/playoffs`,
   exposure: "/api/exposure",
+  review: "/api/review",
   promos: "/api/promos",
   promoPrices: "/api/promos/prices",
   smartBets: "/api/smart-bets",

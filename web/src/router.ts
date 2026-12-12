@@ -13,6 +13,7 @@ export type Route =
   | { page: "alerts"; week?: number }
   | { page: "league"; leagueId: string; tab: LeagueTab; week?: number }
   | { page: "exposure"; week?: number }
+  | { page: "review"; season?: number; week?: number }
   | { page: "promos" }
   | { page: "smart-bets" }
   | { page: "bets"; tab: BetsTab; year?: number }
@@ -43,6 +44,12 @@ function weekIn(query: string): number | undefined {
   if (text === null || !/^\d{1,2}$/.test(text)) return undefined;
   const week = Number(text);
   return week >= FIRST_WEEK && week <= LAST_WEEK ? week : undefined;
+}
+
+/** The season an address asks for: four digits, or nothing. */
+function seasonIn(query: string): number | undefined {
+  const text = new URLSearchParams(query).get("season");
+  return text !== null && /^\d{4}$/.test(text) ? Number(text) : undefined;
 }
 
 function bets(parts: string[]): Route {
@@ -87,6 +94,10 @@ export function parse(hash: string): Route {
     return parts.length === 1 ? { page: first, week } : { page: "unknown" };
   }
   if (first === "bets") return bets(parts);
+  if (first === "review") {
+    if (parts.length > 1) return { page: "unknown" };
+    return { page: "review", season: seasonIn(query), week };
+  }
   return (parts.length === 1 ? PLAIN.get(first) : undefined) ?? { page: "unknown" };
 }
 
@@ -108,6 +119,14 @@ export const links = {
   playoffs: (leagueId: string, week?: number) =>
     `#/leagues/${encodeURIComponent(leagueId)}/playoffs${withWeek(week)}`,
   exposure: (week?: number) => `#/exposure${withWeek(week)}`,
+  // The latest season, every finished week of it, when neither is given.
+  review: (season?: number, week?: number) => {
+    const query = new URLSearchParams();
+    if (season !== undefined) query.set("season", String(season));
+    if (week !== undefined) query.set("week", String(week));
+    const text = query.toString();
+    return text === "" ? "#/review" : `#/review?${text}`;
+  },
   promos: "#/promos",
   smartBets: "#/smart-bets",
   bets: "#/bets",

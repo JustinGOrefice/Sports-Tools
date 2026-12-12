@@ -15,6 +15,7 @@ import type {
   Overview,
   Player,
   PromosPage,
+  ReviewPage,
   Settings,
   SmartBetsPage,
   SummaryPage,
@@ -734,4 +735,72 @@ export const racePage: PlayoffsPage = {
     ],
   },
   skipped: null,
+};
+
+/** The review of the lineups set in 2026, with an earlier season to choose. */
+export const reviewPage: ReviewPage = {
+  season: 2026,
+  seasons: [2026, 2025],
+  finished: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+  week: null,
+  title: "Review of the lineups you set in weeks 1 to 14 of 2026",
+  source: "Projections: the baseline, an average of each player's recent games.",
+  teams: [
+    {
+      league: {
+        league_id: "800000000000000001",
+        name: "Synthetic League",
+        season: "2026",
+        team_name: "Synthetic Squad",
+        record: "8-5-1",
+      },
+      skipped: null,
+      summary: [
+        item("2 weeks reviewed, from week 5 to week 13."),
+        item(
+          "The tool's lineups would have scored 134.92, which is 8.50 more than yours. " +
+            "That difference is made of:",
+          "+8.50 from 1 call between two players who both played.",
+        ),
+        item("Record: 1-1 as played."),
+      ],
+      table: {
+        header: ["Week", "Yours", "Best", "On bench", "Tool", "Tool - yours", "Result"],
+        rows: [
+          ["5", "59.00", "71.60", "12.60", "67.50", "+8.50", "Lost 59.00 to 60.00"],
+          ["13", "67.42", "67.42", "0.00", "67.42", "+0.00", "Won 67.42 to 50.00"],
+        ],
+      },
+      weeks: [
+        item(
+          "Week 5",
+          item(
+            "The tool would have started",
+            "Flex Option (WR, 12.50) at FLEX in place of Tad Ender (TE, 4.00): +8.50. It stated 55%.",
+          ),
+        ),
+        item("Week 13: you set the best lineup there was, and the tool would have set the same one."),
+      ],
+    },
+    {
+      league: {
+        league_id: "800000000000000002",
+        name: "Commissioner Only",
+        season: "2026",
+        team_name: null,
+        record: null,
+      },
+      skipped: "You have no team in this league.",
+      summary: [],
+      table: { header: [], rows: [] },
+      weeks: [],
+    },
+  ],
+  message: null,
+  notes: [
+    "A stated percentage is the probability the tool gave that its pick would outscore yours. " +
+      "One season of calls is too few to judge those figures by: `sports-tools backtest` " +
+      "checks them on many more.",
+    "Player statistics and schedules: nflverse (CC BY 4.0). Player ids: DynastyProcess.",
+  ],
 };

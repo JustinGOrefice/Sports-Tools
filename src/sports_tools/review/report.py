@@ -31,14 +31,36 @@ NOTES = (
     "who was not starting counts as bench.",
 )
 
+TABLE_HEADER = ("Week", "Yours", "Best", "On bench", "Tool", "Tool - yours", "Result")
+# How wide each of the table's columns is in the terminal, the result aside.
+WIDTHS = (4, 10, 10, 10, 10, 14)
+
 HEADER = (
-    f"  {'Week':>4}{'Yours':>10}{'Best':>10}{'On bench':>10}{'Tool':>10}{'Tool - yours':>14}"
-    "  Result"
+    "  "
+    + "".join(f"{name:>{width}}" for name, width in zip(TABLE_HEADER[:-1], WIDTHS, strict=True))
+    + f"  {TABLE_HEADER[-1]}"
 )
 
 
 def title(report: SeasonReview) -> str:
     return f"Review of the lineups you set in {weeks_label(report.weeks)} of {report.season}"
+
+
+def source_line(report: SeasonReview) -> str:
+    """The projections the tool's lineups were picked with."""
+    return f"Projections: {DESCRIPTIONS[report.source]}."
+
+
+def nothing_finished(season: int) -> str:
+    """Why a season has nothing to review yet, as a clause: the command puts "error:" first."""
+    return f"no week of {season} is finished yet, so there is nothing to review."
+
+
+def not_finished(season: int, week: int) -> str:
+    """Why a week has nothing to review, as a clause."""
+    return (
+        f"week {week} of {season} is not finished, or nflverse has not published its results yet."
+    )
 
 
 def amount(points: float) -> str:
@@ -197,13 +219,23 @@ def summary_lines(weeks: tuple[WeekReview, ...]) -> list[str]:
     return [*lines, record] if record else lines
 
 
-def _row(week: WeekReview) -> str:
-    row = (
-        f"  {week.week:>4}{week.points:>10.2f}{week.best_points:>10.2f}"
-        f"{week.left_on_bench:>10.2f}{week.tool_points:>10.2f}{week.tool_gain:>+14.2f}"
-        f"  {result(week)}"
+def table_row(week: WeekReview) -> tuple[str, ...]:
+    """A week's row of the table, in the order of `TABLE_HEADER`."""
+    return (
+        str(week.week),
+        f"{week.points:.2f}",
+        f"{week.best_points:.2f}",
+        f"{week.left_on_bench:.2f}",
+        f"{week.tool_points:.2f}",
+        f"{week.tool_gain:+.2f}",
+        result(week),
     )
-    return row.rstrip()
+
+
+def _row(week: WeekReview) -> str:
+    *figures, outcome = table_row(week)
+    cells = "".join(f"{cell:>{width}}" for cell, width in zip(figures, WIDTHS, strict=True))
+    return f"  {cells}  {outcome}".rstrip()
 
 
 def week_lines(week: WeekReview) -> list[str]:
@@ -239,9 +271,20 @@ def _text_team(team: TeamReview) -> str:
     return "\n".join(lines)
 
 
+def notes() -> list[str]:
+    """The notes under the review, the credit for the statistics last."""
+    return [*NOTES, ATTRIBUTION]
+
+
+def review_link(season: int, week: int | None) -> str:
+    """The words of a link to the review of a week that is over, or of a season."""
+    if week is None:
+        return f"Review the lineups you set in {season}"
+    return f"Review the lineup you set in week {week}"
+
+
 def render_text(report: SeasonReview) -> str:
     """The review for the terminal."""
-    header = f"{title(report)}\nProjections: {DESCRIPTIONS[report.source]}."
+    header = f"{title(report)}\n{source_line(report)}"
     sections = [_text_team(team) for team in report.teams]
-    notes = "\n".join((*NOTES, ATTRIBUTION))
-    return "\n\n".join([header, *sections, notes])
+    return "\n\n".join([header, *sections, "\n".join(notes())])

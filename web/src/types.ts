@@ -396,3 +396,41 @@ export interface BacktestPage {
   running: boolean;
   how: string[];
 }
+
+/** A link to the review of a week that is over, or of a whole season, in the service's words. */
+export interface ReviewLink {
+  season: number;
+  /** Null for the whole of a season that is over. */
+  week: number | null;
+  text: string;
+}
+
+/** The review of one league's lineups, as `sports-tools review` prints it. */
+export interface TeamReview {
+  league: League;
+  /** Why there is nothing to review in this league. Null when there is a review. */
+  skipped: string | null;
+  /** The season in a few sentences, with where the tool's difference comes from under its line. */
+  summary: Item[];
+  /** Each week's figures, then what the tool and the best lineup would have changed. */
+  table: Table;
+  weeks: Item[];
+}
+
+/** The review of the lineups set in a season, with the seasons and the weeks to choose from. */
+export interface ReviewPage {
+  season: number;
+  /** Every season with leagues of the user's, the latest first. */
+  seasons: number[];
+  /** The season's finished weeks, any of which can be reviewed alone. */
+  finished: number[];
+  /** The week reviewed alone, or null for every finished week. */
+  week: number | null;
+  /** Which weeks are reviewed, empty when none is, and the projections behind the tool. */
+  title: string;
+  source: string;
+  teams: TeamReview[];
+  /** Why nothing is reviewed, when no week is finished or the week asked for is not. */
+  message: string | null;
+  notes: string[];
+}

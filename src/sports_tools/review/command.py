@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from sports_tools.projections.sources import DEFAULT_SOURCE, SOURCES
 from sports_tools.review import draft_report, trade_report, waiver_report
 from sports_tools.review.draft_review import Results, review_drafts
-from sports_tools.review.report import render_text
+from sports_tools.review.report import not_finished, nothing_finished, render_text
 from sports_tools.review.season import Past, review_season
 from sports_tools.review.trade_review import review_trades
 from sports_tools.review.waiver_review import review_waivers
@@ -60,10 +60,7 @@ def add_review_command(
 
 
 def _nothing_finished(season: int) -> int:
-    print(
-        f"error: no week of {season} is finished yet, so there is nothing to review.",
-        file=sys.stderr,
-    )
+    print(f"error: {nothing_finished(season)}", file=sys.stderr)
     return 1
 
 
@@ -150,8 +147,7 @@ def run_review(
         if args.week is None:
             return _nothing_finished(past.season)
         print(
-            f"error: week {args.week} of {past.season} is not finished, or nflverse has not "
-            "published its results yet. Pass --week to choose another.",
+            f"error: {not_finished(past.season, args.week)} Pass --week to choose another.",
             file=sys.stderr,
         )
         return 1
