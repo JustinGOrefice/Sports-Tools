@@ -488,8 +488,17 @@ targets, the promotions with their warnings from the prices last read, the smart
 bet log, the bankroll and the last backtest run. Opening the pages cost no credits. The
 built app carries the notice. No answer of that run is recorded here.
 
-Still to do: look at it in a browser and on a phone, and install it on a phone over https.
 That run asked the service for its answers and did not draw the pages.
+
+The owner looked through the app in Chrome on a computer on the evening of 2026-12-11.
+"Refresh from Sleeper", "Read prices" and "Run the backtest" worked, and the app installed
+from the address bar. One fault showed, fixed the same day: a week picked from before this
+one showed today's lineup in that week's games, all over, with changes to make to it,
+because each lineup is read as it is set now. The week picker now lists this week and the
+later ones. The service and the six weekly commands refuse an earlier week, and an earlier
+season, and point to `review`, which grades the lineups that were set.
+
+Still to do: look at it on a phone, and install it on a phone over https.
 
 ### Phase 5: Odds and promotion maximizer
 

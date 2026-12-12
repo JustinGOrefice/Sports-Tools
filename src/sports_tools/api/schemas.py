@@ -35,7 +35,8 @@ class Schema(BaseModel):
 class Weeks:
     """The weeks a page can show, for its week picker."""
 
-    # The season's weeks that have regular-season games, in order.
+    # This week and the later ones that have regular-season games, in order. The weeks
+    # before are over, and each lineup is read as it is set now.
     choices: Sequence[int]
     # The week it is now, by Sleeper. It may have no games, as in the offseason.
     current: int

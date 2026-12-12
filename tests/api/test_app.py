@@ -588,12 +588,12 @@ def test_alerts_once_every_game_has_kicked_off(recorder: Recorder, client: TestC
 
 
 def test_alerts_for_another_week_and_afresh(recorder: Recorder, client: TestClient) -> None:
-    without_games(recorder, 14)
+    without_games(recorder, 16)
 
-    body = client.get(ALERTS, params={"week": 14, "refresh": "true"}).json()
+    body = client.get(ALERTS, params={"week": 16, "refresh": "true"}).json()
 
-    assert body["week"] == 14
-    assert body["heading"].startswith("Lineup alerts for week 14 of 2026: ")
+    assert body["week"] == 16
+    assert body["heading"].startswith("Lineup alerts for week 16 of 2026: ")
     assert recorder.refreshes[-1] is True
     assert client.get(ALERTS, params={"week": 19}).status_code == 422
 
@@ -693,6 +693,21 @@ def test_a_week_without_games_is_not_found(client: TestClient) -> None:
     }
 
 
+@pytest.mark.parametrize("path", ["/api/overview", ALERTS, LINEUP, WAIVERS, MATCHUP, EXPOSURE])
+def test_a_week_that_is_over_is_not_found(client: TestClient, path: str) -> None:
+    """Each lineup is read as it is set now, so a week before this one is not shown."""
+    response = client.get(path, params={"week": 14})
+
+    assert response.status_code == 404
+    assert response.json() == {
+        "detail": (
+            "Week 14 of 2026 is over. Each lineup is read as it is set now, so only week 15 "
+            "and later can be looked at. `sports-tools review --week 14` grades the lineup "
+            "you set in week 14."
+        )
+    }
+
+
 @pytest.mark.parametrize("week", ["0", "19", "next"])
 def test_a_week_that_cannot_be_one_is_refused(client: TestClient, week: str) -> None:
     assert client.get("/api/overview", params={"week": week}).status_code == 422
@@ -713,7 +728,7 @@ def test_the_week_can_be_chosen(recorder: Recorder, client: TestClient) -> None:
 def test_every_weekly_page_lists_the_weeks_to_pick_from(
     recorder: Recorder, client: TestClient, path: str
 ) -> None:
-    """The week picker offers the weeks with games, and marks the one it is now."""
+    """The week picker offers this week and the later ones with games, and marks this one."""
     # Sleeper answers an empty list for a week whose matchups are not set yet.
     recorder.sleeper.routes[f"/league/{LEAGUE_ID}/matchups/16"] = []
 
@@ -721,8 +736,9 @@ def test_every_weekly_page_lists_the_weeks_to_pick_from(
 
     assert body["week"] == 16
     assert body["current_week"] == 15
-    # The made-up schedule has games in weeks 1 to 17 and none in week 18.
-    assert body["weeks"] == list(range(1, 18))
+    # The made-up schedule has games in weeks 1 to 17 and none in week 18. The weeks
+    # before week 15 are over.
+    assert body["weeks"] == [15, 16, 17]
 
 
 def test_refresh_reads_sleeper_again(recorder: Recorder, client: TestClient) -> None:

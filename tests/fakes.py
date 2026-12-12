@@ -194,6 +194,11 @@ def standard_sleeper() -> FakeSleeper:
     return fake
 
 
+def set_week(fake: FakeSleeper, week: int) -> None:
+    """Make Sleeper say it is another week of the season."""
+    fake.routes["/state/nfl"] |= {"week": week, "leg": week, "display_week": week}
+
+
 def game(week: int, home: str, away: str, *, season: int = 2026, **fields: Any) -> Game:
     return Game(season, week, home, away, **fields)
 

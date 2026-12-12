@@ -48,6 +48,7 @@ from sports_tools.sleeper.models import (
     BracketMatch,
     League,
     Matchup,
+    NflState,
     Player,
     Roster,
     User,
@@ -83,6 +84,28 @@ class Week:
     def game_week(self) -> GameWeek:
         """The week as the lineup alerts check it: its games, without projections."""
         return GameWeek(self.projector.dataset.schedule, self.season, self.week, self.now)
+
+
+def week_over(state: NflState, season: int, week: int) -> str | None:
+    """Why a week is not looked at, because it is over. None for this week or a later one.
+
+    Each lineup is read as it is set now, so an earlier week would put today's lineup in
+    games that are over. The review grades the lineups that were set in them.
+    """
+    current = int(state.season)
+    if season < current:
+        return (
+            f"the {season} season is over. Each lineup is read as it is set now, so only "
+            f"this season can be looked at. `sports-tools review --season {season}` grades "
+            "the lineups you set in it."
+        )
+    if season == current and week < state.week:
+        return (
+            f"week {week} of {season} is over. Each lineup is read as it is set now, so "
+            f"only week {state.week} and later can be looked at. `sports-tools review "
+            f"--week {week}` grades the lineup you set in week {week}."
+        )
+    return None
 
 
 def places(entry: LeagueLineup) -> dict[str, str]:

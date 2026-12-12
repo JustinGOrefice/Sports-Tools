@@ -82,6 +82,7 @@ from sports_tools.weekly import (
     start_sit,
     title_chances,
     waiver_targets,
+    week_over,
 )
 
 # Opens a Sleeper client for one request. The argument is whether to skip the cache.
@@ -111,7 +112,7 @@ class NotConfiguredError(EngineError):
 
 
 class NotFoundError(EngineError):
-    """No such league, or no games in the week asked for."""
+    """No such league, no games in the week asked for, or a week that is over."""
 
     status = 404
 
@@ -466,15 +467,22 @@ class Engine:
             year = int(season)
             projector = self._projector(year)
             schedule = projector.dataset.schedule
-            current = client.state().week
-            week = week or current
+            state = client.state()
+            week = week or state.week
+            over = week_over(state, year, week)
+            if over is not None:
+                raise NotFoundError(sentence(over))
             if not schedule.has_games(year, week):
                 raise NotFoundError(
                     f"The schedule has no regular-season games in week {week} of {season}."
                 )
             weeks = Weeks(
-                [number for number in range(1, LAST_WEEK + 1) if schedule.has_games(year, number)],
-                current,
+                [
+                    number
+                    for number in range(1, LAST_WEEK + 1)
+                    if schedule.has_games(year, number) and week_over(state, year, number) is None
+                ],
+                state.week,
             )
             lineups = fetch_lineups(client, user, leagues)
             now = self._clock()
