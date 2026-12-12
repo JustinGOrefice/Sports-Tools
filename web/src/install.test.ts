@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { install, standalone, useInstall } from "./install";
+import { install, offersInstall, standalone, useInstall } from "./install";
 
 /** The browser's offer to install, as Chrome sends it. */
 function offer(): Event & { prompt: ReturnType<typeof vi.fn> } {
@@ -35,6 +35,23 @@ describe("standalone", () => {
   });
 });
 
+describe("offersInstall", () => {
+  it("is false in a browser that has no offer to make", () => {
+    expect(offersInstall()).toBe(false);
+  });
+
+  it("is true in a browser that offers installs, as Chrome does", () => {
+    Object.defineProperty(window, "onbeforeinstallprompt", { value: null, configurable: true });
+
+    expect(offersInstall()).toBe(true);
+    const { result } = renderHook(() => useInstall());
+    expect(result.current.offers).toBe(true);
+
+    Reflect.deleteProperty(window, "onbeforeinstallprompt");
+    expect(offersInstall()).toBe(false);
+  });
+});
+
 // These follow one browser from its offer to the app being installed, in order: the
 // offer is kept by the module, as it has to be in the app.
 describe("useInstall", () => {
@@ -42,6 +59,7 @@ describe("useInstall", () => {
     const { result } = renderHook(() => useInstall());
 
     expect(result.current.canInstall).toBe(false);
+    expect(result.current.offered).toBe(false);
     expect(result.current.installed).toBe(false);
     await expect(install()).resolves.toBeUndefined();
   });
@@ -56,6 +74,7 @@ describe("useInstall", () => {
 
     expect(event.defaultPrevented).toBe(true);
     expect(result.current.canInstall).toBe(true);
+    expect(result.current.offered).toBe(true);
     expect(result.current.installed).toBe(false);
     expect(event.prompt).not.toHaveBeenCalled();
   });
@@ -73,6 +92,9 @@ describe("useInstall", () => {
 
     expect(event.prompt).toHaveBeenCalledTimes(1);
     expect(result.current.canInstall).toBe(false);
+    // The prompt was turned down: nothing is installed, and an offer did come.
+    expect(result.current.installed).toBe(false);
+    expect(result.current.offered).toBe(true);
 
     await act(async () => {
       await result.current.install();
