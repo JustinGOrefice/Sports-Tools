@@ -582,7 +582,8 @@ export const backtestPage: BacktestPage = {
   running: false,
   how: [
     "The backtest replays past seasons and grades the calls the tool would have made.",
-    "A run reads no league of yours and spends no credits.",
+    "A run reads no league of yours and spends no credits. For other seasons, run " +
+      "`sports-tools backtest` with its options.",
   ],
 };
 

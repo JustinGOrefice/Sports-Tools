@@ -75,7 +75,10 @@ describe("the bet log", () => {
 
     open(links.bets);
 
-    expect(await screen.findByText(/^There is no bet log yet\./)).toBeTruthy();
+    const notice = await screen.findByText(/^There is no bet log yet\./);
+    // The command it names is shown as code, without the backticks.
+    expect(notice.querySelector("code")?.textContent).toBe("sports-tools bets add");
+    expect(notice.textContent).toBe("There is no bet log yet. Add your first bet with sports-tools bets add.");
     expect(screen.queryByRole("heading", { name: "Bets" })).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.getByText(HELPLINE)).toBeTruthy();

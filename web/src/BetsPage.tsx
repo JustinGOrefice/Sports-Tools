@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { paths } from "./api";
-import { Lines, Loaded, Notes, Outline } from "./components";
+import { Lines, Loaded, Notes, Outline, Prose } from "./components";
 import { go, links } from "./router";
 import type { BetsTab } from "./router";
 import type { BankrollPage, BetItem, BetsPage as Bets, SummaryPage } from "./types";
@@ -54,9 +54,17 @@ function LogTab() {
       {(page) => (
         <>
           <h1>{page.heading}</h1>
-          {page.notice !== null && <p>{page.notice}</p>}
+          {page.notice !== null && (
+            <p>
+              <Prose text={page.notice} />
+            </p>
+          )}
           <Outline items={page.sections} />
-          {page.open !== null && <p>{page.open}</p>}
+          {page.open !== null && (
+            <p>
+              <Prose text={page.open} />
+            </p>
+          )}
           {page.bets.length > 0 && <BetList bets={page.bets} />}
           <Notes notes={page.notes} />
         </>
@@ -73,7 +81,11 @@ function BankrollTab() {
       <Loaded report={report} loading="Loading.">
         {(page) => (
           <>
-            {page.notice !== null && <p>{page.notice}</p>}
+            {page.notice !== null && (
+              <p>
+                <Prose text={page.notice} />
+              </p>
+            )}
             <Outline items={page.sections} />
             <Notes notes={page.notes} />
           </>
