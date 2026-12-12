@@ -10,7 +10,7 @@ leagues as well. They are sent to the browser and stored nowhere.
 """
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 
 from sports_tools.api.schemas import LeagueOut, Schema, TableOut, Weeks, league_out
@@ -24,21 +24,15 @@ from sports_tools.exposure import report as exposure_report
 from sports_tools.exposure.tally import Exposure
 from sports_tools.odds.models import Usage
 from sports_tools.odds.the_odds_api import API_KEY_SETTING, ODDS_MAX_AGE
-from sports_tools.projections.nflverse import ATTRIBUTION
+from sports_tools.outline import Item, nest
 from sports_tools.promos import report as promos_report
 from sports_tools.promos.models import AnyPromotion
 from sports_tools.promos.report import PromoReport, age, usage_note, when
-from sports_tools.review import draft_report, trade_report, waiver_report
 from sports_tools.review import report as review_report
-from sports_tools.review.draft_review import DraftReview, DraftsReview, TeamDrafts
+from sports_tools.review.layout import Layout, TeamLayout
 from sports_tools.review.season import SeasonReview, TeamReview
-from sports_tools.review.trade_review import TeamTrades, TradesReview
-from sports_tools.review.waiver_review import TeamWaivers, WaiversReview
-from sports_tools.review.waivers import Move
-from sports_tools.sleeper.lineup import LeagueLineup
 from sports_tools.smart_bets import report as smart_bets_report
 from sports_tools.smart_bets.report import SmartBetReport
-from sports_tools.waivers.report import KEEPER_TYPES
 
 BACKTEST_HOW = (
     "The backtest replays past seasons week by week, from only what was known before "
@@ -159,30 +153,13 @@ class BacktestPage(Schema):
     how: list[str]
 
 
-@dataclass
-class _Node:
-    text: str
-    items: list[_Node]
-
-    def out(self) -> ItemOut:
-        return ItemOut(text=self.text, items=[item.out() for item in self.items])
+def _out(item: Item) -> ItemOut:
+    return ItemOut(text=item.text, items=[_out(under) for under in item.items])
 
 
 def outline(lines: Iterable[str]) -> list[ItemOut]:
     """The lines of a report as an outline, each under the line it is indented beneath."""
-    roots: list[_Node] = []
-    above: list[tuple[int, _Node]] = []
-    for line in lines:
-        text = line.strip()
-        if not text:
-            continue
-        indent = len(line) - len(line.lstrip(" "))
-        node = _Node(text, [])
-        while above and above[-1][0] >= indent:
-            above.pop()
-        (above[-1][1].items if above else roots).append(node)
-        above.append((indent, node))
-    return [node.out() for node in roots]
+    return [_out(item) for item in nest(lines)]
 
 
 def sections(texts: Iterable[str]) -> list[ItemOut]:
@@ -299,155 +276,37 @@ class RosterReviewPage(Schema):
     notes: list[str]
 
 
-def _closing(note: str, entry: LeagueLineup) -> list[str]:
-    return [note] if entry.league.settings.type in KEEPER_TYPES else []
-
-
-def _draft_section(review: DraftReview) -> RosterSectionOut:
-    heading, *lines = draft_report.summary_lines(review)
-    header = list(draft_report.PICK_COLUMNS)
-    tables = []
-    if review.picks:
-        rows = [list(draft_report.pick_cells(pick, mark_trades=True)) for pick in review.picks]
-        note = draft_report.traded_for_note(review)
-        tables.append(RosterTableOut(title=None, header=header, rows=rows, note=note))
-    if review.traded_away:
-        rows = [list(draft_report.pick_cells(pick)) for pick in review.traded_away]
-        title = draft_report.TRADED_AWAY_TITLE
-        tables.append(RosterTableOut(title=title, header=header, rows=rows))
-    return RosterSectionOut(heading=heading, lines=lines, tables=tables, after=[])
-
-
-def _draft_team(team: TeamDrafts) -> RosterTeamOut:
+def _roster_team(team: TeamLayout) -> RosterTeamOut:
     return RosterTeamOut(
         league=league_out(team.entry),
         skipped=team.skipped,
-        summary=[],
-        sections=[_draft_section(review) for review in team.drafts],
-        closing=_closing(draft_report.KEEPER_NOTE, team.entry) if team.skipped is None else [],
+        summary=team.summary,
+        sections=[RosterSectionOut.model_validate(asdict(section)) for section in team.sections],
+        closing=team.closing,
     )
 
 
-def _trade_team(team: TeamTrades) -> RosterTeamOut:
-    roster = team.roster
-    if team.skipped is not None or team.summary is None or roster is None:
-        return RosterTeamOut(
-            league=league_out(team.entry),
-            skipped=team.skipped or "",
-            summary=[],
-            sections=[],
-            closing=[],
-        )
-    header = list(trade_report.PLAYER_COLUMNS)
-    sections = [
-        RosterSectionOut(
-            heading=trade_report.heading(trade, roster, team.names),
-            lines=trade_report.result_lines(trade, roster, team.names),
-            tables=[
-                RosterTableOut(
-                    title=words,
-                    header=header,
-                    rows=[list(trade_report.player_cells(player)) for player in players],
-                )
-                for words, players in trade_report.sides(trade, roster)
-            ],
-            after=trade_report.extra_lines(trade, roster, team.names),
-        )
-        for trade in team.trades
-    ]
-    return RosterTeamOut(
-        league=league_out(team.entry),
-        skipped=None,
-        summary=trade_report.team_lines(team.summary, team.out_after),
-        sections=sections,
-        closing=_closing(trade_report.KEEPER_NOTE, team.entry),
-    )
-
-
-def _move_section(move: Move, roster: int, team: TeamWaivers) -> RosterSectionOut:
-    heading = waiver_report.heading(move, roster, team.names)
-    if move.failed:
-        lines = waiver_report.failed_lines(move)
-        return RosterSectionOut(heading=heading, lines=lines, tables=[], after=[])
-    tables = []
-    if move.adds:
-        rows = [list(waiver_report.pickup_cells(pickup)) for pickup in move.adds]
-        header = list(waiver_report.PICKUP_COLUMNS)
-        tables.append(RosterTableOut(title=None, header=header, rows=rows))
-    dropped = waiver_report.drops_line(move)
-    after = [dropped] if dropped else []
-    return RosterSectionOut(heading=heading, lines=[], tables=tables, after=after)
-
-
-def _waiver_team(team: TeamWaivers) -> RosterTeamOut:
-    roster = team.roster
-    if team.skipped is not None or team.summary is None or roster is None:
-        return RosterTeamOut(
-            league=league_out(team.entry),
-            skipped=team.skipped or "",
-            summary=[],
-            sections=[],
-            closing=[],
-        )
-    return RosterTeamOut(
-        league=league_out(team.entry),
-        skipped=None,
-        summary=waiver_report.team_lines(team.summary, team.out_after),
-        sections=[_move_section(move, roster, team) for move in team.moves],
-        closing=_closing(waiver_report.KEEPER_NOTE, team.entry),
-    )
-
-
-def _roster_page(
+def roster_page(
+    layout: Layout | None,
+    *,
     season: int,
     seasons: list[int],
     message: str | None,
-    notes: Sequence[str],
-    found: tuple[str, Sequence[int], list[RosterTeamOut]] | None,
+    notes: list[str],
 ) -> RosterReviewPage:
-    title, weeks, teams = found or ("", (), [])
+    """The review of a season's draft, trades or waiver moves, or why there is none.
+
+    `notes` are the review's own, which the page shows when no week is finished either.
+    """
     return RosterReviewPage(
         season=season,
         seasons=seasons,
-        title=title,
-        graded=review_report.graded_line(weeks) if weeks else "",
-        teams=teams,
+        title=layout.title if layout else "",
+        graded=layout.graded if layout else "",
+        teams=[_roster_team(team) for team in layout.teams] if layout else [],
         message=message,
-        notes=[*notes, ATTRIBUTION],
+        notes=layout.notes if layout else notes,
     )
-
-
-def draft_page(
-    report: DraftsReview | None, *, season: int, seasons: list[int], message: str | None
-) -> RosterReviewPage:
-    """The review of the picks made in a season's drafts, as `review draft` prints it."""
-    found = None
-    if report is not None:
-        teams = [_draft_team(team) for team in report.teams]
-        found = (draft_report.title(report), report.weeks, teams)
-    return _roster_page(season, seasons, message, draft_report.NOTES, found)
-
-
-def trades_page(
-    report: TradesReview | None, *, season: int, seasons: list[int], message: str | None
-) -> RosterReviewPage:
-    """The review of a season's trades, as `review trades` prints it."""
-    found = None
-    if report is not None:
-        teams = [_trade_team(team) for team in report.teams]
-        found = (trade_report.title(report), report.weeks, teams)
-    return _roster_page(season, seasons, message, trade_report.NOTES, found)
-
-
-def waivers_page(
-    report: WaiversReview | None, *, season: int, seasons: list[int], message: str | None
-) -> RosterReviewPage:
-    """The review of a season's waiver claims and free-agent moves, as `review waivers`."""
-    found = None
-    if report is not None:
-        teams = [_waiver_team(team) for team in report.teams]
-        found = (waiver_report.title(report), report.weeks, teams)
-    return _roster_page(season, seasons, message, waiver_report.NOTES, found)
 
 
 @dataclass(frozen=True)

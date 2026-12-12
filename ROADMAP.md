@@ -498,9 +498,18 @@ terminal cannot drift apart. A season picked stays as the tabs change. They were
 the owner's leagues of 2025 and 2026: every line and row of each answer is in the command's
 output, and every line of the output is on the page. Drawn at a phone's width, the draft's
 and the moves' tables showed a sentence wrapped a word to a line; that column was widened,
-so the table scrolls sideways to it instead. No result of that run is recorded here. Of
-[#74](https://github.com/JustinGOrefice/Sports-Tools/issues/74), an HTML report of the
-review is left out.
+so the table scrolls sideways to it instead. No result of that run is recorded here.
+
+The HTML report that [#74](https://github.com/JustinGOrefice/Sports-Tools/issues/74) asked
+for "if it costs little more" followed the same day: `sports-tools review --html FILE`, and
+the same for `review draft`, `review trades` and `review waivers`, writes the review as one
+page laid out as the Review page is. The draft's, trades' and moves' sections and tables
+moved from the service to `review/layout.py`, and the reading of indented lines as an
+outline to `outline.py`, so the web app and the HTML pages are built from the same parts.
+The four pages were written for the owner's leagues of 2026: each line the command printed
+is a line of its page, and each table row a row. At a phone's width the draft's player and
+the sentence in a table's last column wrapped a word to a line, so both were given a
+minimum width. No result of that run is recorded here.
 
 Left out so far: hosting, the login and a deployed copy, which wait for the owner's choice
 of host; settings that can be changed in the app, which would let a service with no login
@@ -1130,7 +1139,6 @@ Left out of the review of the lineups:
   have been started without a roster move.
 - Injury reports as they stood before each game. A player who was on the field and
   recorded no statistics also counts as not having played.
-- An HTML page. The web app's Review page, in Phase 4, has shown the review since 2026-12-12.
 - A margin on the calls. One season is a few dozen at most, and the output says that it
   is too few to judge the stated percentages by.
 
