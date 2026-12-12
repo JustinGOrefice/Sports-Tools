@@ -59,6 +59,7 @@ describe("useInstall", () => {
     const { result } = renderHook(() => useInstall());
 
     expect(result.current.canInstall).toBe(false);
+    expect(result.current.offered).toBe(false);
     expect(result.current.installed).toBe(false);
     await expect(install()).resolves.toBeUndefined();
   });
@@ -73,6 +74,7 @@ describe("useInstall", () => {
 
     expect(event.defaultPrevented).toBe(true);
     expect(result.current.canInstall).toBe(true);
+    expect(result.current.offered).toBe(true);
     expect(result.current.installed).toBe(false);
     expect(event.prompt).not.toHaveBeenCalled();
   });
@@ -90,6 +92,9 @@ describe("useInstall", () => {
 
     expect(event.prompt).toHaveBeenCalledTimes(1);
     expect(result.current.canInstall).toBe(false);
+    // The prompt was turned down: nothing is installed, and an offer did come.
+    expect(result.current.installed).toBe(false);
+    expect(result.current.offered).toBe(true);
 
     await act(async () => {
       await result.current.install();

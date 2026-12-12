@@ -10,9 +10,14 @@ import { serve } from "./testing";
 vi.mock("./install", () => ({ useInstall: vi.fn() }));
 
 /** A browser in some state. One that `offers` installs is Chrome, Edge or Android's. */
-function browser(state: { canInstall: boolean; installed: boolean; offers?: boolean }) {
+function browser(state: {
+  canInstall: boolean;
+  installed: boolean;
+  offers?: boolean;
+  offered?: boolean;
+}) {
   const install = vi.fn(() => Promise.resolve());
-  vi.mocked(useInstall).mockReturnValue({ offers: true, ...state, install });
+  vi.mocked(useInstall).mockReturnValue({ offers: true, offered: false, ...state, install });
   return install;
 }
 
@@ -55,6 +60,19 @@ describe("installing from the settings page", () => {
       "install entry in its menu under Cast, save, and share. Edge has one in its menu under Apps.",
     );
     expect(screen.queryByText("To put the app on a home screen:")).toBeNull();
+    expect(await screen.findByText("test_manager")).toBeTruthy();
+  });
+
+  it("does not claim there was no offer after the prompt was turned down", async () => {
+    // The button was pressed and the prompt cancelled: the offer is spent, nothing installed.
+    browser({ canInstall: false, installed: false, offers: true, offered: true });
+    serve({ "/api/settings": settings });
+
+    render(<SettingsPage />);
+
+    expect(screen.getByText("To put the app on a home screen:")).toBeTruthy();
+    expect(screen.queryByText(/has not offered/)).toBeNull();
+    expect(screen.getByText(/install icon at the right of the address bar/)).toBeTruthy();
     expect(await screen.findByText("test_manager")).toBeTruthy();
   });
 

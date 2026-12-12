@@ -35,7 +35,7 @@ function Details({ settings }: { settings: Settings }) {
 
 /** Putting the app on this device's home screen. It needs nothing from the service. */
 function InstallSection() {
-  const { canInstall, installed, offers, install } = useInstall();
+  const { canInstall, offered, installed, offers, install } = useInstall();
   return (
     <section>
       <h2>Install</h2>
@@ -54,8 +54,9 @@ function InstallSection() {
         </p>
       ) : (
         <>
-          {offers ? (
-            // The button waits for the browser's offer. Say why there is none.
+          {offers && !offered ? (
+            // The button waits for the browser's offer. Say why none has come. After a
+            // prompt that was turned down, one did, so only the steps are given.
             <p>
               This browser has not offered to install the app on this page. It does not once
               the app is installed on this device, so look for Sports Tools among your apps. If
